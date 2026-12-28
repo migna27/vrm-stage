@@ -1,4 +1,5 @@
 import type {
+  BgmPresetId,
   CameraPresetName,
   ConditionOp,
   ControllerMode,
@@ -8,7 +9,8 @@ import type {
   GameVariableValue,
   LightingPresetId,
   SceneParticlePreset,
-  ScreenFadeMode
+  ScreenFadeMode,
+  SfxPresetId
 } from "./types.js";
 
 function parseScalarValue(raw: string): GameVariableValue {
@@ -289,6 +291,28 @@ export function parseStoryDSL(
             objectiveId: sub === "objective" ? objectiveId : undefined
           });
         }
+      } else if (cmd === "bgm") {
+        const bgm = (kv.preset ?? rest.split(/\s+/)[0]) as BgmPresetId;
+        if (!bgm) {
+          errors.push({ line: lineNum, message: "Sintaxis esperada: @bgm <preset>" });
+        } else {
+          nodes.push({
+            id: nextId("audio"),
+            type: "audio",
+            bgm
+          });
+        }
+      } else if (cmd === "sfx") {
+        const sfx = (kv.preset ?? rest.split(/\s+/)[0]) as SfxPresetId;
+        if (!sfx) {
+          errors.push({ line: lineNum, message: "Sintaxis esperada: @sfx <preset>" });
+        } else {
+          nodes.push({
+            id: nextId("audio"),
+            type: "audio",
+            sfx
+          });
+        }
       } else {
         errors.push({ line: lineNum, message: `Comando desconocido '@${cmd}'.` });
       }
@@ -355,7 +379,7 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   for (const node of graph.nodes) {
     const isCustomLabel =
       referencedTargets.has(node.id) ||
-      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest)_\d+$/.test(node.id);
+      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio)_\d+$/.test(node.id);
     if (isCustomLabel) {
       out.push("");
       out.push(`label ${node.id}:`);
@@ -432,6 +456,11 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
         } else {
           out.push(`@quest ${node.action} ${node.questId}`);
         }
+        break;
+      }
+      case "audio": {
+        if (node.bgm) out.push(`@bgm ${node.bgm}`);
+        if (node.sfx) out.push(`@sfx ${node.sfx}`);
         break;
       }
       case "choice":

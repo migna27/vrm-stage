@@ -57,6 +57,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
         }
       }
     }
+    if (scene.audio?.bgmAssetId && !assetIds.has(scene.audio.bgmAssetId)) {
+      issues.push({
+        path: `$.scenes.${scene.id}.audio.bgmAssetId`,
+        severity: "warning",
+        message: `El archivo de audio BGM '${scene.audio.bgmAssetId}' no existe en assets.`
+      });
+    }
   }
 
   for (const dlg of p.dialogues ?? []) {

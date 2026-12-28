@@ -7,6 +7,7 @@ import {
   TINY_MLP_PRESETS
 } from "@vrmstage/project-schema";
 import { DialogueRunner } from "./dialogue/DialogueRunner.js";
+import { AudioManager } from "./audio/AudioManager.js";
 import { CinematicPlayer } from "./cinematics/CinematicPlayer.js";
 import { AccessorySpringSolver, SimplePhysicsWorld } from "./physics/PhysicsWorld.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
@@ -295,5 +296,49 @@ describe("@vrmstage/engine-core", () => {
     ctrl.update(0.1, ctx);
     expect(ctrl.currentStateId).toBe("idle");
     expect(transitions).toEqual(["greet", "chat", "idle"]);
+  });
+
+  it("handles AudioManager headlessly and fires DialogueRunner onAudio", () => {
+    const audio = new AudioManager();
+    audio.configure({
+      bgmPreset: "anime_chill",
+      bgmVolume: 1.5,
+      sfxVolume: -0.2,
+      voiceBlipEnabled: true,
+      muted: false
+    });
+    expect(audio.getState().bgmVolume).toBe(1);
+    expect(audio.getState().sfxVolume).toBe(0);
+    expect(audio.getState().bgmPreset).toBe("anime_chill");
+
+    audio.setMuted(true);
+    expect(audio.isMuted()).toBe(true);
+    expect(() => audio.playSfx("chime")).not.toThrow();
+    expect(() => audio.playVoiceBlip("Hana")).not.toThrow();
+    audio.dispose();
+
+    const audioNodes: string[] = [];
+    const runner = new DialogueRunner({
+      onDisplay: vi.fn(),
+      onCamera: vi.fn(),
+      onAnim: vi.fn(),
+      onEffect: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSwitchMode: vi.fn(),
+      onAudio: (node) => {
+        if (node.bgm) audioNodes.push(`bgm:${node.bgm}`);
+        if (node.sfx) audioNodes.push(`sfx:${node.sfx}`);
+      }
+    });
+
+    runner.start({
+      id: "audio_test",
+      name: "Audio Test",
+      nodes: [
+        { id: "a1", type: "audio", bgm: "cyber_pulse" },
+        { id: "a2", type: "audio", sfx: "confirm" }
+      ]
+    });
+    expect(audioNodes).toEqual(["bgm:cyber_pulse", "sfx:confirm"]);
   });
 });

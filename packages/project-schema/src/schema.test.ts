@@ -182,4 +182,24 @@ linea sin formato
       expect(proj.scenes[0].characters.length).toBeGreaterThanOrEqual(1);
     }
   });
+
+  it("round-trips @bgm and @sfx directives through VRMStory DSL", () => {
+    const audioDsl = `
+@bgm anime_chill
+@sfx chime
+Hana [happy]: "¡Escucha la música!"
+`;
+    const parsed = parseStoryDSL(audioDsl, "audio_dlg", "Audio Test");
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.graph.nodes[0]).toMatchObject({ type: "audio", bgm: "anime_chill" });
+    expect(parsed.graph.nodes[1]).toMatchObject({ type: "audio", sfx: "chime" });
+
+    const serialized = serializeStoryDSL(parsed.graph);
+    expect(serialized).toContain("@bgm anime_chill");
+    expect(serialized).toContain("@sfx chime");
+
+    const reparsed = parseStoryDSL(serialized, "audio_dlg", "Audio Test");
+    expect(reparsed.errors).toHaveLength(0);
+    expect(reparsed.graph.nodes).toHaveLength(3);
+  });
 });

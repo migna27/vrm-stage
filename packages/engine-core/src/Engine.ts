@@ -25,6 +25,8 @@ import { DialogueRunner } from "./dialogue/DialogueRunner.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
 import { NeuralBehaviorRuntime } from "./behavior/NeuralBehaviorRuntime.js";
 import { AiBehaviorManager } from "./behavior/FsmRuntime.js";
+import { AudioManager } from "./audio/AudioManager.js";
+import type { SfxPresetId } from "@vrmstage/project-schema";
 
 const RESOLUTION_HEIGHT: Record<RenderSettings["resolution"], number | null> = {
   "720p": 720,
@@ -49,6 +51,7 @@ export class VRMStageEngine {
   readonly events = new EngineEventBus();
   readonly physics: IPhysicsWorld = new SimplePhysicsWorld();
   readonly shaderRegistry = new ShaderRegistry();
+  readonly audio = new AudioManager();
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly cameraDirector: CameraDirector;
@@ -166,7 +169,10 @@ export class VRMStageEngine {
       onSetParticles: (preset) => this.lightingAndEffects.setSceneParticles(preset),
       onSetAnim: (characterId, animation, expression) =>
         this.characters.setCharacterAnimation(characterId, animation, expression),
-      onSetFsmState: (characterId, stateId) => this.aiManager.forceState(characterId, stateId)
+      onSetFsmState: (characterId, stateId) => this.aiManager.forceState(characterId, stateId),
+      onPlaySfx: (sfx) => this.audio.playSfx(sfx),
+      onSetBgm: (bgm) => this.audio.playBgmPreset(bgm),
+      onQuestCompleted: () => this.audio.playSfx("quest_complete")
     });
 
     this.cinematicPlayer = new CinematicPlayer({
@@ -177,6 +183,13 @@ export class VRMStageEngine {
           totalSteps: total,
           stepLabel: step.label
         });
+
+        if (step.sfx) {
+          this.audio.playSfx(step.sfx);
+        }
+        if (step.bgm) {
+          this.audio.playBgmPreset(step.bgm);
+        }
 
         if (step.type === "animation" && step.characterId) {
           this.characters.setCharacterAnimation(
@@ -323,6 +336,14 @@ export class VRMStageEngine {
           this.questEvents.completeQuest(node.questId);
         }
       },
+      onAudio: (node) => {
+        if (node.bgm) {
+          this.audio.playBgmPreset(node.bgm);
+        }
+        if (node.sfx) {
+          this.audio.playSfx(node.sfx);
+        }
+      },
       onEnd: (dialogueId) => this.questEvents.onDialogueEnd(dialogueId)
     });
 
@@ -352,6 +373,7 @@ export class VRMStageEngine {
       project.assets,
       scene.autoOptimizeEnvironment ?? true
     );
+    this.audio.configure(scene.audio, project.assets);
     this.questEvents.syncDefinitions(project, false);
     this.aiManager.syncDefinitions(project.stateMachines ?? []);
     this.handleResize();
@@ -440,6 +462,22 @@ export class VRMStageEngine {
 
   setTalking(speakerId: string | undefined, active: boolean): void {
     this.characters.setTalkingIntensity(speakerId, active ? 1 : 0);
+  }
+
+  playSfx(sfx: SfxPresetId): void {
+    this.audio.playSfx(sfx);
+  }
+
+  playVoiceBlip(speakerName?: string): void {
+    this.audio.playVoiceBlip(speakerName);
+  }
+
+  setAudioMuted(muted: boolean): void {
+    this.audio.setMuted(muted);
+  }
+
+  isAudioMuted(): boolean {
+    return this.audio.isMuted();
   }
 
   startDialogue(dialogueId?: string): void {
@@ -579,6 +617,7 @@ export class VRMStageEngine {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     this.controller.detachInput();
+    this.audio.dispose();
     this.neuralRuntime.dispose();
     this.characters.dispose();
     this.lightingAndEffects.dispose();
