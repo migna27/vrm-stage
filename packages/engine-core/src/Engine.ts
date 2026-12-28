@@ -119,6 +119,11 @@ export class VRMStageEngine {
           if (rt) {
             rt.lastSyncedPosition = [...commit.position];
             rt.lastSyncedRotationYDeg = commit.rotationDeg[1];
+            this.controller.syncBodyFromCharacter(
+              commit.target.characterId,
+              rt.container.position,
+              true
+            );
           }
         }
         this.events.emit("transformCommitted", commit);
@@ -148,6 +153,9 @@ export class VRMStageEngine {
       },
       onNeuralTelemetry: (evt) => {
         this.events.emit("neuralTelemetry", evt);
+      },
+      onApplyCharacterState: (characterId, animation, expression) => {
+        this.characters.setCharacterAnimation(characterId, animation, expression);
       }
     });
 
@@ -331,16 +339,7 @@ export class VRMStageEngine {
         this.playCinematic(cinematicId, onDone);
       },
       onSwitchMode: (node) => {
-        const target = node.characterId
-          ? this.characters.getCharacter(node.characterId)
-          : this.characters.getAllCharacters()[0];
-        if (target) {
-          target.config.controllerMode = node.mode;
-          this.events.emit("controllerModeChanged", {
-            characterId: target.id,
-            mode: node.mode
-          });
-        }
+        this.setControllerMode(node.mode, node.characterId);
       },
       onCheckCondition: (condition) => this.questEvents.checkCondition(condition),
       onMutateVariable: (mutation) => this.questEvents.mutateVariable(mutation),
@@ -473,6 +472,7 @@ export class VRMStageEngine {
   resetGameplayState(): void {
     if (!this.project) return;
     this.characters.resetCharactersToConfig();
+    this.controller.resetBodies();
     this.questEvents.resetRuntime(this.project);
     this.aiManager.resetStates();
   }
@@ -499,6 +499,9 @@ export class VRMStageEngine {
     if (!rt) return;
     if (mode === "third_person") {
       this.gizmo.detach();
+      this.controller.syncBodyFromCharacter(rt.id, rt.container.position, true);
+    } else {
+      this.controller.clearBody(rt.id);
     }
     rt.config.controllerMode = mode;
     this.events.emit("controllerModeChanged", { characterId: rt.id, mode });
@@ -572,6 +575,7 @@ export class VRMStageEngine {
     }
 
     this.project = { ...this.project, activeSceneId: target.id };
+    this.controller.resetBodies();
     this.syncProject(this.project, true);
     this.events.emit("activeSceneChanged", { sceneId: target.id, sceneName: target.name });
 
@@ -630,6 +634,7 @@ export class VRMStageEngine {
       variables: save.variables,
       quests: save.quests
     });
+    this.controller.resetBodies();
 
     for (const savedChar of save.characterStates ?? []) {
       const rt = this.characters.getCharacter(savedChar.id);
@@ -639,6 +644,9 @@ export class VRMStageEngine {
       rt.config.position = [...savedChar.position];
       rt.config.rotationYDeg = savedChar.rotationYDeg;
       rt.config.controllerMode = savedChar.controllerMode;
+      if (savedChar.controllerMode === "third_person") {
+        this.controller.syncBodyFromCharacter(savedChar.id, rt.container.position, true);
+      }
       this.characters.setCharacterAnimation(savedChar.id, savedChar.animation, savedChar.expression);
       this.events.emit("controllerModeChanged", {
         characterId: savedChar.id,

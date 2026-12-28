@@ -17,14 +17,48 @@ import { ProceduralAnimator } from "./ProceduralAnimator.js";
 import { BoneAttachmentManager } from "./BoneAttachmentManager.js";
 import { ShaderRegistry } from "../shaders/ShaderRegistry.js";
 
+const STANDARD_EXPRESSION_PRESETS: ExpressionPresetName[] = [
+  "happy",
+  "angry",
+  "sad",
+  "relaxed",
+  "surprised"
+];
+
+function cloneCharacterConfig(cfg: CharacterInstance): CharacterInstance {
+  return {
+    ...cfg,
+    position: [...cfg.position],
+    expressionWeights: { ...(cfg.expressionWeights ?? {}) },
+    poseOverrides: cfg.poseOverrides ? { ...cfg.poseOverrides } : undefined
+  };
+}
+
+function buildExpressionWeightsForPreset(
+  currentWeights: Record<string, number> | undefined,
+  expression: ExpressionPresetName
+): Record<string, number> {
+  const next: Record<string, number> = { ...(currentWeights ?? {}) };
+  for (const preset of STANDARD_EXPRESSION_PRESETS) {
+    delete next[preset];
+  }
+  if (expression !== "neutral") {
+    next[expression] = 0.9;
+  }
+  return next;
+}
+
 export interface LoadedCharacterRuntime {
   id: string;
   config: CharacterInstance;
+  authoredConfig: CharacterInstance;
   container: THREE.Group;
   vrm: VRM | null;
   demoRig: HumanoidRigHandle | null;
   mixer: THREE.AnimationMixer | null;
   activeVrmaKey: string | null;
+  loadingVrmaKey: string | null;
+  lastAppliedExpression: ExpressionPresetName;
   proceduralAnimator: ProceduralAnimator;
   attachmentManager: BoneAttachmentManager;
   loadedAssetId: string;
@@ -45,6 +79,7 @@ export class VrmCharacterManager {
   private shaderRegistry: ShaderRegistry;
   private characters = new Map<string, LoadedCharacterRuntime>();
   private vrmaCache = new Map<string, VRMAnimation>();
+  private lastAssets: AssetEntry[] = [];
   private gltfLoader: GLTFLoader;
   private vrmaLoader: GLTFLoader;
   private onError?: (msg: string) => void;
@@ -71,14 +106,22 @@ export class VrmCharacterManager {
 
   resetCharactersToConfig(): void {
     for (const rt of this.characters.values()) {
-      rt.container.position.set(rt.config.position[0], rt.config.position[1], rt.config.position[2]);
-      rt.container.rotation.y = THREE.MathUtils.degToRad(rt.config.rotationYDeg);
-      rt.lastSyncedPosition = [...rt.config.position];
-      rt.lastSyncedRotationYDeg = rt.config.rotationYDeg;
+      const authored = rt.authoredConfig;
+      rt.container.position.set(authored.position[0], authored.position[1], authored.position[2]);
+      rt.container.rotation.y = THREE.MathUtils.degToRad(authored.rotationYDeg);
+      rt.lastSyncedPosition = [...authored.position];
+      rt.lastSyncedRotationYDeg = authored.rotationYDeg;
+      rt.config = {
+        ...cloneCharacterConfig(authored),
+        controllerMode: rt.config.controllerMode
+      };
+      this.applyExpressions(rt);
+      this.syncVrmaAnimation(rt, this.lastAssets);
     }
   }
 
   syncCharacters(instances: CharacterInstance[], assets: AssetEntry[]): void {
+    this.lastAssets = assets;
     const incomingIds = new Set(instances.map((c) => c.id));
 
     for (const [id, runtime] of this.characters.entries()) {
@@ -102,7 +145,8 @@ export class VrmCharacterManager {
         cfg.position[2] !== existing.lastSyncedPosition[2];
       const rotChanged = cfg.rotationYDeg !== existing.lastSyncedRotationYDeg;
 
-      existing.config = cfg;
+      existing.authoredConfig = cloneCharacterConfig(cfg);
+      existing.config = cloneCharacterConfig(cfg);
       // Preserve live controller/AI positions unless user explicitly changed spawn coordinates in editor
       if (cfg.controllerMode !== "third_person" && (posChanged || rotChanged)) {
         existing.container.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
@@ -142,15 +186,24 @@ export class VrmCharacterManager {
   setCharacterAnimation(characterId: string, animation: string, expression?: ExpressionPresetName): void {
     const rt = this.characters.get(characterId);
     if (!rt) return;
+    const nextExpression = expression ?? rt.config.expression;
+    const nextWeights =
+      expression !== undefined
+        ? buildExpressionWeightsForPreset(rt.config.expressionWeights, expression)
+        : rt.config.expressionWeights;
     rt.config = {
       ...rt.config,
       animation,
-      expression: expression ?? rt.config.expression
+      expression: nextExpression,
+      expressionWeights: nextWeights
     };
     this.applyExpressions(rt);
+    this.syncVrmaAnimation(rt, this.lastAssets);
   }
 
   private createRuntime(cfg: CharacterInstance, assets: AssetEntry[]): LoadedCharacterRuntime {
+    const authored = cloneCharacterConfig(cfg);
+    const live = cloneCharacterConfig(cfg);
     const container = new THREE.Group();
     container.name = `Character_${cfg.id}`;
     container.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
@@ -160,12 +213,15 @@ export class VrmCharacterManager {
 
     const runtime: LoadedCharacterRuntime = {
       id: cfg.id,
-      config: cfg,
+      config: live,
+      authoredConfig: authored,
       container,
       vrm: null,
       demoRig: null,
       mixer: null,
       activeVrmaKey: null,
+      loadingVrmaKey: null,
+      lastAppliedExpression: cfg.expression,
       proceduralAnimator: new ProceduralAnimator(),
       attachmentManager: new BoneAttachmentManager(this.shaderRegistry),
       loadedAssetId: "",
@@ -209,6 +265,7 @@ export class VrmCharacterManager {
     }
     runtime.mixer = null;
     runtime.activeVrmaKey = null;
+    runtime.loadingVrmaKey = null;
     runtime.proceduralAnimator.reset();
   }
 
@@ -282,6 +339,7 @@ export class VrmCharacterManager {
   private syncVrmaAnimation(runtime: LoadedCharacterRuntime, assets: AssetEntry[]): void {
     const anim = runtime.config.animation;
     if (!anim.startsWith("vrma:") || !runtime.vrm || !runtime.mixer) {
+      runtime.loadingVrmaKey = null;
       if (runtime.activeVrmaKey && runtime.mixer) {
         runtime.mixer.stopAllAction();
         runtime.activeVrmaKey = null;
@@ -290,12 +348,24 @@ export class VrmCharacterManager {
     }
 
     const assetId = anim.slice(5);
-    if (runtime.activeVrmaKey === assetId) return;
+    if (runtime.activeVrmaKey === assetId || runtime.loadingVrmaKey === assetId) return;
     const asset = assets.find((a) => a.id === assetId && a.kind === "vrma");
-    if (!asset) return;
+    if (!asset) {
+      runtime.loadingVrmaKey = null;
+      if (runtime.activeVrmaKey && runtime.mixer) {
+        runtime.mixer.stopAllAction();
+        runtime.activeVrmaKey = null;
+      }
+      return;
+    }
 
     const applyClip = (vrmAnim: VRMAnimation) => {
-      if (!runtime.vrm || !runtime.mixer) return;
+      if (runtime.loadingVrmaKey === assetId) {
+        runtime.loadingVrmaKey = null;
+      }
+      if (!runtime.vrm || !runtime.mixer || runtime.config.animation !== `vrma:${assetId}`) {
+        return;
+      }
       const clip = createVRMAnimationClip(vrmAnim, runtime.vrm);
       runtime.mixer.stopAllAction();
       const action = runtime.mixer.clipAction(clip);
@@ -305,15 +375,20 @@ export class VrmCharacterManager {
 
     const cached = this.vrmaCache.get(asset.url);
     if (cached) {
+      runtime.loadingVrmaKey = null;
       applyClip(cached);
       return;
     }
 
+    runtime.loadingVrmaKey = assetId;
     this.vrmaLoader.load(
       asset.url,
       (gltf) => {
         const vrmAnims = gltf.userData.vrmAnimations as VRMAnimation[] | undefined;
         if (!vrmAnims || vrmAnims.length === 0) {
+          if (runtime.loadingVrmaKey === assetId) {
+            runtime.loadingVrmaKey = null;
+          }
           this.onError?.(`El archivo '${asset.name}' no contiene animaciones VRMA.`);
           return;
         }
@@ -322,6 +397,9 @@ export class VrmCharacterManager {
       },
       undefined,
       (err) => {
+        if (runtime.loadingVrmaKey === assetId) {
+          runtime.loadingVrmaKey = null;
+        }
         this.onError?.(`Error cargando animación VRMA '${asset.name}': ${String(err)}`);
       }
     );
@@ -330,27 +408,21 @@ export class VrmCharacterManager {
   private applyExpressions(runtime: LoadedCharacterRuntime): void {
     const expr = runtime.config.expression;
     const weights = runtime.config.expressionWeights ?? {};
+    runtime.lastAppliedExpression = expr;
 
     if (runtime.demoRig) {
       runtime.demoRig.setExpression(expr, weights);
     }
     if (runtime.vrm?.expressionManager) {
       const em = runtime.vrm.expressionManager;
-      const presets: ExpressionPresetName[] = [
-        "happy",
-        "angry",
-        "sad",
-        "relaxed",
-        "surprised"
-      ];
-      for (const p of presets) {
+      for (const p of STANDARD_EXPRESSION_PRESETS) {
         const manualWeight = weights[p];
         const value = manualWeight !== undefined ? manualWeight : p === expr ? 0.85 : 0;
         em.setValue(p, THREE.MathUtils.clamp(value, 0, 1));
       }
       // Also apply any custom blendshape weights stored in expressionWeights
       for (const [key, val] of Object.entries(weights)) {
-        if (!presets.includes(key as ExpressionPresetName)) {
+        if (!STANDARD_EXPRESSION_PRESETS.includes(key as ExpressionPresetName)) {
           em.setValue(key, THREE.MathUtils.clamp(val, 0, 1));
         }
       }
@@ -371,6 +443,27 @@ export class VrmCharacterManager {
     audioAmplitude = 0
   ): void {
     for (const rt of this.characters.values()) {
+      // Reconcile runtime mutations (e.g. CharacterController or direct config edits)
+      if (rt.config.animation.startsWith("vrma:")) {
+        const requestedId = rt.config.animation.slice(5);
+        if (rt.vrm && rt.activeVrmaKey !== requestedId && rt.loadingVrmaKey !== requestedId) {
+          this.syncVrmaAnimation(rt, this.lastAssets);
+        }
+      } else if (rt.activeVrmaKey !== null || rt.loadingVrmaKey !== null) {
+        this.syncVrmaAnimation(rt, this.lastAssets);
+      }
+
+      if (rt.lastAppliedExpression !== rt.config.expression) {
+        rt.config = {
+          ...rt.config,
+          expressionWeights: buildExpressionWeightsForPreset(
+            rt.config.expressionWeights,
+            rt.config.expression
+          )
+        };
+        this.applyExpressions(rt);
+      }
+
       // Automatic natural blink
       rt.blinkTimer -= dt;
       let blink = 0;

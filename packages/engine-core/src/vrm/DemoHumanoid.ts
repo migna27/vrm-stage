@@ -4,6 +4,7 @@ import type { ExpressionPresetName, VrmBoneName } from "@vrmstage/project-schema
 export interface HumanoidRigHandle {
   root: THREE.Group;
   getBone: (name: VrmBoneName) => THREE.Object3D | null;
+  getExpression: () => ExpressionPresetName;
   setExpression: (preset: ExpressionPresetName, weights?: Record<string, number>) => void;
   setBlink: (amount: number) => void;
   setMouthOpen: (amount: number) => void;
@@ -290,6 +291,7 @@ export function createDemoHumanoid(): HumanoidRigHandle {
   return {
     root,
     getBone: (name) => bones.get(name) ?? null,
+    getExpression: () => currentExpr,
     setExpression: (preset) => {
       currentExpr = preset;
       updateFace();

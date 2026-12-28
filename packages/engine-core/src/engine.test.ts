@@ -17,9 +17,13 @@ import {
   NeuralBehaviorRuntime,
   runTinyMlpForward
 } from "./behavior/NeuralBehaviorRuntime.js";
-import { FsmController } from "./behavior/FsmRuntime.js";
+import { AiBehaviorManager, FsmController } from "./behavior/FsmRuntime.js";
 import { CharacterController } from "./controllers/CharacterController.js";
-import type { LoadedCharacterRuntime } from "./vrm/VrmCharacterManager.js";
+import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
+import {
+  VrmCharacterManager,
+  type LoadedCharacterRuntime
+} from "./vrm/VrmCharacterManager.js";
 
 describe("@vrmstage/engine-core", () => {
   it("runs dialogue sequences, handles choices, and tracks backlog", () => {
@@ -495,5 +499,295 @@ describe("@vrmstage/engine-core", () => {
     controller.setVirtualInput({ moveX: 0, moveY: 0, run: false, jump: false });
     controller.update(runtime, camera, physics, 1 / 60);
     expect(runtime.config.animation).toBe("idle");
+  });
+
+  it("matches sphere collider diameter, checks vertical clearance, and clamps stageRadius after colliders", () => {
+    const world = new SimplePhysicsWorld();
+    world.configure({
+      gravity: 0,
+      wind: [0, 0, 0],
+      windTurbulence: 0,
+      groundY: 0,
+      stageRadius: 12,
+      colliders: [
+        {
+          id: "sphere_1",
+          name: "Sphere",
+          shape: "sphere",
+          position: [0, 0.6, 2],
+          size: [1.2, 1.2, 1.2]
+        },
+        {
+          id: "box_low",
+          name: "Low Box",
+          shape: "box",
+          position: [5, 0.5, 0],
+          size: [1.5, 1.0, 1.5]
+        }
+      ]
+    });
+
+    // Sphere diameter 1.2 => radius 0.6; with body.radius 0.35 => minDist = 0.95 (not 1.55)
+    const sphereBody = {
+      position: new THREE.Vector3(0, 0, 2.3),
+      velocity: new THREE.Vector3(),
+      grounded: true,
+      radius: 0.35
+    };
+    world.stepCharacter(sphereBody, 1 / 60);
+    expect(sphereBody.position.z).toBeCloseTo(2.95, 4);
+
+    // Dead-center sphere overlap resolves cleanly to +z
+    const centerBody = {
+      position: new THREE.Vector3(0, 0, 2),
+      velocity: new THREE.Vector3(),
+      grounded: true,
+      radius: 0.35
+    };
+    world.stepCharacter(centerBody, 1 / 60);
+    expect(centerBody.position.z).toBeCloseTo(2.95, 4);
+
+    // Jumping over low box (top at y = 1.0) at y = 1.1 passes horizontally without push-out
+    const jumpingBody = {
+      position: new THREE.Vector3(5, 1.1, 0),
+      velocity: new THREE.Vector3(),
+      grounded: false,
+      radius: 0.35
+    };
+    world.stepCharacter(jumpingBody, 1 / 60);
+    expect(jumpingBody.position.x).toBeCloseTo(5, 4);
+    expect(jumpingBody.position.z).toBeCloseTo(0, 4);
+
+    // Standing at y = 0 collides with low box
+    const standingBody = {
+      position: new THREE.Vector3(5.2, 0, 0),
+      velocity: new THREE.Vector3(),
+      grounded: true,
+      radius: 0.35
+    };
+    world.stepCharacter(standingBody, 1 / 60);
+    expect(standingBody.position.x).toBeGreaterThan(5.9);
+
+    // Collider near stage edge cannot push character beyond stageRadius - body.radius
+    world.configure({
+      gravity: 0,
+      wind: [0, 0, 0],
+      windTurbulence: 0,
+      groundY: 0,
+      stageRadius: 4,
+      colliders: [
+        {
+          id: "rim_box",
+          name: "Rim Box",
+          shape: "box",
+          position: [0, 0.5, 3.8],
+          size: [1.0, 2.0, 1.0]
+        }
+      ]
+    });
+    const rimBody = {
+      position: new THREE.Vector3(0, 0, 3.6),
+      velocity: new THREE.Vector3(),
+      grounded: true,
+      radius: 0.35
+    };
+    world.stepCharacter(rimBody, 1 / 60);
+    expect(Math.hypot(rimBody.position.x, rimBody.position.z)).toBeLessThanOrEqual(3.65 + 1e-4);
+  });
+
+  it("synchronizes and resets CharacterController physics bodies after teleports", () => {
+    const controller = new CharacterController();
+    const physics = new SimplePhysicsWorld();
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.5, 4);
+    camera.lookAt(0, 1.2, 0);
+
+    const container = new THREE.Group();
+    const runtime = {
+      id: "player",
+      container,
+      config: { controllerMode: "third_person", animation: "idle" }
+    } as unknown as LoadedCharacterRuntime;
+
+    controller.setVirtualInput({ moveX: 0, moveY: 1, run: true, jump: false });
+    controller.update(runtime, camera, physics, 1 / 60);
+    expect(container.position.z).toBeLessThan(0);
+
+    // Teleport + syncBodyFromCharacter keeps the new origin
+    container.position.set(5, 0, 5);
+    controller.syncBodyFromCharacter("player", container.position, true);
+    controller.setVirtualInput({ moveX: 0, moveY: 0, run: false, jump: false });
+    controller.update(runtime, camera, physics, 1 / 60);
+    expect(container.position.x).toBeCloseTo(5, 4);
+    expect(container.position.z).toBeCloseTo(5, 4);
+
+    // Teleport + resetBodies clears cached body state
+    container.position.set(-3, 0, -2);
+    controller.resetBodies();
+    controller.update(runtime, camera, physics, 1 / 60);
+    expect(container.position.x).toBeCloseTo(-3, 4);
+    expect(container.position.z).toBeCloseTo(-2, 4);
+  });
+
+  it("isolates authored character configs, normalizes expressions, stops VRMA clips, and resets cleanly", () => {
+    const project = createSampleProject();
+    const scene = new THREE.Scene();
+    const shaderRegistry = new ShaderRegistry();
+    const manager = new VrmCharacterManager(scene, shaderRegistry);
+
+    const hanaInput = project.scenes[0].characters[0];
+    hanaInput.expression = "happy";
+    hanaInput.expressionWeights = { happy: 0.45, customWink: 0.3 };
+    const soraInput = project.scenes[0].characters[1];
+
+    manager.syncCharacters([hanaInput, soraInput], project.assets);
+    const hanaRt = manager.getCharacter("hana")!;
+    const soraRt = manager.getCharacter("sora")!;
+    expect(hanaRt).toBeDefined();
+    expect(soraRt).toBeDefined();
+
+    // Runtime mutations must not leak back into caller's CharacterInstance object
+    hanaRt.config.position[0] = 99;
+    hanaRt.config.expressionWeights.happy = 0.99;
+    hanaRt.config.animation = "run";
+    expect(hanaInput.position[0]).toBeCloseTo(0.35, 4);
+    expect(hanaInput.expressionWeights.happy).toBe(0.45);
+    expect(hanaInput.animation).toBe("idle");
+
+    // Re-sync clean authored data, then change animation/expression
+    manager.syncCharacters([hanaInput, soraInput], project.assets);
+    manager.setCharacterAnimation("hana", "talk", "surprised");
+    expect(hanaRt.demoRig?.getExpression()).toBe("surprised");
+    expect(hanaRt.config.expressionWeights.surprised).toBe(0.9);
+    expect(hanaRt.config.expressionWeights.happy).toBeUndefined();
+    expect(hanaRt.config.expressionWeights.customWink).toBe(0.3);
+
+    // Mock VRM + AnimationMixer to test VRMA stopping and expression blendshape updates
+    const setValue = vi.fn();
+    const stopAllAction = vi.fn();
+    const mockVrmScene = new THREE.Group();
+    hanaRt.vrm = {
+      scene: mockVrmScene,
+      humanoid: { getNormalizedBoneNode: () => null },
+      expressionManager: { setValue },
+      lookAt: null,
+      springBoneManager: null,
+      update: vi.fn()
+    } as unknown as LoadedCharacterRuntime["vrm"];
+    hanaRt.mixer = {
+      stopAllAction,
+      update: vi.fn()
+    } as unknown as THREE.AnimationMixer;
+    hanaRt.activeVrmaKey = "vrma_1";
+
+    manager.setCharacterAnimation("hana", "wave", "angry");
+    expect(stopAllAction).toHaveBeenCalledTimes(1);
+    expect(hanaRt.activeVrmaKey).toBeNull();
+    expect(setValue).toHaveBeenCalledWith("angry", 0.9);
+    expect(setValue).toHaveBeenCalledWith("happy", 0);
+
+    // Direct runtime mutation (e.g. CharacterController) reconciled in update()
+    setValue.mockClear();
+    stopAllAction.mockClear();
+    hanaRt.activeVrmaKey = "vrma_2";
+    hanaRt.config.animation = "walk";
+    hanaRt.config.expression = "sad";
+    manager.update(0.016, 0.1, new THREE.Vector3(), new THREE.PerspectiveCamera(), 0);
+    expect(stopAllAction).toHaveBeenCalledTimes(1);
+    expect(hanaRt.activeVrmaKey).toBeNull();
+    expect(setValue).toHaveBeenCalledWith("sad", 0.9);
+    expect(setValue).toHaveBeenCalledWith("angry", 0);
+
+    // resetCharactersToConfig restores spawn position/animation/expression while preserving controllerMode
+    soraRt.config.controllerMode = "third_person";
+    soraRt.container.position.set(4, 0, -4);
+    manager.setCharacterAnimation("sora", "run", "angry");
+    expect(soraRt.demoRig?.getExpression()).toBe("angry");
+    manager.resetCharactersToConfig();
+    expect(soraRt.container.position.x).toBeCloseTo(soraInput.position[0], 4);
+    expect(soraRt.container.position.z).toBeCloseTo(soraInput.position[2], 4);
+    expect(soraRt.config.animation).toBe("idle");
+    expect(soraRt.config.expression).toBe("relaxed");
+    expect(soraRt.demoRig?.getExpression()).toBe("relaxed");
+    expect(soraRt.config.controllerMode).toBe("third_person");
+
+    hanaRt.vrm = null;
+    manager.dispose();
+    shaderRegistry.dispose();
+  });
+
+  it("invokes onApplyCharacterState on FSM transitions and forceState without redundant calls", () => {
+    const fsmDef = createFsmFromPreset("friendly_npc", "sora");
+    const greetState = fsmDef.states.find((s) => s.id === "greet")!;
+    const chatState = fsmDef.states.find((s) => s.id === "chat")!;
+
+    const playerContainer = new THREE.Group();
+    playerContainer.position.set(1.2, 0, 0);
+    const soraContainer = new THREE.Group();
+    soraContainer.position.set(0, 0, 0);
+
+    const playerRt = {
+      id: "hana",
+      container: playerContainer,
+      config: { controllerMode: "third_person", animation: "idle", expression: "neutral" }
+    } as unknown as LoadedCharacterRuntime;
+    const soraRt = {
+      id: "sora",
+      container: soraContainer,
+      config: { controllerMode: "vn_stage", animation: "idle", expression: "relaxed" }
+    } as unknown as LoadedCharacterRuntime;
+
+    const applySpy = vi.fn((characterId: string, animation: string, expression: LoadedCharacterRuntime["config"]["expression"]) => {
+      if (characterId === "sora") {
+        soraRt.config.animation = animation;
+        soraRt.config.expression = expression;
+      }
+    });
+    const stateSpy = vi.fn();
+
+    const ai = new AiBehaviorManager(new NeuralBehaviorRuntime(), {
+      onFsmStateChanged: stateSpy,
+      onNeuralTelemetry: vi.fn(),
+      onApplyCharacterState: applySpy
+    });
+    ai.syncDefinitions([fsmDef]);
+
+    const physics = new SimplePhysicsWorld();
+    // Triggers idle -> greet because player is at distance 1.2
+    ai.update({
+      dt: 0.1,
+      elapsedSec: 0.1,
+      characters: [playerRt, soraRt],
+      neuralConfigs: [],
+      assets: [],
+      variables: {},
+      isNightLighting: false,
+      physics
+    });
+    expect(applySpy).toHaveBeenCalledWith("sora", greetState.animation, greetState.expression);
+    const callsAfterTransition = applySpy.mock.calls.length;
+
+    // Next frame with unchanged state must not spam onApplyCharacterState
+    ai.update({
+      dt: 0.05,
+      elapsedSec: 0.15,
+      characters: [playerRt, soraRt],
+      neuralConfigs: [],
+      assets: [],
+      variables: {},
+      isNightLighting: false,
+      physics
+    });
+    expect(applySpy.mock.calls.length).toBe(callsAfterTransition);
+
+    // forceState triggers onApplyCharacterState for the new state
+    ai.forceState("sora", "chat");
+    expect(applySpy).toHaveBeenLastCalledWith("sora", chatState.animation, chatState.expression);
+
+    // resetStates returns to initial state cleanly
+    ai.resetStates();
+    expect(stateSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ characterId: "sora", stateId: fsmDef.initialStateId })
+    );
   });
 });

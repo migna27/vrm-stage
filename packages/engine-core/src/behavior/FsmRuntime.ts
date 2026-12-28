@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type {
   AssetEntry,
+  ExpressionPresetName,
   FsmState,
   FsmTransition,
   GameVariableValue,
@@ -159,6 +160,11 @@ export class FsmController implements BehaviorController {
 export interface AiManagerCallbacks {
   onFsmStateChanged: (evt: FsmStateChangeEvent) => void;
   onNeuralTelemetry: (evt: NeuralTelemetryEvent) => void;
+  onApplyCharacterState?: (
+    characterId: string,
+    animation: string,
+    expression: ExpressionPresetName
+  ) => void;
 }
 
 /**
@@ -173,12 +179,29 @@ export class AiBehaviorManager {
   private nnLastResult = new Map<string, NeuralDecisionResult>();
   private lastPlayerPos = new THREE.Vector3();
   private hasPlayerPos = false;
+  private generation = 0;
   private neuralRuntime: NeuralBehaviorRuntime;
   private callbacks: AiManagerCallbacks;
 
   constructor(neuralRuntime: NeuralBehaviorRuntime, callbacks: AiManagerCallbacks) {
     this.neuralRuntime = neuralRuntime;
     this.callbacks = callbacks;
+  }
+
+  private applyCharacterState(
+    rt: LoadedCharacterRuntime,
+    animation: string,
+    expression: ExpressionPresetName
+  ): void {
+    if (rt.config.animation === animation && rt.config.expression === expression) {
+      return;
+    }
+    if (this.callbacks.onApplyCharacterState) {
+      this.callbacks.onApplyCharacterState(rt.id, animation, expression);
+    } else {
+      rt.config.animation = animation;
+      rt.config.expression = expression;
+    }
   }
 
   syncDefinitions(definitions: StateMachineDefinition[]): void {
@@ -206,7 +229,7 @@ export class AiBehaviorManager {
   forceState(characterId: string, stateId: string): void {
     for (const ctrl of this.fsms.values()) {
       if (ctrl.definition.characterId === characterId) {
-        ctrl.setState(stateId, {
+        const changed = ctrl.setState(stateId, {
           characterId,
           position: [0, 0, 0],
           moveTo: () => {},
@@ -214,11 +237,20 @@ export class AiBehaviorManager {
           setExpression: () => {},
           onStateChanged: this.callbacks.onFsmStateChanged
         });
+        if (changed) {
+          const st = ctrl.getCurrentState();
+          if (st) {
+            this.callbacks.onApplyCharacterState?.(characterId, st.animation, st.expression);
+          }
+        }
       }
     }
   }
 
   resetStates(): void {
+    this.generation++;
+    this.bodies.clear();
+    this.hasPlayerPos = false;
     for (const ctrl of this.fsms.values()) {
       ctrl.currentStateId = ctrl.definition.initialStateId;
       ctrl.stateElapsedSec = 0;
@@ -261,11 +293,13 @@ export class AiBehaviorManager {
     this.nnTimers.set(config.id, remaining);
 
     if (remaining <= 0 && !this.nnInFlight.has(config.id)) {
+      const gen = this.generation;
       this.nnTimers.set(config.id, Math.max(0.2, config.decisionIntervalSec || 0.75));
       this.nnInFlight.add(config.id);
       this.neuralRuntime
         .evaluate(config, inputs, assets)
         .then((res) => {
+          if (this.generation !== gen) return;
           this.nnLastResult.set(config.id, res);
           this.callbacks.onNeuralTelemetry(res);
         })
@@ -358,10 +392,10 @@ export class AiBehaviorManager {
           position: [rt.container.position.x, rt.container.position.y, rt.container.position.z],
           moveTo: () => {},
           playAnimation: (anim) => {
-            rt.config.animation = anim;
+            this.applyCharacterState(rt, anim, rt.config.expression);
           },
           setExpression: (expr) => {
-            rt.config.expression = expr;
+            this.applyCharacterState(rt, rt.config.animation, expr);
           },
           onStateChanged: this.callbacks.onFsmStateChanged
         });
@@ -385,34 +419,30 @@ export class AiBehaviorManager {
           if (wpDist < 0.25) {
             ctrl.waypointIndex = (ctrl.waypointIndex + 1) % pts.length;
           }
-          rt.config.animation = activeState.animation || "walk";
-          rt.config.expression = activeState.expression;
+          this.applyCharacterState(rt, activeState.animation || "walk", activeState.expression);
           break;
         }
         case "approach_player": {
           if (distToPlayer > 1.35) {
             stepTowards(body, rt.container, pPos.x, pPos.z, speed, physics, dt);
-            rt.config.animation = activeState.animation || "walk";
+            this.applyCharacterState(rt, activeState.animation || "walk", activeState.expression);
           } else {
             facePoint(rt.container, pPos.x, pPos.z, dt);
-            rt.config.animation = "idle";
+            this.applyCharacterState(rt, "idle", activeState.expression);
           }
-          rt.config.expression = activeState.expression;
           break;
         }
         case "flee_player": {
           const awayX = rt.container.position.x + (rt.container.position.x - pPos.x) * 2;
           const awayZ = rt.container.position.z + (rt.container.position.z - pPos.z) * 2;
           stepTowards(body, rt.container, awayX, awayZ, speed, physics, dt);
-          rt.config.animation = activeState.animation || "run";
-          rt.config.expression = activeState.expression;
+          this.applyCharacterState(rt, activeState.animation || "run", activeState.expression);
           break;
         }
         case "emote":
         case "interact": {
           facePoint(rt.container, pPos.x, pPos.z, dt);
-          rt.config.animation = activeState.animation;
-          rt.config.expression = activeState.expression;
+          this.applyCharacterState(rt, activeState.animation, activeState.expression);
           break;
         }
         case "neural_decide": {
@@ -420,37 +450,31 @@ export class AiBehaviorManager {
           if (action === "approach") {
             if (distToPlayer > 1.35) {
               stepTowards(body, rt.container, pPos.x, pPos.z, speed, physics, dt);
-              rt.config.animation = "walk";
+              this.applyCharacterState(rt, "walk", "happy");
             } else {
               facePoint(rt.container, pPos.x, pPos.z, dt);
-              rt.config.animation = "talk";
+              this.applyCharacterState(rt, "talk", "happy");
             }
-            rt.config.expression = "happy";
           } else if (action === "wave") {
             facePoint(rt.container, pPos.x, pPos.z, dt);
-            rt.config.animation = "wave";
-            rt.config.expression = "happy";
+            this.applyCharacterState(rt, "wave", "happy");
           } else if (action === "flee") {
             const awayX = rt.container.position.x + (rt.container.position.x - pPos.x) * 2;
             const awayZ = rt.container.position.z + (rt.container.position.z - pPos.z) * 2;
             stepTowards(body, rt.container, awayX, awayZ, speed * 1.15, physics, dt);
-            rt.config.animation = "walk";
-            rt.config.expression = "surprised";
+            this.applyCharacterState(rt, "walk", "surprised");
           } else if (action === "dramatic_pose") {
             facePoint(rt.container, pPos.x, pPos.z, dt);
-            rt.config.animation = "dramatic_pose";
-            rt.config.expression = "surprised";
+            this.applyCharacterState(rt, "dramatic_pose", "surprised");
           } else {
             facePoint(rt.container, pPos.x, pPos.z, dt);
-            rt.config.animation = "idle";
-            rt.config.expression = "relaxed";
+            this.applyCharacterState(rt, "idle", "relaxed");
           }
           break;
         }
         case "idle":
         default: {
-          rt.config.animation = activeState.animation || "idle";
-          rt.config.expression = activeState.expression;
+          this.applyCharacterState(rt, activeState.animation || "idle", activeState.expression);
           break;
         }
       }

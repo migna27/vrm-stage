@@ -21,7 +21,12 @@ export class CharacterController {
   private bodies = new Map<string, CharacterPhysicsBody>();
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
+  private boundBlur: () => void;
   private attached = false;
+  private camForward = new THREE.Vector3();
+  private camRight = new THREE.Vector3();
+  private moveDir = new THREE.Vector3();
+  private readonly worldUp = new THREE.Vector3(0, 1, 0);
 
   constructor() {
     this.boundKeyDown = (e: KeyboardEvent) => {
@@ -34,12 +39,16 @@ export class CharacterController {
     this.boundKeyUp = (e: KeyboardEvent) => {
       this.keys.delete(e.code);
     };
+    this.boundBlur = () => {
+      this.keys.clear();
+    };
   }
 
   attachInput(): void {
     if (this.attached || typeof window === "undefined") return;
     window.addEventListener("keydown", this.boundKeyDown);
     window.addEventListener("keyup", this.boundKeyUp);
+    window.addEventListener("blur", this.boundBlur);
     this.attached = true;
   }
 
@@ -47,9 +56,32 @@ export class CharacterController {
     if (!this.attached || typeof window === "undefined") return;
     window.removeEventListener("keydown", this.boundKeyDown);
     window.removeEventListener("keyup", this.boundKeyUp);
+    window.removeEventListener("blur", this.boundBlur);
     this.keys.clear();
     this.virtualInput = { moveX: 0, moveY: 0, run: false, jump: false };
     this.attached = false;
+  }
+
+  syncBodyFromCharacter(
+    characterId: string,
+    position: THREE.Vector3,
+    resetVelocity = true
+  ): void {
+    const body = this.bodies.get(characterId);
+    if (!body) return;
+    body.position.copy(position);
+    if (resetVelocity) {
+      body.velocity.set(0, 0, 0);
+      body.grounded = true;
+    }
+  }
+
+  clearBody(characterId: string): void {
+    this.bodies.delete(characterId);
+  }
+
+  resetBodies(): void {
+    this.bodies.clear();
   }
 
   setVirtualInput(input: VirtualControllerInput): void {
@@ -119,24 +151,24 @@ export class CharacterController {
     const wantsJump = this.keys.has("Space") || Boolean(this.virtualInput.jump) || Boolean(gp.jump);
 
     // Camera-relative horizontal basis
-    const camForward = new THREE.Vector3();
-    camera.getWorldDirection(camForward);
-    camForward.y = 0;
-    if (camForward.lengthSq() < 0.0001) camForward.set(0, 0, -1);
-    camForward.normalize();
+    camera.getWorldDirection(this.camForward);
+    this.camForward.y = 0;
+    if (this.camForward.lengthSq() < 0.0001) this.camForward.set(0, 0, -1);
+    this.camForward.normalize();
 
-    const camRight = new THREE.Vector3().crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize();
-    const moveDir = new THREE.Vector3()
-      .addScaledVector(camForward, forwardInput)
-      .addScaledVector(camRight, rightInput);
+    this.camRight.crossVectors(this.camForward, this.worldUp).normalize();
+    this.moveDir
+      .set(0, 0, 0)
+      .addScaledVector(this.camForward, forwardInput)
+      .addScaledVector(this.camRight, rightInput);
 
     const speed = isRunning ? 4.6 : 2.3;
-    if (moveDir.lengthSq() > 0.001) {
-      moveDir.normalize();
-      body.velocity.x = moveDir.x * speed;
-      body.velocity.z = moveDir.z * speed;
+    if (this.moveDir.lengthSq() > 0.001) {
+      this.moveDir.normalize();
+      body.velocity.x = this.moveDir.x * speed;
+      body.velocity.z = this.moveDir.z * speed;
 
-      const targetYaw = Math.atan2(moveDir.x, moveDir.z);
+      const targetYaw = Math.atan2(this.moveDir.x, this.moveDir.z);
       const currentYaw = character.container.rotation.y;
       let diff = targetYaw - currentYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;

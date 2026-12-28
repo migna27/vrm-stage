@@ -6,6 +6,7 @@ export interface CharacterPhysicsBody {
   velocity: THREE.Vector3;
   grounded: boolean;
   radius: number;
+  height?: number;
 }
 
 /**
@@ -64,30 +65,39 @@ export class SimplePhysicsWorld implements IPhysicsWorld {
       body.grounded = false;
     }
 
-    // Stage circular radius boundary
-    const radialDistSq = body.position.x * body.position.x + body.position.z * body.position.z;
-    const maxR = Math.max(1, this.config.stageRadius - body.radius);
-    if (radialDistSq > maxR * maxR) {
-      const dist = Math.sqrt(radialDistSq);
-      body.position.x = (body.position.x / dist) * maxR;
-      body.position.z = (body.position.z / dist) * maxR;
-    }
-
-    // Simple obstacle colliders
+    // Simple obstacle colliders (resolved before stage boundary clamp so rim colliders cannot push outside)
+    const charHeight = body.height ?? 1.6;
     for (const col of this.config.colliders) {
       if (col.shape === "sphere") {
+        // Match LightingAndEffects.syncColliderHelpers and editor label (size[0] is diameter)
+        const sphereRadius = Math.max(0.2, (col.size[0] || 0) * 0.5);
+        const colBottom = col.position[1] - sphereRadius;
+        const colTop = col.position[1] + sphereRadius;
+        if (body.position.y >= colTop || body.position.y + charHeight <= colBottom) {
+          continue;
+        }
         const dx = body.position.x - col.position[0];
         const dz = body.position.z - col.position[2];
-        const minDist = col.size[0] + body.radius;
+        const minDist = sphereRadius + body.radius;
         const dSq = dx * dx + dz * dz;
-        if (dSq > 0.00001 && dSq < minDist * minDist) {
-          const d = Math.sqrt(dSq);
-          body.position.x = col.position[0] + (dx / d) * minDist;
-          body.position.z = col.position[2] + (dz / d) * minDist;
+        if (dSq < minDist * minDist) {
+          if (dSq > 0.00001) {
+            const d = Math.sqrt(dSq);
+            body.position.x = col.position[0] + (dx / d) * minDist;
+            body.position.z = col.position[2] + (dz / d) * minDist;
+          } else {
+            body.position.z = col.position[2] + minDist;
+          }
         }
       } else {
-        const hx = col.size[0] * 0.5 + body.radius;
-        const hz = col.size[2] * 0.5 + body.radius;
+        const halfY = Math.max(0.1, col.size[1] || 0) * 0.5;
+        const colBottom = col.position[1] - halfY;
+        const colTop = col.position[1] + halfY;
+        if (body.position.y >= colTop || body.position.y + charHeight <= colBottom) {
+          continue;
+        }
+        const hx = Math.max(0.1, col.size[0] || 0) * 0.5 + body.radius;
+        const hz = Math.max(0.1, col.size[2] || 0) * 0.5 + body.radius;
         const dx = body.position.x - col.position[0];
         const dz = body.position.z - col.position[2];
         if (Math.abs(dx) < hx && Math.abs(dz) < hz) {
@@ -101,6 +111,15 @@ export class SimplePhysicsWorld implements IPhysicsWorld {
         }
       }
     }
+
+    // Stage circular radius boundary
+    const radialDistSq = body.position.x * body.position.x + body.position.z * body.position.z;
+    const maxR = Math.max(1, this.config.stageRadius - body.radius);
+    if (radialDistSq > maxR * maxR) {
+      const dist = Math.sqrt(radialDistSq);
+      body.position.x = (body.position.x / dist) * maxR;
+      body.position.z = (body.position.z / dist) * maxR;
+    }
   }
 }
 
@@ -110,6 +129,7 @@ export class SimplePhysicsWorld implements IPhysicsWorld {
  */
 export class AccessorySpringSolver {
   private prevWorldPos = new THREE.Vector3();
+  private currentWorldPos = new THREE.Vector3();
   private initialized = false;
   private angleX = 0;
   private angleZ = 0;
@@ -137,20 +157,19 @@ export class AccessorySpringSolver {
     }
 
     const clampedDt = Math.min(dt, 0.05);
-    const currentWorldPos = new THREE.Vector3();
-    targetPivot.getWorldPosition(currentWorldPos);
+    targetPivot.getWorldPosition(this.currentWorldPos);
 
     let accelX = 0;
     let accelZ = 0;
     if (this.initialized) {
-      const dx = (currentWorldPos.x - this.prevWorldPos.x) / clampedDt;
-      const dz = (currentWorldPos.z - this.prevWorldPos.z) / clampedDt;
+      const dx = (this.currentWorldPos.x - this.prevWorldPos.x) / clampedDt;
+      const dz = (this.currentWorldPos.z - this.prevWorldPos.z) / clampedDt;
       accelX = THREE.MathUtils.clamp(-dz * 1.4, -18, 18);
       accelZ = THREE.MathUtils.clamp(dx * 1.4, -18, 18);
     } else {
       this.initialized = true;
     }
-    this.prevWorldPos.copy(currentWorldPos);
+    this.prevWorldPos.copy(this.currentWorldPos);
 
     // Wind & subtle gravity torque
     const windTorqueX = wind.z * config.windScale * 2.2;
