@@ -6,6 +6,7 @@ import type {
   QuestDefinition,
   ScreenFadeMode
 } from "@vrmstage/project-schema";
+import type { GizmoTransformCommit } from "./camera/TransformGizmo.js";
 
 export interface DialogueDisplayState {
   active: boolean;
@@ -70,6 +71,8 @@ export interface EngineEventMap {
   fsmStateChanged: FsmStateChangeEvent;
   neuralTelemetry: NeuralTelemetryEvent;
   environmentStats: EnvironmentStats;
+  // Phase 3 events
+  transformCommitted: GizmoTransformCommit;
 }
 
 type Listener<T> = (payload: T) => void;

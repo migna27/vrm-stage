@@ -15,6 +15,11 @@ import { VrmCharacterManager } from "./vrm/VrmCharacterManager.js";
 import { LightingAndEffects } from "./scene/LightingAndEffects.js";
 import { CharacterController } from "./controllers/CharacterController.js";
 import { CameraDirector } from "./camera/CameraDirector.js";
+import {
+  TransformGizmoController,
+  type GizmoMode,
+  type GizmoTarget
+} from "./camera/TransformGizmo.js";
 import { CinematicPlayer, CinematicRecorder } from "./cinematics/CinematicPlayer.js";
 import { DialogueRunner } from "./dialogue/DialogueRunner.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
@@ -47,6 +52,7 @@ export class VRMStageEngine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly cameraDirector: CameraDirector;
+  readonly gizmo: TransformGizmoController;
   readonly characters: VrmCharacterManager;
   readonly lightingAndEffects: LightingAndEffects;
   readonly controller: CharacterController;
@@ -71,6 +77,7 @@ export class VRMStageEngine {
   private disposed = false;
   private onCinematicCompleteCallback: (() => void) | null = null;
   private notifCounter = 1;
+  private desiredGizmoTarget: GizmoTarget = null;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -92,6 +99,22 @@ export class VRMStageEngine {
     container.appendChild(this.renderer.domElement);
 
     this.cameraDirector = new CameraDirector(this.renderer.domElement);
+    this.gizmo = new TransformGizmoController(
+      this.cameraDirector.camera,
+      this.renderer.domElement,
+      this.scene,
+      this.cameraDirector.controls,
+      (commit) => {
+        if (commit.target.kind === "character") {
+          const rt = this.characters.getCharacter(commit.target.characterId);
+          if (rt) {
+            rt.lastSyncedPosition = [...commit.position];
+            rt.lastSyncedRotationYDeg = commit.rotationDeg[1];
+          }
+        }
+        this.events.emit("transformCommitted", commit);
+      }
+    );
     this.characters = new VrmCharacterManager(this.scene, this.shaderRegistry, (message) => {
       this.events.emit("error", { scope: "VRM", message });
     });
@@ -339,6 +362,42 @@ export class VRMStageEngine {
         : this.characters.getAllCharacters()[0];
       this.cameraDirector.transitionTo(scene.initialCamera, targetChar, 0);
     }
+
+    if (!this.gizmo.isDragging()) {
+      this.refreshGizmoAttachment();
+    }
+  }
+
+  setGizmoMode(mode: GizmoMode): void {
+    this.gizmo.setMode(mode);
+  }
+
+  setGizmoTarget(target: GizmoTarget): void {
+    this.desiredGizmoTarget = target;
+    this.refreshGizmoAttachment();
+  }
+
+  clearGizmo(): void {
+    this.desiredGizmoTarget = null;
+    this.gizmo.detach();
+  }
+
+  private refreshGizmoAttachment(): void {
+    const target = this.desiredGizmoTarget;
+    if (!target) {
+      this.gizmo.detach();
+      return;
+    }
+    const rt = this.characters.getCharacter(target.characterId);
+    if (!rt) {
+      this.gizmo.detach();
+      return;
+    }
+    const obj =
+      target.kind === "character"
+        ? rt.container
+        : rt.attachmentManager.getAttachmentPivot(target.attachmentId);
+    this.gizmo.attach(target, obj);
   }
 
   setAiSimulationActive(active: boolean): void {
@@ -372,6 +431,9 @@ export class VRMStageEngine {
       ? this.characters.getCharacter(characterId)
       : this.characters.getAllCharacters()[0];
     if (!rt) return;
+    if (mode === "third_person") {
+      this.gizmo.detach();
+    }
     rt.config.controllerMode = mode;
     this.events.emit("controllerModeChanged", { characterId: rt.id, mode });
   }
@@ -385,6 +447,7 @@ export class VRMStageEngine {
     const id = dialogueId ?? this.activeScene.activeDialogueId;
     const graph = this.project.dialogues.find((d) => d.id === id) ?? this.project.dialogues[0];
     if (!graph) return;
+    this.gizmo.detach();
     this.dialogueRunner.start(graph);
   }
 
@@ -519,6 +582,7 @@ export class VRMStageEngine {
     this.neuralRuntime.dispose();
     this.characters.dispose();
     this.lightingAndEffects.dispose();
+    this.gizmo.dispose();
     this.cameraDirector.dispose();
     this.shaderRegistry.dispose();
     this.events.clear();

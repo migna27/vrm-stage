@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BrainCircuit,
   Camera,
   Command,
+  Gamepad2,
+  LayoutTemplate,
   Package,
   PanelLeft,
   Play,
@@ -10,11 +13,14 @@ import {
   Search,
   Sparkles,
   Sun,
-  Undo2,
-  Gamepad2,
-  BrainCircuit
+  Undo2
 } from "lucide-react";
-import type { LightingPresetId, StagePresetId } from "@vrmstage/project-schema";
+import {
+  createProjectFromTemplate,
+  PROJECT_TEMPLATES,
+  type LightingPresetId,
+  type StagePresetId
+} from "@vrmstage/project-schema";
 import { useProjectStore } from "../store/useProjectStore";
 import { useEngine } from "../context/EngineContext";
 import { STUDIO_PANEL_REGISTRY } from "../patterns/PanelRegistry";
@@ -34,6 +40,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onOpenExport: () => void;
+  onOpenTemplates?: () => void;
   extraCommands?: PaletteCommand[];
 }
 
@@ -52,7 +59,13 @@ const STAGE_ITEMS: { id: StagePresetId; label: string }[] = [
   { id: "minimal_grid", label: "Grilla Mínima" }
 ];
 
-export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, extraCommands = [] }) => {
+export const CommandPalette: React.FC<Props> = ({
+  open,
+  onClose,
+  onOpenExport,
+  onOpenTemplates,
+  extraCommands = []
+}) => {
   const {
     project,
     canUndo,
@@ -64,13 +77,15 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     sidebarCollapsed,
     setActiveTab,
     setStatusMessage,
+    loadProject,
     undo,
     redo,
     toggleSidebar,
+    setGizmoMode,
     applyLightingPreset,
     updateActiveScene
   } = useProjectStore();
-  const { togglePlay, toggleThirdPerson, toggleAiSimulation, applyQuickCamera } = useEngine();
+  const { togglePlay, toggleThirdPerson, toggleAiSimulation, applyQuickCamera, syncResetCamera } = useEngine();
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -110,7 +125,65 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
       }))
     ];
 
+    const templateCmds: PaletteCommand[] = [
+      ...(onOpenTemplates
+        ? [
+            {
+              id: "tpl:open",
+              category: "Edición y Proyecto" as const,
+              label: "Abrir selector de Plantillas de Proyecto",
+              icon: <LayoutTemplate className="h-3.5 w-3.5 text-sky-400" />,
+              run: onOpenTemplates
+            }
+          ]
+        : []),
+      ...PROJECT_TEMPLATES.map((tpl) => ({
+        id: `tpl:${tpl.id}`,
+        category: "Edición y Proyecto" as const,
+        label: `Plantilla: ${tpl.name}`,
+        icon: <LayoutTemplate className="h-3.5 w-3.5 text-indigo-300" />,
+        run: () => {
+          const next = createProjectFromTemplate(tpl.id);
+          loadProject(next);
+          syncResetCamera(next);
+          setStatusMessage(`Plantilla cargada: ${tpl.name}`);
+        }
+      }))
+    ];
+
     const editCmds: PaletteCommand[] = [
+      {
+        id: "gizmo:translate",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Mover (Translate)",
+        hint: "W",
+        icon: <Sparkles className="h-3.5 w-3.5 text-sky-400" />,
+        run: () => setGizmoMode("translate")
+      },
+      {
+        id: "gizmo:rotate",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Rotar (Rotate)",
+        hint: "E",
+        icon: <Sparkles className="h-3.5 w-3.5 text-indigo-400" />,
+        run: () => setGizmoMode("rotate")
+      },
+      {
+        id: "gizmo:scale",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Escalar (Scale)",
+        hint: "R",
+        icon: <Sparkles className="h-3.5 w-3.5 text-emerald-400" />,
+        run: () => setGizmoMode("scale")
+      },
+      {
+        id: "gizmo:off",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Ocultar",
+        hint: "Esc",
+        icon: <Sparkles className="h-3.5 w-3.5 text-slate-400" />,
+        run: () => setGizmoMode("off")
+      },
       {
         id: "edit:undo",
         category: "Edición y Proyecto",
@@ -181,7 +254,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
       }
     ];
 
-    return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...editCmds, ...simCmds];
+    return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...templateCmds, ...editCmds, ...simCmds];
   }, [
     aiSimulationActive,
     applyLightingPreset,
@@ -190,13 +263,17 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     canUndo,
     extraCommands,
     isPlaying,
+    loadProject,
     onOpenExport,
+    onOpenTemplates,
     project,
     redo,
     redoLabel,
     setActiveTab,
+    setGizmoMode,
     setStatusMessage,
     sidebarCollapsed,
+    syncResetCamera,
     toggleAiSimulation,
     togglePlay,
     toggleSidebar,

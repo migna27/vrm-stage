@@ -51,6 +51,22 @@ fn save_project_json(
 }
 
 #[tauri::command]
+fn load_project_json(app: AppHandle) -> Result<String, String> {
+    let picked = app
+        .dialog()
+        .file()
+        .add_filter("VRMStage Project", &["json"])
+        .blocking_pick_file();
+
+    let path = match picked {
+        Some(p) => p.into_path().map_err(|e| e.to_string())?,
+        None => return Err("Apertura cancelada por el usuario.".to_string()),
+    };
+
+    fs::read_to_string(&path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn save_binary_file(
     app: AppHandle,
     suggested_name: String,
@@ -121,6 +137,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             save_project_json,
+            load_project_json,
             save_binary_file,
             export_playable_project
         ])

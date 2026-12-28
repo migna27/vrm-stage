@@ -306,6 +306,10 @@ export class BoneAttachmentManager {
     }
   }
 
+  getAttachmentPivot(attachmentId: string): THREE.Object3D | null {
+    return this.mounted.get(attachmentId)?.pivot ?? null;
+  }
+
   update(dt: number, wind: THREE.Vector3): void {
     for (const entry of this.mounted.values()) {
       if (!entry.pivot.visible) continue;
