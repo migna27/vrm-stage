@@ -285,12 +285,16 @@ export const useProjectStore = create<EditorStore>((set) => ({
     set((state) => {
       const nextBlobs = new Map(state.assetBlobs);
       if (blob) nextBlobs.set(entry.id, blob);
+      const exists = state.project.assets.some((a) => a.id === entry.id);
+      const nextAssets = exists
+        ? state.project.assets.map((a) => (a.id === entry.id ? entry : a))
+        : [entry, ...state.project.assets];
       return commitProjectChange(
         state,
-        "Añadir recurso",
+        exists ? "Actualizar recurso" : "Añadir recurso",
         {
           ...state.project,
-          assets: [entry, ...state.project.assets]
+          assets: nextAssets
         },
         { assetBlobs: nextBlobs }
       );

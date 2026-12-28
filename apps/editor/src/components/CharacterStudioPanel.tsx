@@ -62,6 +62,7 @@ export const CharacterStudioPanel: React.FC = () => {
     updateAttachment,
     removeAttachment,
     addAsset,
+    setActiveTab,
     setStatusMessage
   } = useProjectStore();
 
@@ -257,6 +258,15 @@ export const CharacterStudioPanel: React.FC = () => {
             <Upload className="h-3.5 w-3.5" /> .VRM
           </button>
         </div>
+
+        <button
+          type="button"
+          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[10.5px] font-medium text-sky-200 transition hover:border-sky-400/60 hover:bg-sky-500/20"
+          onClick={() => setActiveTab("assets")}
+        >
+          <Sparkles className="h-3 w-3 text-sky-400" />
+          Explorar Presets VRM Libres (Seed-san, CC0, MIT)
+        </button>
 
         {/* Character Studio Sub-navigation */}
         <StudioSegmentedControl
