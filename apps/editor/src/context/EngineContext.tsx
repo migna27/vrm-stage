@@ -63,6 +63,9 @@ const EMPTY_DIALOGUE: DialogueDisplayState = {
 export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const project = useProjectStore((s) => s.project);
   const selectedCharacterId = useProjectStore((s) => s.selectedCharacterId);
+  const selectedAttachmentId = useProjectStore((s) => s.selectedAttachmentId);
+  const gizmoMode = useProjectStore((s) => s.gizmoMode);
+  const gizmoTargetKind = useProjectStore((s) => s.gizmoTargetKind);
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const aiSimulationActive = useProjectStore((s) => s.aiSimulationActive);
   const setPlaying = useProjectStore((s) => s.setPlaying);
@@ -70,6 +73,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setFps = useProjectStore((s) => s.setFps);
   const setStatusMessage = useProjectStore((s) => s.setStatusMessage);
   const setCharacterControllerMode = useProjectStore((s) => s.setCharacterControllerMode);
+  const updateCharacter = useProjectStore((s) => s.updateCharacter);
+  const updateAttachment = useProjectStore((s) => s.updateAttachment);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<VRMStageEngine | null>(null);
@@ -123,6 +128,26 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setNeuralTelemetry((prev) => ({ ...prev, [evt.behaviorId]: evt }));
       }),
       engine.events.on("environmentStats", (stats) => setEnvironmentStats(stats)),
+      engine.events.on("transformCommitted", (commit) => {
+        if (commit.target.kind === "character") {
+          const avgScale = Number(
+            ((commit.scale[0] + commit.scale[1] + commit.scale[2]) / 3).toFixed(3)
+          );
+          updateCharacter(commit.target.characterId, (c) => ({
+            ...c,
+            position: commit.position,
+            rotationYDeg: Math.round(commit.rotationDeg[1]),
+            scale: Math.max(0.1, avgScale)
+          }));
+        } else {
+          updateAttachment(commit.target.characterId, commit.target.attachmentId, (att) => ({
+            ...att,
+            position: commit.position,
+            rotationDeg: commit.rotationDeg,
+            scale: commit.scale
+          }));
+        }
+      }),
       engine.events.on("error", ({ scope, message }) => {
         setStatusMessage(`[${scope}] ${message}`);
       })
@@ -135,12 +160,55 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.dispose();
       engineRef.current = null;
     };
-  }, [setCharacterControllerMode, setFps, setStatusMessage]);
+  }, [setCharacterControllerMode, setFps, setStatusMessage, updateAttachment, updateCharacter]);
 
   // Synchronize Engine whenever project changes
   useEffect(() => {
     engineRef.current?.syncProject(project, false);
   }, [project]);
+
+  // Synchronize 3D Transform Gizmo mode and target
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const activeScene =
+      project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
+    const activeChar =
+      activeScene?.characters.find((c) => c.id === selectedCharacterId) ??
+      activeScene?.characters[0];
+
+    if (
+      gizmoMode === "off" ||
+      isPlaying ||
+      !activeChar ||
+      activeChar.controllerMode === "third_person"
+    ) {
+      engine.clearGizmo();
+      return;
+    }
+
+    engine.setGizmoMode(gizmoMode);
+    if (gizmoTargetKind === "attachment" && selectedAttachmentId) {
+      engine.setGizmoTarget({
+        kind: "attachment",
+        characterId: activeChar.id,
+        attachmentId: selectedAttachmentId
+      });
+    } else {
+      engine.setGizmoTarget({
+        kind: "character",
+        characterId: activeChar.id
+      });
+    }
+  }, [
+    gizmoMode,
+    gizmoTargetKind,
+    isPlaying,
+    project.activeSceneId,
+    project.scenes,
+    selectedAttachmentId,
+    selectedCharacterId
+  ]);
 
   const getActiveCharacter = useCallback(() => {
     const state = useProjectStore.getState();

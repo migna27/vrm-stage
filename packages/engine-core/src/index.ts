@@ -10,6 +10,7 @@ export * from "./vrm/VrmCharacterManager.js";
 export * from "./scene/LightingAndEffects.js";
 export * from "./controllers/CharacterController.js";
 export * from "./camera/CameraDirector.js";
+export * from "./camera/TransformGizmo.js";
 export * from "./cinematics/CinematicPlayer.js";
 export * from "./dialogue/DialogueRunner.js";
 export * from "./gameplay/QuestEventSystem.js";

@@ -2,16 +2,20 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   FolderOpen,
   Gamepad2,
+  Maximize2,
+  Move,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
   Redo2,
+  RotateCw,
   Save,
   Search,
   Sparkles,
   Square,
-  Undo2
+  Undo2,
+  X
 } from "lucide-react";
 import type {
   AspectRatioPreset,
@@ -40,6 +44,7 @@ const StudioShell: React.FC = () => {
     project,
     activeTab,
     selectedCharacterId,
+    selectedAttachmentId,
     isPlaying,
     fps,
     statusMessage,
@@ -48,11 +53,15 @@ const StudioShell: React.FC = () => {
     undoLabel,
     redoLabel,
     sidebarCollapsed,
+    gizmoMode,
+    gizmoTargetKind,
     setActiveTab,
     setStatusMessage,
     undo,
     redo,
     toggleSidebar,
+    setGizmoMode,
+    setGizmoTargetKind,
     loadProject,
     updateMetaTitle,
     updateRenderSettings,
@@ -89,7 +98,7 @@ const StudioShell: React.FC = () => {
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
   const activePanel = getPanelDescriptor(activeTab);
 
-  // Global keyboard shortcuts (Ctrl+K, Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Ctrl+B)
+  // Global keyboard shortcuts (Ctrl+K, Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Ctrl+B, W/E/R/Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -113,11 +122,25 @@ const StudioShell: React.FC = () => {
       if (mod && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y")) {
         e.preventDefault();
         redo();
+        return;
+      }
+
+      if (!mod && !paletteOpen && !exportOpen && !isPlaying && currentMode !== "third_person") {
+        const key = e.key.toLowerCase();
+        if (key === "w") {
+          setGizmoMode("translate");
+        } else if (key === "e") {
+          setGizmoMode("rotate");
+        } else if (key === "r") {
+          setGizmoMode("scale");
+        } else if (key === "escape") {
+          setGizmoMode("off");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [redo, toggleSidebar, undo]);
+  }, [currentMode, exportOpen, isPlaying, paletteOpen, redo, setGizmoMode, toggleSidebar, undo]);
 
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -365,6 +388,84 @@ const StudioShell: React.FC = () => {
         {/* CENTER 3D GPU VIEWPORT */}
         <main className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
           <div ref={viewportRef} className="flex h-full w-full items-center justify-center" />
+
+          {/* Floating 3D Transform Gizmo Toolbar */}
+          {!isPlaying && currentMode !== "third_person" && (
+            <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/85 p-1 shadow-lg backdrop-blur-md">
+              <div className="flex items-center gap-0.5 rounded-lg bg-slate-900/90 p-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setGizmoTargetKind("character")}
+                  className={`cursor-pointer rounded-md px-2 py-1 font-medium transition ${
+                    gizmoTargetKind === "character"
+                      ? "bg-sky-500/25 text-sky-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Avatar
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedAttachmentId}
+                  onClick={() => setGizmoTargetKind("attachment")}
+                  className={`cursor-pointer rounded-md px-2 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                    gizmoTargetKind === "attachment"
+                      ? "bg-indigo-500/25 text-indigo-200"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  Accesorio
+                </button>
+              </div>
+              <div className="mx-0.5 h-4 w-px bg-slate-800" />
+              <button
+                type="button"
+                title="Mover (W)"
+                onClick={() => setGizmoMode("translate")}
+                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
+                  gizmoMode === "translate"
+                    ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/40"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <Move className="h-3 w-3" /> Mover
+              </button>
+              <button
+                type="button"
+                title="Rotar (E)"
+                onClick={() => setGizmoMode("rotate")}
+                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
+                  gizmoMode === "rotate"
+                    ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/40"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <RotateCw className="h-3 w-3" /> Rotar
+              </button>
+              <button
+                type="button"
+                title="Escalar (R)"
+                onClick={() => setGizmoMode("scale")}
+                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
+                  gizmoMode === "scale"
+                    ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40"
+                    : "text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <Maximize2 className="h-3 w-3" /> Escalar
+              </button>
+              {gizmoMode !== "off" && (
+                <button
+                  type="button"
+                  title="Desactivar Gizmo (Esc)"
+                  onClick={() => setGizmoMode("off")}
+                  className="flex cursor-pointer items-center rounded-lg px-1.5 py-1 text-[10.5px] text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Cinematic Active Banner */}
           {cinematicBanner && (

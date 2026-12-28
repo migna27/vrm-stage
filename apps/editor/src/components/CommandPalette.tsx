@@ -67,6 +67,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     undo,
     redo,
     toggleSidebar,
+    setGizmoMode,
     applyLightingPreset,
     updateActiveScene
   } = useProjectStore();
@@ -111,6 +112,38 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     ];
 
     const editCmds: PaletteCommand[] = [
+      {
+        id: "gizmo:translate",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Mover (Translate)",
+        hint: "W",
+        icon: <Sparkles className="h-3.5 w-3.5 text-sky-400" />,
+        run: () => setGizmoMode("translate")
+      },
+      {
+        id: "gizmo:rotate",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Rotar (Rotate)",
+        hint: "E",
+        icon: <Sparkles className="h-3.5 w-3.5 text-indigo-400" />,
+        run: () => setGizmoMode("rotate")
+      },
+      {
+        id: "gizmo:scale",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Escalar (Scale)",
+        hint: "R",
+        icon: <Sparkles className="h-3.5 w-3.5 text-emerald-400" />,
+        run: () => setGizmoMode("scale")
+      },
+      {
+        id: "gizmo:off",
+        category: "Edición y Proyecto",
+        label: "Gizmo 3D: Ocultar",
+        hint: "Esc",
+        icon: <Sparkles className="h-3.5 w-3.5 text-slate-400" />,
+        run: () => setGizmoMode("off")
+      },
       {
         id: "edit:undo",
         category: "Edición y Proyecto",
@@ -195,6 +228,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     redo,
     redoLabel,
     setActiveTab,
+    setGizmoMode,
     setStatusMessage,
     sidebarCollapsed,
     toggleAiSimulation,
