@@ -1,9 +1,10 @@
 import React from "react";
-import { Layers, Lightbulb, Music, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
+import { Box, Layers, Lightbulb, Music, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
 import {
   DEFAULT_SCENE_AUDIO,
   type BgmPresetId,
   type LightingPresetId,
+  type SceneCollider,
   type SceneParticlePreset,
   type SfxPresetId,
   type StagePresetId
@@ -14,7 +15,8 @@ import {
   StudioCard,
   StudioColorPicker,
   StudioSectionTitle,
-  StudioSlider
+  StudioSlider,
+  Vec3ControlGroup
 } from "./ui/StudioPrimitives";
 
 const BGM_PRESETS: { id: BgmPresetId; label: string }[] = [
@@ -56,7 +58,7 @@ const PARTICLE_PRESETS: { id: SceneParticlePreset; label: string }[] = [
 ];
 
 export const LightingPhysicsPanel: React.FC = () => {
-  const { environmentStats, playSfx } = useEngine();
+  const { environmentStats, playSfx, showColliderHelpers, setShowColliderHelpers } = useEngine();
   const {
     project,
     updateActiveScene,
@@ -423,6 +425,121 @@ export const LightingPhysicsPanel: React.FC = () => {
             onChange={(gravity) => updatePhysics({ gravity })}
           />
         </div>
+      </StudioCard>
+
+      {/* Scene Colliders Editor */}
+      <StudioCard>
+        <StudioSectionTitle
+          icon={<Box className="h-3.5 w-3.5" />}
+          title={`Colisiones del Escenario (${physics.colliders.length})`}
+          accent="sky"
+          right={
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                className="studio-btn px-2 py-0.5 text-[10px]"
+                onClick={() => {
+                  const nextCol: SceneCollider = {
+                    id: `col_${Date.now().toString(36)}`,
+                    name: `Caja ${physics.colliders.length + 1}`,
+                    shape: "box",
+                    position: [0, 0.5, 2],
+                    size: [1.5, 1, 1.5]
+                  };
+                  updatePhysics({ colliders: [...physics.colliders, nextCol] });
+                }}
+              >
+                + Caja
+              </button>
+              <button
+                type="button"
+                className="studio-btn px-2 py-0.5 text-[10px]"
+                onClick={() => {
+                  const nextCol: SceneCollider = {
+                    id: `col_${Date.now().toString(36)}`,
+                    name: `Esfera ${physics.colliders.length + 1}`,
+                    shape: "sphere",
+                    position: [0, 0.6, 2],
+                    size: [1.2, 1.2, 1.2]
+                  };
+                  updatePhysics({ colliders: [...physics.colliders, nextCol] });
+                }}
+              >
+                + Esfera
+              </button>
+            </div>
+          }
+        />
+
+        <label className="flex cursor-pointer items-center justify-between text-[11px] text-slate-300">
+          <span>Mostrar wireframes 3D</span>
+          <input
+            type="checkbox"
+            checked={showColliderHelpers}
+            onChange={(e) => setShowColliderHelpers(e.target.checked)}
+            className="accent-cyan-400"
+          />
+        </label>
+
+        {physics.colliders.length === 0 ? (
+          <div className="text-[10.5px] text-slate-500">
+            Añade cajas o esferas para bloquear el paso en modo 3ª persona.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {physics.colliders.map((col) => (
+              <div key={col.id} className="space-y-1.5 rounded-lg bg-slate-950/70 p-2 text-[10.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-cyan-300">
+                      {col.shape === "sphere" ? "Esfera" : "Caja"}
+                    </span>
+                    <span className="font-medium text-slate-200">{col.name}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="cursor-pointer text-slate-500 hover:text-rose-400"
+                    onClick={() =>
+                      updatePhysics({
+                        colliders: physics.colliders.filter((item) => item.id !== col.id)
+                      })
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <Vec3ControlGroup
+                  label="Posición"
+                  value={col.position}
+                  step={0.1}
+                  onChange={(axis, val) => {
+                    const nextPos: [number, number, number] = [...col.position];
+                    nextPos[axis] = val;
+                    updatePhysics({
+                      colliders: physics.colliders.map((item) =>
+                        item.id === col.id ? { ...item, position: nextPos } : item
+                      )
+                    });
+                  }}
+                />
+                <Vec3ControlGroup
+                  label={col.shape === "sphere" ? "Tamaño (X = diámetro)" : "Tamaño"}
+                  value={col.size}
+                  step={0.1}
+                  onChange={(axis, val) => {
+                    const nextSize: [number, number, number] = [...col.size];
+                    nextSize[axis] = Math.max(0.1, val);
+                    updatePhysics({
+                      colliders: physics.colliders.map((item) =>
+                        item.id === col.id ? { ...item, size: nextSize } : item
+                      )
+                    });
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        )}
       </StudioCard>
 
       {/* Audio, BGM & SFX Controls */}

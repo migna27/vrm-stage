@@ -8,6 +8,7 @@ import type {
   AssetEntry,
   LightingConfig,
   PostFxConfig,
+  SceneCollider,
   SceneParticlePreset,
   StagePresetId
 } from "@vrmstage/project-schema";
@@ -157,6 +158,7 @@ export class LightingAndEffects {
   private floorTexture: THREE.CanvasTexture | null = null;
   private dynamicLightGroup: THREE.Group;
   private envGroup: THREE.Group;
+  private colliderHelperGroup: THREE.Group;
   private loadedEnvAssetId: string | undefined;
   private loadedEnvAutoOpt = true;
   private gltfLoader = new GLTFLoader();
@@ -228,9 +230,11 @@ export class LightingAndEffects {
     this.scene.add(this.stageGroup);
     this.setStagePreset("cyber_plaza");
 
-    // Dynamic lights & external environment containers
+    // Dynamic lights, collider wireframes & external environment containers
     this.dynamicLightGroup = new THREE.Group();
     this.scene.add(this.dynamicLightGroup);
+    this.colliderHelperGroup = new THREE.Group();
+    this.scene.add(this.colliderHelperGroup);
     this.envGroup = new THREE.Group();
     this.scene.add(this.envGroup);
 
@@ -737,9 +741,38 @@ export class LightingAndEffects {
     }
   }
 
+  syncColliderHelpers(colliders: SceneCollider[], visible: boolean): void {
+    this.clearGroup(this.colliderHelperGroup);
+    this.colliderHelperGroup.visible = visible;
+    if (!visible || colliders.length === 0) return;
+
+    for (const col of colliders) {
+      const geo =
+        col.shape === "sphere"
+          ? new THREE.SphereGeometry(Math.max(0.2, col.size[0] * 0.5), 16, 12)
+          : new THREE.BoxGeometry(
+              Math.max(0.1, col.size[0]),
+              Math.max(0.1, col.size[1]),
+              Math.max(0.1, col.size[2])
+            );
+      const mat = new THREE.MeshBasicMaterial({
+        color: "#22d3ee",
+        wireframe: true,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(col.position[0], col.position[1], col.position[2]);
+      mesh.name = `collider_helper_${col.id}`;
+      this.colliderHelperGroup.add(mesh);
+    }
+  }
+
   dispose(): void {
     this.sceneParticles?.dispose();
     this.clearGroup(this.stageGroup);
+    this.clearGroup(this.colliderHelperGroup);
     this.clearGroup(this.envGroup);
     this.floorTexture?.dispose();
     this.skyMat.dispose();
