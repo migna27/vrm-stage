@@ -313,6 +313,24 @@ export function parseStoryDSL(
             sfx
           });
         }
+      } else if (cmd === "scene") {
+        const tokens = rest.split(/\s+/).filter(Boolean);
+        const firstIsKv = tokens[0]?.includes("=");
+        const sceneId = kv.id ?? kv.scene ?? (firstIsKv ? undefined : tokens[0]);
+        if (!sceneId) {
+          errors.push({
+            line: lineNum,
+            message: "Sintaxis esperada: @scene <sceneId> [fade=fade_black] [dialogue=<id>]"
+          });
+        } else {
+          nodes.push({
+            id: nextId("scene"),
+            type: "scene",
+            sceneId,
+            fade: kv.fade as ScreenFadeMode | undefined,
+            startDialogueId: kv.dialogue
+          });
+        }
       } else {
         errors.push({ line: lineNum, message: `Comando desconocido '@${cmd}'.` });
       }
@@ -379,7 +397,7 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   for (const node of graph.nodes) {
     const isCustomLabel =
       referencedTargets.has(node.id) ||
-      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio)_\d+$/.test(node.id);
+      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene)_\d+$/.test(node.id);
     if (isCustomLabel) {
       out.push("");
       out.push(`label ${node.id}:`);
@@ -461,6 +479,12 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
       case "audio": {
         if (node.bgm) out.push(`@bgm ${node.bgm}`);
         if (node.sfx) out.push(`@sfx ${node.sfx}`);
+        break;
+      }
+      case "scene": {
+        const fadePart = node.fade ? ` fade=${node.fade}` : "";
+        const dlgPart = node.startDialogueId ? ` dialogue=${node.startDialogueId}` : "";
+        out.push(`@scene ${node.sceneId}${fadePart}${dlgPart}`);
         break;
       }
       case "choice":
