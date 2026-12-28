@@ -7,9 +7,10 @@
   "scripts": {
     "dev": "pnpm --filter @vrmstage/editor dev",
     "dev:player": "pnpm --filter @vrmstage/player dev",
-    "build": "pnpm -r build",
+    "build": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/player build && node scripts/prepare-player-runtime.mjs && pnpm --filter @vrmstage/editor build",
     "build:editor": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/editor build",
-    "build:player": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/player build",
+    "build:player": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/player build && node scripts/prepare-player-runtime.mjs",
+    "prepare:runtime": "node scripts/prepare-player-runtime.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",

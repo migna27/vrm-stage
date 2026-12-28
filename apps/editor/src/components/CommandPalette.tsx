@@ -9,6 +9,7 @@ import {
   PanelLeft,
   Play,
   Redo2,
+  RefreshCw,
   Save,
   Search,
   Sparkles,
@@ -29,7 +30,7 @@ import { PlatformBridge } from "../platform/PlatformBridge";
 
 export interface PaletteCommand {
   id: string;
-  category: "Navegación" | "Cámara" | "Escena e Iluminación" | "Edición y Proyecto" | "Simulación";
+  category: "Navegación" | "Cámara" | "Escena e Iluminación" | "Edición y Proyecto" | "Simulación" | "Sistema";
   label: string;
   hint?: string;
   icon: React.ReactNode;
@@ -42,6 +43,7 @@ interface Props {
   onClose: () => void;
   onOpenExport: () => void;
   onOpenTemplates?: () => void;
+  onOpenUpdates?: () => void;
   extraCommands?: PaletteCommand[];
 }
 
@@ -65,6 +67,7 @@ export const CommandPalette: React.FC<Props> = ({
   onClose,
   onOpenExport,
   onOpenTemplates,
+  onOpenUpdates,
   extraCommands = []
 }) => {
   const {
@@ -297,7 +300,28 @@ export const CommandPalette: React.FC<Props> = ({
       }
     ];
 
-    return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...templateCmds, ...editCmds, ...simCmds];
+    const sysCmds: PaletteCommand[] = onOpenUpdates
+      ? [
+          {
+            id: "sys:updates",
+            category: "Sistema",
+            label: "Sistema: Buscar actualizaciones del motor",
+            icon: <RefreshCw className="h-3.5 w-3.5 text-sky-400" />,
+            run: onOpenUpdates
+          }
+        ]
+      : [];
+
+    return [
+      ...extraCommands,
+      ...navCmds,
+      ...cameraCmds,
+      ...sceneCmds,
+      ...templateCmds,
+      ...editCmds,
+      ...simCmds,
+      ...sysCmds
+    ];
   }, [
     addScene,
     aiSimulationActive,
@@ -312,6 +336,7 @@ export const CommandPalette: React.FC<Props> = ({
     loadProject,
     onOpenExport,
     onOpenTemplates,
+    onOpenUpdates,
     project,
     redo,
     redoLabel,

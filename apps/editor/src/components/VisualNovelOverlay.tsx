@@ -58,6 +58,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
 }) => {
   const [visibleChars, setVisibleChars] = useState(0);
   const [autoMode, setAutoMode] = useState(false);
+  const [skipMode, setSkipMode] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
 
@@ -65,7 +66,30 @@ export const VisualNovelOverlay: React.FC<Props> = ({
 
   useEffect(() => {
     setVisibleChars(dialogue.choices.length > 0 ? dialogue.text.length : 0);
+    if (!dialogue.active || dialogue.choices.length > 0) {
+      setSkipMode(false);
+    }
   }, [dialogue.text, dialogue.active, dialogue.choices.length]);
+
+  useEffect(() => {
+    if (!skipMode || !dialogue.active || dialogue.choices.length > 0 || dialogue.isCinematicLine) {
+      return;
+    }
+    if (visibleChars < dialogue.text.length) {
+      setVisibleChars(dialogue.text.length);
+      return;
+    }
+    const timer = setTimeout(() => onAdvance(), 110);
+    return () => clearTimeout(timer);
+  }, [
+    skipMode,
+    dialogue.active,
+    dialogue.choices.length,
+    dialogue.isCinematicLine,
+    dialogue.text.length,
+    visibleChars,
+    onAdvance
+  ]);
 
   useEffect(() => {
     if (!dialogue.active || dialogue.choices.length > 0) {
@@ -74,7 +98,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     }
     if (visibleChars >= dialogue.text.length) {
       onTalkingChange(undefined, false);
-      if (autoMode && !dialogue.isCinematicLine) {
+      if (autoMode && !skipMode && !dialogue.isCinematicLine) {
         const t = setTimeout(() => onAdvance(), 1700);
         return () => clearTimeout(t);
       }
@@ -95,6 +119,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     dialogue.isCinematicLine,
     visibleChars,
     autoMode,
+    skipMode,
     onAdvance,
     onTalkingChange,
     onVoiceBlip
@@ -108,6 +133,72 @@ export const VisualNovelOverlay: React.FC<Props> = ({
       onAdvance();
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (showBacklog) {
+          e.preventDefault();
+          setShowBacklog(false);
+        } else if (showSaves) {
+          e.preventDefault();
+          setShowSaves(false);
+        }
+        return;
+      }
+
+      if (!dialogue.active || showBacklog || showSaves || controllerMode === "third_person") {
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+
+      if (dialogue.choices.length > 0) {
+        if (e.key >= "1" && e.key <= "9") {
+          const idx = Number(e.key) - 1;
+          const choice = dialogue.choices[idx];
+          if (choice) {
+            e.preventDefault();
+            onChoiceSfx?.();
+            onChoose(choice);
+          }
+        }
+        return;
+      }
+
+      if (
+        (e.key === " " || e.key === "Enter") &&
+        tag !== "button" &&
+        !dialogue.isCinematicLine
+      ) {
+        e.preventDefault();
+        if (visibleChars < dialogue.text.length) {
+          setVisibleChars(dialogue.text.length);
+        } else {
+          onAdvance();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    controllerMode,
+    dialogue.active,
+    dialogue.choices,
+    dialogue.isCinematicLine,
+    dialogue.text.length,
+    onAdvance,
+    onChoiceSfx,
+    onChoose,
+    showBacklog,
+    showSaves,
+    visibleChars
+  ]);
 
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
 
@@ -266,6 +357,17 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                     <FastForward className="h-3 w-3" /> Auto {autoMode ? "ON" : "OFF"}
                   </button>
                   <button
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 transition cursor-pointer ${
+                      skipMode ? "bg-amber-500/25 text-amber-300" : "hover:bg-slate-800"
+                    }`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSkipMode((v) => !v);
+                    }}
+                  >
+                    <FastForward className="h-3 w-3" /> Skip {skipMode ? "ON" : "OFF"}
+                  </button>
+                  <button
                     className="inline-flex items-center gap-1 rounded px-2 py-0.5 hover:bg-slate-800 cursor-pointer"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -288,7 +390,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                   )}
                 </div>
                 <span className="text-sky-300">
-                  {isTyping ? "Clic para completar" : "Clic para continuar ▾"}
+                  {isTyping ? "Clic / Espacio para completar" : "Clic / Espacio para continuar ▾"}
                 </span>
               </div>
             )}

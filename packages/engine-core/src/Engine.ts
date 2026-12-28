@@ -13,7 +13,10 @@ import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
 import { SimplePhysicsWorld, type IPhysicsWorld } from "./physics/PhysicsWorld.js";
 import { VrmCharacterManager } from "./vrm/VrmCharacterManager.js";
 import { LightingAndEffects } from "./scene/LightingAndEffects.js";
-import { CharacterController } from "./controllers/CharacterController.js";
+import {
+  CharacterController,
+  type VirtualControllerInput
+} from "./controllers/CharacterController.js";
 import { CameraDirector } from "./camera/CameraDirector.js";
 import {
   TransformGizmoController,
@@ -196,6 +199,14 @@ export class VRMStageEngine {
         if (step.bgm) {
           this.audio.playBgmPreset(step.bgm);
         }
+        if (step.audioAssetId && this.project) {
+          const audioAsset = this.project.assets.find(
+            (a) => a.id === step.audioAssetId && a.kind === "audio"
+          );
+          if (audioAsset) {
+            this.audio.playAudioClip(audioAsset.url);
+          }
+        }
 
         if (step.type === "animation" && step.characterId) {
           this.characters.setCharacterAnimation(
@@ -349,6 +360,14 @@ export class VRMStageEngine {
         if (node.sfx) {
           this.audio.playSfx(node.sfx);
         }
+        if (node.audioAssetId && this.project) {
+          const audioAsset = this.project.assets.find(
+            (a) => a.id === node.audioAssetId && a.kind === "audio"
+          );
+          if (audioAsset) {
+            this.audio.playAudioClip(audioAsset.url);
+          }
+        }
       },
       onChangeScene: (node) => {
         this.switchScene(node.sceneId, {
@@ -483,6 +502,10 @@ export class VRMStageEngine {
     }
     rt.config.controllerMode = mode;
     this.events.emit("controllerModeChanged", { characterId: rt.id, mode });
+  }
+
+  setVirtualControllerInput(input: VirtualControllerInput): void {
+    this.controller.setVirtualInput(input);
   }
 
   setTalking(speakerId: string | undefined, active: boolean): void {
@@ -743,7 +766,13 @@ export class VRMStageEngine {
 
     this.cinematicPlayer.update(dt);
     this.shaderRegistry.update(dt);
-    this.characters.update(dt, this.elapsedSec, wind, this.cameraDirector.camera);
+    this.characters.update(
+      dt,
+      this.elapsedSec,
+      wind,
+      this.cameraDirector.camera,
+      this.audio.getVoiceAmplitude()
+    );
     this.lightingAndEffects.update(dt, wind);
     this.cameraDirector.update(dt);
     this.lightingAndEffects.render();

@@ -18,6 +18,7 @@ import {
   runTinyMlpForward
 } from "./behavior/NeuralBehaviorRuntime.js";
 import { FsmController } from "./behavior/FsmRuntime.js";
+import { CharacterController } from "./controllers/CharacterController.js";
 import type { LoadedCharacterRuntime } from "./vrm/VrmCharacterManager.js";
 
 describe("@vrmstage/engine-core", () => {
@@ -451,5 +452,48 @@ describe("@vrmstage/engine-core", () => {
     expect(sys.getVariables().afinidad).toBe(0);
     sys.importState(exported);
     expect(sys.getVariables().afinidad).toBe(9);
+  });
+
+  it("supports CharacterController.setVirtualInput and AudioManager.getVoiceAmplitude", () => {
+    const audio = new AudioManager();
+    audio.configure({
+      bgmPreset: "none",
+      bgmVolume: 0.5,
+      sfxVolume: 0.8,
+      voiceBlipEnabled: true,
+      muted: false
+    });
+    expect(audio.getVoiceAmplitude()).toBe(0);
+    audio.playVoiceBlip("Hana");
+    expect(audio.getVoiceAmplitude()).toBeGreaterThan(0.3);
+    audio.setMuted(true);
+    expect(audio.getVoiceAmplitude()).toBe(0);
+    audio.dispose();
+
+    const controller = new CharacterController();
+    const physics = new SimplePhysicsWorld();
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.5, 4);
+    camera.lookAt(0, 1.2, 0);
+
+    const container = new THREE.Group();
+    const runtime = {
+      id: "player",
+      container,
+      config: {
+        controllerMode: "third_person",
+        animation: "idle"
+      }
+    } as unknown as LoadedCharacterRuntime;
+
+    controller.setVirtualInput({ moveX: 0, moveY: 1, run: true, jump: true });
+    controller.update(runtime, camera, physics, 1 / 60);
+    expect(container.position.z).toBeLessThan(0);
+    expect(container.position.y).toBeGreaterThan(0);
+    expect(runtime.config.animation).toBe("run");
+
+    controller.setVirtualInput({ moveX: 0, moveY: 0, run: false, jump: false });
+    controller.update(runtime, camera, physics, 1 / 60);
+    expect(runtime.config.animation).toBe("idle");
   });
 });

@@ -35,10 +35,38 @@ export function validateProject(project: unknown): ValidationIssue[] {
   }
 
   const assetIds = new Set((p.assets ?? []).map((a) => a.id));
+  const dialogueIds = new Set((p.dialogues ?? []).map((d) => d.id));
   const cinematicIds = new Set((p.cinematics ?? []).map((c) => c.id));
   const questIds = new Set((p.quests ?? []).map((q) => q.id));
 
   for (const scene of p.scenes ?? []) {
+    if (scene.environmentAssetId && !assetIds.has(scene.environmentAssetId)) {
+      issues.push({
+        path: `$.scenes.${scene.id}.environmentAssetId`,
+        severity: "warning",
+        message: `El escenario GLB '${scene.environmentAssetId}' no existe en assets.`
+      });
+    }
+    if (scene.physics && (!Number.isFinite(scene.physics.stageRadius) || scene.physics.stageRadius <= 0)) {
+      issues.push({
+        path: `$.scenes.${scene.id}.physics.stageRadius`,
+        severity: "warning",
+        message: `El radio del escenario debe ser un número positivo.`
+      });
+    }
+    for (const col of scene.physics?.colliders ?? []) {
+      const validSize =
+        Array.isArray(col.size) &&
+        col.size.length === 3 &&
+        col.size.every((v) => Number.isFinite(v) && v > 0);
+      if (!validSize) {
+        issues.push({
+          path: `$.scenes.${scene.id}.physics.colliders.${col.id}.size`,
+          severity: "warning",
+          message: `El colisionador '${col.name}' tiene dimensiones inválidas (deben ser > 0).`
+        });
+      }
+    }
     for (const char of scene.characters ?? []) {
       if (char.assetId !== "builtin:demo-humanoid" && !assetIds.has(char.assetId)) {
         issues.push({
@@ -46,6 +74,16 @@ export function validateProject(project: unknown): ValidationIssue[] {
           severity: "warning",
           message: `El recurso VRM '${char.assetId}' no se encuentra en el manifiesto de assets.`
         });
+      }
+      if (char.animation?.startsWith("vrma:")) {
+        const vrmaId = char.animation.slice(5);
+        if (!assetIds.has(vrmaId)) {
+          issues.push({
+            path: `$.scenes.${scene.id}.characters.${char.id}.animation`,
+            severity: "warning",
+            message: `La animación VRMA '${vrmaId}' no existe en assets.`
+          });
+        }
       }
       for (const att of char.attachments ?? []) {
         if (att.kind === "glb_asset" && att.assetId && !assetIds.has(att.assetId)) {
@@ -106,6 +144,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
           message: `La cinemática '${node.cinematicId}' no existe.`
         });
       }
+      if (node.type === "audio" && node.audioAssetId && !assetIds.has(node.audioAssetId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.audioAssetId`,
+          severity: "warning",
+          message: `El archivo de audio '${node.audioAssetId}' no existe en assets.`
+        });
+      }
       if (node.type === "scene" && !sceneIds.has(node.sceneId)) {
         issues.push({
           path: `$.dialogues.${dlg.id}.${node.id}.sceneId`,
@@ -134,6 +179,35 @@ export function validateProject(project: unknown): ValidationIssue[] {
     }
   }
 
+  for (const cine of p.cinematics ?? []) {
+    for (const step of cine.steps ?? []) {
+      if (step.type === "video" && step.videoAssetId && !assetIds.has(step.videoAssetId)) {
+        issues.push({
+          path: `$.cinematics.${cine.id}.${step.id}.videoAssetId`,
+          severity: "warning",
+          message: `El video '${step.videoAssetId}' no existe en assets.`
+        });
+      }
+      if (step.audioAssetId && !assetIds.has(step.audioAssetId)) {
+        issues.push({
+          path: `$.cinematics.${cine.id}.${step.id}.audioAssetId`,
+          severity: "warning",
+          message: `El archivo de audio '${step.audioAssetId}' no existe en assets.`
+        });
+      }
+      if (step.animation?.startsWith("vrma:")) {
+        const vrmaId = step.animation.slice(5);
+        if (!assetIds.has(vrmaId)) {
+          issues.push({
+            path: `$.cinematics.${cine.id}.${step.id}.animation`,
+            severity: "warning",
+            message: `La animación VRMA '${vrmaId}' no existe en assets.`
+          });
+        }
+      }
+    }
+  }
+
   for (const ev of p.events ?? []) {
     for (const action of ev.actions ?? []) {
       if (action.type === "change_scene" && !sceneIds.has(action.sceneId)) {
@@ -141,6 +215,32 @@ export function validateProject(project: unknown): ValidationIssue[] {
           path: `$.events.${ev.id}.actions`,
           severity: "error",
           message: `La acción change_scene apunta a la escena inexistente '${action.sceneId}'.`
+        });
+      }
+      if (action.type === "start_dialogue" && !dialogueIds.has(action.dialogueId)) {
+        issues.push({
+          path: `$.events.${ev.id}.actions`,
+          severity: "error",
+          message: `La acción start_dialogue apunta al diálogo inexistente '${action.dialogueId}'.`
+        });
+      }
+      if (action.type === "play_cinematic" && !cinematicIds.has(action.cinematicId)) {
+        issues.push({
+          path: `$.events.${ev.id}.actions`,
+          severity: "error",
+          message: `La acción play_cinematic apunta a la cinemática inexistente '${action.cinematicId}'.`
+        });
+      }
+      if (
+        (action.type === "start_quest" ||
+          action.type === "complete_objective" ||
+          action.type === "complete_quest") &&
+        !questIds.has(action.questId)
+      ) {
+        issues.push({
+          path: `$.events.${ev.id}.actions`,
+          severity: "error",
+          message: `La acción ${action.type} apunta a la misión inexistente '${action.questId}'.`
         });
       }
     }

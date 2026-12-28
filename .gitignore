@@ -17,3 +17,10 @@ apps/editor/src-tauri/gen/
 *.msi
 *.exe
 *.dmg
+dist-single/
+apps/editor/public/player-runtime/
+apps/editor/src-tauri/resources/player-runtime/*
+!apps/editor/src-tauri/resources/player-runtime/.gitkeep
+*.key
+*.key.pub
+*.sig

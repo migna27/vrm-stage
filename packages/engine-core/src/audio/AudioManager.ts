@@ -81,6 +81,13 @@ export class AudioManager {
   private voiceBlipEnabled = true;
   private muted = false;
 
+  private voiceAnalyser: AnalyserNode | null = null;
+  private voiceDataArray: Uint8Array<ArrayBuffer> | null = null;
+  private voiceEl: HTMLAudioElement | null = null;
+  private voiceSourceNode: MediaElementAudioSourceNode | null = null;
+  private blipPeakLevel = 0;
+  private blipLastUpdateMs = 0;
+
   private canUseWebAudio(): boolean {
     return (
       typeof window !== "undefined" &&
@@ -335,11 +342,103 @@ export class AudioManager {
     }
   }
 
+  playAudioClip(url: string): void {
+    if (this.muted || this.sfxVolume <= 0 || typeof window === "undefined" || typeof Audio === "undefined") {
+      return;
+    }
+    try {
+      this.stopVoiceClip();
+      const el = new Audio(url);
+      el.crossOrigin = "anonymous";
+      el.volume = this.sfxVolume;
+      this.voiceEl = el;
+
+      if (this.canUseWebAudio()) {
+        const ctx = this.ensureContext();
+        if (ctx) {
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          analyser.smoothingTimeConstant = 0.55;
+          const src = ctx.createMediaElementSource(el);
+          src.connect(analyser);
+          analyser.connect(ctx.destination);
+          this.voiceAnalyser = analyser;
+          this.voiceDataArray = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+          this.voiceSourceNode = src;
+        }
+      }
+
+      el.addEventListener("ended", () => {
+        if (this.voiceEl === el) {
+          this.stopVoiceClip();
+        }
+      });
+      el.play().catch(() => {
+        // Autoplay restriction or unsupported codec — fail silently
+      });
+    } catch {
+      // Headless or restricted WebAudio environment — fail silently
+    }
+  }
+
+  private stopVoiceClip(): void {
+    if (this.voiceSourceNode) {
+      try {
+        this.voiceSourceNode.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      this.voiceSourceNode = null;
+    }
+    if (this.voiceAnalyser) {
+      try {
+        this.voiceAnalyser.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+      this.voiceAnalyser = null;
+    }
+    this.voiceDataArray = null;
+    if (this.voiceEl) {
+      this.voiceEl.pause();
+      this.voiceEl.src = "";
+      this.voiceEl = null;
+    }
+  }
+
+  getVoiceAmplitude(): number {
+    if (this.muted) return 0;
+
+    const nowMs = Date.now();
+    const elapsedMs = Math.max(0, nowMs - this.blipLastUpdateMs);
+    const decayedBlipLevel =
+      this.blipPeakLevel > 0.001 ? this.blipPeakLevel * Math.exp(-elapsedMs / 140) : 0;
+
+    let analyserRms = 0;
+    if (this.voiceAnalyser && this.voiceDataArray && this.voiceEl && !this.voiceEl.paused && !this.voiceEl.ended) {
+      try {
+        this.voiceAnalyser.getByteTimeDomainData(this.voiceDataArray);
+        let sumSq = 0;
+        for (let i = 0; i < this.voiceDataArray.length; i++) {
+          const centered = (this.voiceDataArray[i] - 128) / 128;
+          sumSq += centered * centered;
+        }
+        analyserRms = Math.min(1, Math.sqrt(sumSq / this.voiceDataArray.length) * 3.2);
+      } catch {
+        analyserRms = 0;
+      }
+    }
+
+    return Math.max(0, Math.min(1, Math.max(analyserRms, decayedBlipLevel)));
+  }
+
   playVoiceBlip(speakerName = "narrator"): void {
     if (this.muted || !this.voiceBlipEnabled || this.sfxVolume <= 0) return;
     const nowMs = Date.now();
     if (nowMs - this.lastBlipTimeMs < 55) return;
     this.lastBlipTimeMs = nowMs;
+    this.blipPeakLevel = Math.min(1, 0.55 + Math.random() * 0.45);
+    this.blipLastUpdateMs = nowMs;
 
     const basePitch = 320 + (hashString(speakerName.toLowerCase()) % 300);
     const jitter = ((nowMs % 37) - 18) * 1.4;
@@ -348,6 +447,7 @@ export class AudioManager {
 
   dispose(): void {
     this.stopBgm();
+    this.stopVoiceClip();
     if (this.ctx) {
       this.ctx.close().catch(() => {
         // Ignore close errors in restricted environments

@@ -39,6 +39,17 @@ import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
 import { ExportModal } from "./components/ExportModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { TemplatePickerModal } from "./components/TemplatePickerModal";
+import { UpdateModal } from "./components/UpdateModal";
+import {
+  clearProjectAutosave,
+  loadProjectAutosave,
+  type EditorAutosavePayload
+} from "./store/projectAutosave";
+import {
+  checkForUpdates,
+  getCurrentAppVersion,
+  type AvailableUpdateInfo
+} from "./platform/UpdaterService";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -62,6 +73,7 @@ const StudioShell: React.FC = () => {
     sidebarCollapsed,
     gizmoMode,
     gizmoTargetKind,
+    lastAutosavedAt,
     setActiveTab,
     setStatusMessage,
     undo,
@@ -112,6 +124,29 @@ const StudioShell: React.FC = () => {
   const [exportOpen, setExportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
+  const [autosaveCandidate, setAutosaveCandidate] = useState<EditorAutosavePayload | null>(() =>
+    loadProjectAutosave()
+  );
+
+  useEffect(() => {
+    void getCurrentAppVersion().then(setAppVersion);
+    if (!PlatformBridge.isDesktop()) return;
+    const timer = setTimeout(() => {
+      void checkForUpdates()
+        .then((info) => {
+          if (info.available) {
+            setAvailableUpdate(info);
+          }
+        })
+        .catch(() => {
+          // Silent background check: ignore offline or network errors
+        });
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
@@ -443,11 +478,67 @@ const StudioShell: React.FC = () => {
           >
             <Save className="h-3.5 w-3.5" />
           </button>
+          {lastAutosavedAt && (
+            <span
+              className="hidden rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-400 2xl:inline"
+              title="Último autoguardado local en el editor"
+            >
+              Autoguardado {new Date(lastAutosavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            </span>
+          )}
+          <button
+            className={`studio-btn px-2 py-1 font-mono text-[10.5px] ${
+              availableUpdate?.available
+                ? "border-indigo-400/70 bg-indigo-500/25 text-indigo-100"
+                : "text-slate-300"
+            }`}
+            title={
+              availableUpdate?.available
+                ? `Actualización disponible: v${availableUpdate.version}`
+                : "Buscar actualizaciones del motor"
+            }
+            onClick={() => setUpdatesOpen(true)}
+          >
+            {availableUpdate?.available ? `↑ v${availableUpdate.version}` : `v${appVersion}`}
+          </button>
           <button className="studio-btn" onClick={() => setExportOpen(true)}>
             <Package className="h-3.5 w-3.5 text-sky-400" /> Exportar
           </button>
         </div>
       </header>
+
+      {/* Autosave Recovery Banner */}
+      {autosaveCandidate && !isPlaying && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-950/45 px-4 py-1.5 text-xs text-amber-100">
+          <span>
+            Se encontró una sesión autoguardada de{" "}
+            <strong>{autosaveCandidate.project.meta.title}</strong> (
+            {new Date(autosaveCandidate.savedAt).toLocaleString()}).
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              className="studio-btn border-amber-400/60 bg-amber-500/20 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/35"
+              onClick={() => {
+                loadProject(autosaveCandidate.project);
+                syncResetCamera(autosaveCandidate.project);
+                setAutosaveCandidate(null);
+                setStatusMessage(`Sesión autoguardada restaurada: ${autosaveCandidate.project.meta.title}`);
+              }}
+            >
+              Restaurar
+            </button>
+            <button
+              className="studio-btn py-0.5 text-[11px]"
+              onClick={() => {
+                clearProjectAutosave();
+                setAutosaveCandidate(null);
+              }}
+            >
+              Descartar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* MAIN STUDIO WORKSPACE */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -614,11 +705,18 @@ const StudioShell: React.FC = () => {
 
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
       <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
+      <UpdateModal
+        open={updatesOpen}
+        onClose={() => setUpdatesOpen(false)}
+        initialUpdate={availableUpdate}
+        onUpdateDiscovered={(info) => setAvailableUpdate(info)}
+      />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onOpenExport={() => setExportOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenUpdates={() => setUpdatesOpen(true)}
       />
     </div>
   );

@@ -2,14 +2,22 @@ import * as THREE from "three";
 import type { IPhysicsWorld, CharacterPhysicsBody } from "../physics/PhysicsWorld.js";
 import type { LoadedCharacterRuntime } from "../vrm/VrmCharacterManager.js";
 
+export interface VirtualControllerInput {
+  moveX: number;
+  moveY: number;
+  run?: boolean;
+  jump?: boolean;
+}
+
 /**
  * Dual character controller:
  * - In "vn_stage" mode, character stays at staged coordinates and animations are driven by editor/dialogue/cinematics.
  * - In "third_person" mode, responds to WASD/Arrow keys + Shift (run) + Space (jump),
- *   integrating with PhysicsWorld gravity & colliders and switching idle/walk/run animations smoothly.
+ *   plus virtual touch input and HTML5 Gamepad API, integrating with PhysicsWorld gravity & colliders.
  */
 export class CharacterController {
   private keys = new Set<string>();
+  private virtualInput: VirtualControllerInput = { moveX: 0, moveY: 0, run: false, jump: false };
   private bodies = new Map<string, CharacterPhysicsBody>();
   private boundKeyDown: (e: KeyboardEvent) => void;
   private boundKeyUp: (e: KeyboardEvent) => void;
@@ -40,7 +48,36 @@ export class CharacterController {
     window.removeEventListener("keydown", this.boundKeyDown);
     window.removeEventListener("keyup", this.boundKeyUp);
     this.keys.clear();
+    this.virtualInput = { moveX: 0, moveY: 0, run: false, jump: false };
     this.attached = false;
+  }
+
+  setVirtualInput(input: VirtualControllerInput): void {
+    this.virtualInput = {
+      moveX: THREE.MathUtils.clamp(input.moveX, -1, 1),
+      moveY: THREE.MathUtils.clamp(input.moveY, -1, 1),
+      run: Boolean(input.run),
+      jump: Boolean(input.jump)
+    };
+  }
+
+  private sampleGamepad(): VirtualControllerInput {
+    if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") {
+      return { moveX: 0, moveY: 0, run: false, jump: false };
+    }
+    const pads = navigator.getGamepads();
+    const deadzone = 0.18;
+    for (const pad of pads) {
+      if (!pad || !pad.connected) continue;
+      const rawX = pad.axes[0] ?? 0;
+      const rawY = -(pad.axes[1] ?? 0);
+      const moveX = Math.abs(rawX) > deadzone ? rawX : 0;
+      const moveY = Math.abs(rawY) > deadzone ? rawY : 0;
+      const jump = Boolean(pad.buttons[0]?.pressed);
+      const run = Boolean(pad.buttons[5]?.pressed || pad.buttons[7]?.pressed || pad.buttons[10]?.pressed);
+      return { moveX, moveY, run, jump };
+    }
+    return { moveX: 0, moveY: 0, run: false, jump: false };
   }
 
   update(
@@ -64,14 +101,22 @@ export class CharacterController {
       this.bodies.set(character.id, body);
     }
 
-    const forwardInput =
+    const gp = this.sampleGamepad();
+    const keyForward =
       (this.keys.has("KeyW") || this.keys.has("ArrowUp") ? 1 : 0) -
       (this.keys.has("KeyS") || this.keys.has("ArrowDown") ? 1 : 0);
-    const rightInput =
+    const keyRight =
       (this.keys.has("KeyD") || this.keys.has("ArrowRight") ? 1 : 0) -
       (this.keys.has("KeyA") || this.keys.has("ArrowLeft") ? 1 : 0);
-    const isRunning = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
-    const wantsJump = this.keys.has("Space");
+
+    const forwardInput = THREE.MathUtils.clamp(keyForward + this.virtualInput.moveY + gp.moveY, -1, 1);
+    const rightInput = THREE.MathUtils.clamp(keyRight + this.virtualInput.moveX + gp.moveX, -1, 1);
+    const isRunning =
+      this.keys.has("ShiftLeft") ||
+      this.keys.has("ShiftRight") ||
+      Boolean(this.virtualInput.run) ||
+      Boolean(gp.run);
+    const wantsJump = this.keys.has("Space") || Boolean(this.virtualInput.jump) || Boolean(gp.jump);
 
     // Camera-relative horizontal basis
     const camForward = new THREE.Vector3();

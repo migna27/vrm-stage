@@ -260,4 +260,66 @@ Hana [happy]: "¡Escucha la música!"
     ];
     expect(validateProject(project).filter((i) => i.severity === "error")).toHaveLength(0);
   });
+
+  it("flags missing environment, VRMA, audio, video assets, invalid colliders, and broken event actions", () => {
+    const project = createSampleProject();
+    const scene = project.scenes[0];
+    scene.environmentAssetId = "missing_env_glb";
+    scene.physics.stageRadius = 0;
+    scene.physics.colliders.push({
+      id: "bad_col",
+      name: "Bad Collider",
+      shape: "box",
+      position: [0, 0, 0],
+      size: [1, 0, -2]
+    });
+    scene.characters[0].animation = "vrma:missing_vrma_char";
+    project.dialogues[0].nodes.push({
+      id: "bad_audio_node",
+      type: "audio",
+      audioAssetId: "missing_dlg_audio"
+    });
+    project.cinematics[0].steps.push(
+      {
+        id: "bad_video_step",
+        label: "Video",
+        type: "video",
+        durationSec: 1,
+        videoAssetId: "missing_video_asset"
+      },
+      {
+        id: "bad_cine_audio_step",
+        label: "Audio",
+        type: "animation",
+        durationSec: 1,
+        animation: "vrma:missing_vrma_step",
+        audioAssetId: "missing_step_audio"
+      }
+    );
+    project.events?.push({
+      id: "bad_ev_actions",
+      name: "Bad actions",
+      enabled: true,
+      trigger: { type: "manual" },
+      conditions: [],
+      actions: [
+        { type: "start_dialogue", dialogueId: "missing_dlg_ev" },
+        { type: "play_cinematic", cinematicId: "missing_cine_ev" },
+        { type: "start_quest", questId: "missing_quest_ev" }
+      ]
+    });
+
+    const issues = validateProject(project);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_env_glb"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.path.includes("stageRadius"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.path.includes("bad_col"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_vrma_char"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_dlg_audio"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_video_asset"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_vrma_step"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_step_audio"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_dlg_ev"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_cine_ev"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_quest_ev"))).toBe(true);
+  });
 });

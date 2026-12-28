@@ -9,10 +9,45 @@ import {
 } from "@vrmstage/project-schema";
 import {
   VRMStageEngine,
+  type BacklogEntry,
   type DialogueDisplayState,
   type GameNotification,
   type SaveSlotEntry
 } from "@vrmstage/engine-core";
+
+function base64ToBlob(base64: string, mime: string): Blob {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime || "application/octet-stream" });
+}
+
+function hydrateEmbeddedAssets(
+  project: VRMStageProject,
+  embedded: Record<string, { mime: string; base64: string }> | undefined
+): { project: VRMStageProject; objectUrls: string[] } {
+  if (!embedded) return { project, objectUrls: [] };
+  const objectUrls: string[] = [];
+  const nextAssets = project.assets.map((asset) => {
+    const entry =
+      embedded[asset.id] ??
+      (asset.bundlePath ? embedded[asset.bundlePath] : undefined) ??
+      (asset.bundlePath ? embedded[`./${asset.bundlePath}`] : undefined) ??
+      embedded[asset.url];
+    if (!entry) return asset;
+    const blob = base64ToBlob(entry.base64, entry.mime);
+    const url = URL.createObjectURL(blob);
+    objectUrls.push(url);
+    return { ...asset, url };
+  });
+  return {
+    project: { ...project, assets: nextAssets },
+    objectUrls
+  };
+}
 
 export const PlayerApp: React.FC = () => {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -26,6 +61,10 @@ export const PlayerApp: React.FC = () => {
     choices: []
   });
   const [visibleChars, setVisibleChars] = useState(0);
+  const [autoMode, setAutoMode] = useState(false);
+  const [skipMode, setSkipMode] = useState(false);
+  const [showBacklog, setShowBacklog] = useState(false);
+  const [backlog, setBacklog] = useState<BacklogEntry[]>([]);
   const [screenFade, setScreenFade] = useState<ScreenFadeMode>("none");
   const [videoOverlay, setVideoOverlay] = useState<{ active: boolean; url?: string }>({
     active: false
@@ -36,6 +75,17 @@ export const PlayerApp: React.FC = () => {
   const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [audioMuted, setAudioMuted] = useState(false);
+  const [touchControlsVisible, setTouchControlsVisible] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return "ontouchstart" in window || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0);
+  });
+
+  const virtualStateRef = useRef({ moveX: 0, moveY: 0, run: false, jump: false });
+
+  const pushVirtualInput = useCallback((patch: Partial<{ moveX: number; moveY: number; run: boolean; jump: boolean }>) => {
+    virtualStateRef.current = { ...virtualStateRef.current, ...patch };
+    engineRef.current?.setVirtualControllerInput(virtualStateRef.current);
+  }, []);
 
   const refreshSaves = useCallback(() => {
     setSaveSlots(engineRef.current?.saves.listSlots() ?? []);
@@ -47,15 +97,26 @@ export const PlayerApp: React.FC = () => {
 
     const engine = new VRMStageEngine(container);
     engineRef.current = engine;
+    let createdObjectUrls: string[] = [];
 
     const unsubs = [
       engine.events.on("dialogueState", (s) => {
         setDialogue(s);
         setVisibleChars(s.choices.length > 0 ? s.text.length : 0);
+        setBacklog(engine.dialogueRunner.getBacklog());
+        if (!s.active || s.choices.length > 0) {
+          setSkipMode(false);
+        }
       }),
       engine.events.on("screenFade", (f) => setScreenFade(f)),
       engine.events.on("videoOverlay", (v) => setVideoOverlay(v)),
-      engine.events.on("controllerModeChanged", ({ mode: nextMode }) => setMode(nextMode)),
+      engine.events.on("controllerModeChanged", ({ mode: nextMode }) => {
+        setMode(nextMode);
+        if (nextMode !== "third_person") {
+          virtualStateRef.current = { moveX: 0, moveY: 0, run: false, jump: false };
+          engine.setVirtualControllerInput(virtualStateRef.current);
+        }
+      }),
       engine.events.on("questsChanged", (nextQuests) => setQuests(nextQuests)),
       engine.events.on("gameNotification", (notif) => {
         setNotifications((prev) => [...prev.slice(-2), notif]);
@@ -65,28 +126,54 @@ export const PlayerApp: React.FC = () => {
       })
     ];
 
-    // Try loading exported ./project.vrmproj.json, fallback to built-in sample
-    fetch("./project.vrmproj.json")
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("no bundled project"))))
-      .then((proj: VRMStageProject) => {
-        setTitle(proj.meta.title);
-        document.title = proj.meta.title;
-        engine.syncProject(proj, true);
-        setSaveSlots(engine.saves.listSlots());
-      })
-      .catch(() => {
-        const sample = createSampleProject();
-        setTitle(sample.meta.title);
-        document.title = sample.meta.title;
-        engine.syncProject(sample, true);
-        setSaveSlots(engine.saves.listSlots());
-      });
+    const applyProject = (proj: VRMStageProject) => {
+      setTitle(proj.meta.title);
+      document.title = proj.meta.title;
+      engine.syncProject(proj, true);
+      setSaveSlots(engine.saves.listSlots());
+    };
+
+    // Priority 1: Embedded single-file / pre-injected project manifest
+    if (window.__VRMSTAGE_PROJECT__) {
+      const hydrated = hydrateEmbeddedAssets(
+        window.__VRMSTAGE_PROJECT__,
+        window.__VRMSTAGE_EMBEDDED_ASSETS__
+      );
+      createdObjectUrls = hydrated.objectUrls;
+      applyProject(hydrated.project);
+    } else {
+      // Priority 2: ./project.vrmproj.json alongside player dist
+      fetch("./project.vrmproj.json")
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("no bundled project"))))
+        .then((proj: VRMStageProject) => {
+          applyProject(proj);
+        })
+        .catch(() => {
+          // Priority 3: Built-in sample project fallback
+          applyProject(createSampleProject());
+        });
+    }
 
     return () => {
       unsubs.forEach((u) => u());
       engine.dispose();
+      for (const u of createdObjectUrls) {
+        URL.revokeObjectURL(u);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!skipMode || !dialogue.active || dialogue.choices.length > 0 || dialogue.isCinematicLine) {
+      return;
+    }
+    if (visibleChars < dialogue.text.length) {
+      setVisibleChars(dialogue.text.length);
+      return;
+    }
+    const timer = setTimeout(() => engineRef.current?.advanceDialogue(), 110);
+    return () => clearTimeout(timer);
+  }, [skipMode, dialogue.active, dialogue.choices.length, dialogue.isCinematicLine, dialogue.text.length, visibleChars]);
 
   useEffect(() => {
     if (!dialogue.active || dialogue.choices.length > 0) {
@@ -95,6 +182,10 @@ export const PlayerApp: React.FC = () => {
     }
     if (visibleChars >= dialogue.text.length) {
       engineRef.current?.setTalking(undefined, false);
+      if (autoMode && !skipMode && !dialogue.isCinematicLine) {
+        const t = setTimeout(() => engineRef.current?.advanceDialogue(), 1700);
+        return () => clearTimeout(t);
+      }
       return;
     }
     engineRef.current?.setTalking(dialogue.speakerId, true);
@@ -103,7 +194,7 @@ export const PlayerApp: React.FC = () => {
       setVisibleChars((c) => Math.min(dialogue.text.length, c + 2));
     }, 24);
     return () => clearTimeout(t);
-  }, [dialogue, visibleChars]);
+  }, [dialogue, visibleChars, autoMode, skipMode]);
 
   const handleStart = () => {
     setStarted(true);
@@ -161,8 +252,54 @@ export const PlayerApp: React.FC = () => {
     engineRef.current?.chooseDialogue(choice);
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (showBacklog) {
+          e.preventDefault();
+          setShowBacklog(false);
+        } else if (savesModalOpen) {
+          e.preventDefault();
+          setSavesModalOpen(false);
+        }
+        return;
+      }
+
+      if (!started || !dialogue.active || showBacklog || savesModalOpen || mode === "third_person") {
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+
+      if (dialogue.choices.length > 0) {
+        if (e.key >= "1" && e.key <= "9") {
+          const idx = Number(e.key) - 1;
+          const choice = dialogue.choices[idx];
+          if (choice) {
+            e.preventDefault();
+            handleChoose(choice);
+          }
+        }
+        return;
+      }
+
+      if ((e.key === " " || e.key === "Enter") && tag !== "button" && !dialogue.isCinematicLine) {
+        e.preventDefault();
+        handleAdvance();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [dialogue, handleAdvance, handleChoose, mode, savesModalOpen, showBacklog, started]);
+
   const hasAnySave = saveSlots.some((s) => s.data !== null);
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
+  const isTyping = dialogue.active && visibleChars < dialogue.text.length;
 
   return (
     <div className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-black">
@@ -231,8 +368,18 @@ export const PlayerApp: React.FC = () => {
             {audioMuted ? "Audio OFF" : "Audio ON"}
           </button>
           {mode === "third_person" && (
-            <div className="flex items-center gap-3 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-1.5 text-xs text-slate-200 backdrop-blur">
-              <span>WASD: Caminar · Shift: Correr · Espacio: Saltar</span>
+            <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-1.5 text-xs text-slate-200 backdrop-blur">
+              <span className="hidden sm:inline">WASD / Gamepad: Mover · Shift: Correr · Espacio: Saltar</span>
+              <button
+                onClick={() => setTouchControlsVisible((v) => !v)}
+                className={`cursor-pointer rounded border px-2 py-0.5 text-[11px] font-medium ${
+                  touchControlsVisible
+                    ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                    : "border-slate-600 bg-slate-900 text-slate-300"
+                }`}
+              >
+                Controles Táctiles
+              </button>
               <button
                 onClick={() => {
                   engineRef.current?.setControllerMode("vn_stage");
@@ -244,6 +391,78 @@ export const PlayerApp: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {started && mode === "third_person" && touchControlsVisible && (
+        <div className="pointer-events-none absolute inset-x-4 bottom-5 z-20 flex items-end justify-between select-none">
+          {/* Virtual D-Pad */}
+          <div className="pointer-events-auto grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-700/60 bg-slate-950/60 p-2 backdrop-blur-sm">
+            <div />
+            <button
+              onPointerDown={() => pushVirtualInput({ moveY: 1 })}
+              onPointerUp={() => pushVirtualInput({ moveY: 0 })}
+              onPointerLeave={() => pushVirtualInput({ moveY: 0 })}
+              onPointerCancel={() => pushVirtualInput({ moveY: 0 })}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-600/70 bg-slate-900/90 text-base text-slate-100 active:bg-sky-500/40"
+              aria-label="Arriba"
+            >
+              ▲
+            </button>
+            <div />
+            <button
+              onPointerDown={() => pushVirtualInput({ moveX: -1 })}
+              onPointerUp={() => pushVirtualInput({ moveX: 0 })}
+              onPointerLeave={() => pushVirtualInput({ moveX: 0 })}
+              onPointerCancel={() => pushVirtualInput({ moveX: 0 })}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-600/70 bg-slate-900/90 text-base text-slate-100 active:bg-sky-500/40"
+              aria-label="Izquierda"
+            >
+              ◀
+            </button>
+            <button
+              onPointerDown={() => pushVirtualInput({ moveY: -1 })}
+              onPointerUp={() => pushVirtualInput({ moveY: 0 })}
+              onPointerLeave={() => pushVirtualInput({ moveY: 0 })}
+              onPointerCancel={() => pushVirtualInput({ moveY: 0 })}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-600/70 bg-slate-900/90 text-base text-slate-100 active:bg-sky-500/40"
+              aria-label="Abajo"
+            >
+              ▼
+            </button>
+            <button
+              onPointerDown={() => pushVirtualInput({ moveX: 1 })}
+              onPointerUp={() => pushVirtualInput({ moveX: 0 })}
+              onPointerLeave={() => pushVirtualInput({ moveX: 0 })}
+              onPointerCancel={() => pushVirtualInput({ moveX: 0 })}
+              className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-600/70 bg-slate-900/90 text-base text-slate-100 active:bg-sky-500/40"
+              aria-label="Derecha"
+            >
+              ▶
+            </button>
+          </div>
+
+          {/* Action buttons */}
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-slate-700/60 bg-slate-950/60 p-2 backdrop-blur-sm">
+            <button
+              onPointerDown={() => pushVirtualInput({ run: true })}
+              onPointerUp={() => pushVirtualInput({ run: false })}
+              onPointerLeave={() => pushVirtualInput({ run: false })}
+              onPointerCancel={() => pushVirtualInput({ run: false })}
+              className="flex h-12 w-16 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-950/80 text-xs font-bold text-amber-200 active:bg-amber-500/40"
+            >
+              Correr
+            </button>
+            <button
+              onPointerDown={() => pushVirtualInput({ jump: true })}
+              onPointerUp={() => pushVirtualInput({ jump: false })}
+              onPointerLeave={() => pushVirtualInput({ jump: false })}
+              onPointerCancel={() => pushVirtualInput({ jump: false })}
+              className="flex h-14 w-16 items-center justify-center rounded-xl border border-sky-400/60 bg-sky-950/85 text-xs font-bold text-sky-200 active:bg-sky-500/40"
+            >
+              Saltar
+            </button>
+          </div>
         </div>
       )}
 
@@ -286,13 +505,13 @@ export const PlayerApp: React.FC = () => {
         <div className="absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-3xl flex-col gap-3 px-4">
           {dialogue.choices.length > 0 && (
             <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
-              {dialogue.choices.map((ch) => (
+              {dialogue.choices.map((ch, idx) => (
                 <button
                   key={ch.id}
                   onClick={() => handleChoose(ch)}
                   className="cursor-pointer rounded-xl border border-sky-400/50 bg-slate-950/85 px-5 py-3 text-left text-sm font-medium text-white backdrop-blur transition hover:bg-sky-500/20"
                 >
-                  ▸ {ch.label}
+                  <span className="mr-2 font-mono text-xs text-sky-400">{idx + 1}.</span>▸ {ch.label}
                 </button>
               ))}
             </div>
@@ -309,7 +528,77 @@ export const PlayerApp: React.FC = () => {
             )}
             <p className="min-h-[3rem] pt-1 text-sm leading-relaxed text-slate-100">
               {dialogue.text.slice(0, visibleChars)}
+              {isTyping && <span className="ml-0.5 inline-block animate-pulse text-sky-400">▍</span>}
             </p>
+            {!dialogue.isCinematicLine && dialogue.choices.length === 0 && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setAutoMode((v) => !v);
+                    }}
+                    className={`cursor-pointer rounded px-2 py-0.5 transition ${
+                      autoMode ? "bg-sky-500/25 text-sky-300" : "hover:bg-slate-800"
+                    }`}
+                  >
+                    Auto {autoMode ? "ON" : "OFF"}
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSkipMode((v) => !v);
+                    }}
+                    className={`cursor-pointer rounded px-2 py-0.5 transition ${
+                      skipMode ? "bg-amber-500/25 text-amber-300" : "hover:bg-slate-800"
+                    }`}
+                  >
+                    Skip {skipMode ? "ON" : "OFF"}
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setBacklog(engineRef.current?.dialogueRunner.getBacklog() ?? []);
+                      setShowBacklog(true);
+                    }}
+                    className="cursor-pointer rounded px-2 py-0.5 transition hover:bg-slate-800"
+                  >
+                    Historial ({backlog.length})
+                  </button>
+                </div>
+                <span className="text-sky-300">
+                  {isTyping ? "Clic / Espacio para completar" : "Clic / Espacio para continuar ▾"}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showBacklog && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-6 backdrop-blur-sm">
+          <div className="flex max-h-[75vh] w-full max-w-xl flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-sky-300">Historial de Diálogo</h2>
+              <button
+                onClick={() => setShowBacklog(false)}
+                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1 text-xs">
+              {backlog.length === 0 ? (
+                <div className="py-6 text-center text-slate-500">Aún no hay líneas registradas.</div>
+              ) : (
+                backlog.map((item, idx) => (
+                  <div key={idx} className="rounded-lg bg-slate-950/70 p-2.5">
+                    <div className="font-semibold text-sky-300">{item.speakerName}</div>
+                    <div className="mt-0.5 text-slate-200">{item.text}</div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

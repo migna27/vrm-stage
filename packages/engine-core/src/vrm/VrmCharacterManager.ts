@@ -363,7 +363,13 @@ export class VrmCharacterManager {
     this.shaderRegistry.applyToObject(targetRoot, runtime.config.shaderOverride);
   }
 
-  update(dt: number, timeSec: number, wind: THREE.Vector3, camera: THREE.Camera): void {
+  update(
+    dt: number,
+    timeSec: number,
+    wind: THREE.Vector3,
+    camera: THREE.Camera,
+    audioAmplitude = 0
+  ): void {
     for (const rt of this.characters.values()) {
       // Automatic natural blink
       rt.blinkTimer -= dt;
@@ -377,11 +383,19 @@ export class VrmCharacterManager {
         }
       }
 
-      // Lip-sync driven by active dialogue typewriter
+      // Lip-sync driven by real audio/blip amplitude when available, with typewriter fallback
+      const rawMouth =
+        audioAmplitude > 0.02
+          ? Math.min(1, audioAmplitude * 1.15)
+          : rt.talkingIntensity > 0.01
+            ? 0.35 + 0.65 * Math.abs(Math.sin(timeSec * 18))
+            : 0;
       const mouthOpen =
-        rt.talkingIntensity > 0.01
-          ? (0.35 + 0.65 * Math.abs(Math.sin(timeSec * 18))) * rt.talkingIntensity
-          : 0;
+        audioAmplitude > 0.02
+          ? rawMouth * Math.max(0.85, rt.talkingIntensity)
+          : rt.talkingIntensity > 0.01
+            ? rawMouth * rt.talkingIntensity
+            : 0;
 
       if (rt.vrm) {
         if (rt.activeVrmaKey && rt.mixer) {
@@ -405,6 +419,10 @@ export class VrmCharacterManager {
         if (rt.vrm.expressionManager) {
           rt.vrm.expressionManager.setValue("blink", blink);
           rt.vrm.expressionManager.setValue("aa", mouthOpen);
+          rt.vrm.expressionManager.setValue(
+            "ou",
+            mouthOpen > 0.01 ? mouthOpen * 0.25 * (0.5 + 0.5 * Math.sin(timeSec * 9)) : 0
+          );
         }
 
         // Inject global scene wind into VRM SpringBones

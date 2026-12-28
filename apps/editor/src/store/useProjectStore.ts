@@ -28,6 +28,7 @@ import {
   type VRMStageProject
 } from "@vrmstage/project-schema";
 import { CommandHistoryStack, createSnapshotClone } from "../patterns/CommandHistory";
+import { saveProjectAutosave } from "./projectAutosave";
 
 export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
 export type EditorGizmoMode = "translate" | "rotate" | "scale" | "off";
@@ -95,6 +96,7 @@ export interface EditorStore {
   sidebarCollapsed: boolean;
   gizmoMode: EditorGizmoMode;
   gizmoTargetKind: EditorGizmoTargetKind;
+  lastAutosavedAt: string | null;
 
   setActiveTab: (tab: StudioTab) => void;
   setSelectedCharacterId: (id: string) => void;
@@ -105,6 +107,7 @@ export interface EditorStore {
   setAiSimulationActive: (active: boolean) => void;
   setFps: (fps: number) => void;
   setStatusMessage: (msg: string | null) => void;
+  setLastAutosavedAt: (iso: string | null) => void;
   undo: () => void;
   redo: () => void;
   toggleSidebar: () => void;
@@ -202,6 +205,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   sidebarCollapsed: false,
   gizmoMode: "off",
   gizmoTargetKind: "character",
+  lastAutosavedAt: null,
 
   setActiveTab: (activeTab) => set({ activeTab }),
   setSelectedCharacterId: (selectedCharacterId) =>
@@ -220,6 +224,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setAiSimulationActive: (aiSimulationActive) => set({ aiSimulationActive }),
   setFps: (fps) => set({ fps }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
+  setLastAutosavedAt: (lastAutosavedAt) => set({ lastAutosavedAt }),
 
   undo: () =>
     set((state) => {
@@ -740,3 +745,20 @@ export function createDefaultBoneAttachment(
     ...partial
   };
 }
+
+let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+let lastProjectRef: VRMStageProject = useProjectStore.getState().project;
+
+useProjectStore.subscribe((state) => {
+  if (state.project === lastProjectRef) return;
+  lastProjectRef = state.project;
+  if (autosaveTimer) {
+    clearTimeout(autosaveTimer);
+  }
+  autosaveTimer = setTimeout(() => {
+    const savedAt = saveProjectAutosave(useProjectStore.getState().project);
+    if (savedAt) {
+      useProjectStore.getState().setLastAutosavedAt(savedAt);
+    }
+  }, 800);
+});

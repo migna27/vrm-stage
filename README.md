@@ -80,12 +80,43 @@ Disponible en `Recursos → Presets Libres` con filtro por categoría, búsqueda
 - **Diagnóstico de Exportación y Lanzador HTML (`ExportModal.tsx`)**:
   - Chequeo en vivo (`validateProject`) de errores y advertencias antes de exportar + exportación de lanzador portable `.launcher.html` con el manifiesto embebido.
 
+### Fase 5 — Exportador Real de Juegos, Auto-Updater, Paridad VN y Distribución
+- **Exportación Jugable en 3 Formatos (`GameExporter.ts` + `ExportModal.tsx`)**:
+  - **HTML Único Autónomo (`.html`)**: empaqueta el runtime de `apps/player`, el proyecto y los assets locales embebidos en base64 para abrir con doble clic offline sin servidor.
+  - **Paquete Web / itch.io (`.zip`)**: genera un `.zip` listo para subir o ejecutar localmente con `index.html`, `project.vrmproj.json`, `assets/`, `Jugar-Windows.bat`, `jugar-mac-linux.sh` y `LEEME.txt`.
+  - **Carpeta Jugable (Escritorio Tauri)**: resuelve el runtime empaquetado mediante `app.path().resource_dir()`, copia los assets y genera `Jugar-Offline.html` con botón **Abrir carpeta**.
+- **Auto-Updater Nativo Tauri v2 (`UpdaterService.ts` + `UpdateModal.tsx`)**:
+  - Integrado con `tauri-plugin-updater` y `tauri-plugin-process`, verificación de firma criptográfica **Ed25519** y endpoint estático de GitHub Releases (`latest.json`) para recibir e instalar actualizaciones sin entrar al repositorio.
+  - Comprobación silenciosa al iniciar la app de escritorio, pill de notificación en la barra superior (`↑ vX.Y.Z`) y comando en `Ctrl+K`.
+- **Paridad VN Editor ↔ Player, Lip-Sync Real y Gamepad/Táctil**:
+  - Botones **Auto**, **Skip** e **Historial (Backlog)** + atajos de teclado (`Espacio`/`Enter`, `1`-`9`, `Esc`) tanto en el Editor como en `apps/player`.
+  - **Lip-sync por amplitud de audio** (`AudioManager.getVoiceAmplitude()` con `AnalyserNode` + envolvente de blips) y soporte de clips `audioAssetId`.
+  - **HTML5 Gamepad API** y **controles táctiles virtuales** (D-pad, Correr, Saltar) para el modo 3ª persona.
+  - **Autoguardado del Editor** (`localStorage` con debounce de 800 ms y banner de recuperación al recargar).
+  - **Validación extendida** (`validateProject` verifica escenarios GLB, VRMA, audios, videos, colisionadores, `stageRadius` y acciones de eventos).
+- **CI y Releases Multiplataforma (`.github/workflows/`)**:
+  - `ci.yml`: ejecuta `pnpm typecheck`, `pnpm test`, `pnpm build` y `cargo check` en cada push a `main` y PR.
+  - `build-desktop.yml`: compila y firma instaladores para **Linux** (`.deb`/`.AppImage`), **Windows** (`.exe`/`.msi`) y **macOS** (Apple Silicon + Intel `.dmg`), genera `latest.json` y publica el release al empujar un tag `v*`.
+
 ## Desarrollo rápido
 
 ```bash
 pnpm install
 pnpm test
+pnpm typecheck
 pnpm dev          # Editor en navegador (desarrollo rápido)
+pnpm build        # Compilar paquetes, runtime player (dist + singlefile) y editor
 pnpm tauri:dev    # Aplicación de escritorio nativa Tauri v2
-pnpm build        # Compilar paquetes, editor y player jugable
+pnpm tauri:build  # Generar instaladores nativos de escritorio (Linux/Windows/macOS)
 ```
+
+## Publicar una actualización automática
+
+1. Incrementa `version` en `apps/editor/package.json`, `apps/editor/src-tauri/tauri.conf.json` y `apps/editor/src-tauri/Cargo.toml`.
+2. Crea y empuja el tag (por ejemplo `v0.2.0`):
+   ```bash
+   git tag -a v0.2.0 -m "VRMStage v0.2.0"
+   git push origin v0.2.0
+   ```
+3. GitHub Actions compila los instaladores firmados con `TAURI_SIGNING_PRIVATE_KEY`, publica el release con `latest.json` y las copias instaladas detectarán la actualización automáticamente.
+
