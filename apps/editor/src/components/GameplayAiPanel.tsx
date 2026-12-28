@@ -25,16 +25,11 @@ import {
   type GameEventTrigger,
   type GameVariableValue,
   type LightingPresetId,
-  type QuestDefinition,
   type TinyMlpPresetId
 } from "@vrmstage/project-schema";
-import {
-  PROCEDURAL_ANIM_LIST,
-  type FsmStateChangeEvent,
-  type NeuralTelemetryEvent,
-  type VRMStageEngine
-} from "@vrmstage/engine-core";
+import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import { useEngine } from "../context/EngineContext";
 import { PlatformBridge } from "../platform/PlatformBridge";
 import {
   StudioBadge,
@@ -43,14 +38,6 @@ import {
   StudioSegmentedControl,
   StudioSlider
 } from "./ui/StudioPrimitives";
-
-interface Props {
-  engineRef: React.RefObject<VRMStageEngine | null>;
-  runtimeVars: Record<string, GameVariableValue>;
-  runtimeQuests: QuestDefinition[];
-  fsmStates: Record<string, FsmStateChangeEvent>;
-  neuralTelemetry: Record<string, NeuralTelemetryEvent>;
-}
 
 function parseInputScalar(raw: string): GameVariableValue {
   if (raw === "true") return true;
@@ -74,18 +61,21 @@ model = NpcBrain().eval()
 dummy = torch.zeros(1, 6)
 torch.onnx.export(model, dummy, "npc_brain.onnx", input_names=["input"], output_names=["logits"])`;
 
-export const GameplayAiPanel: React.FC<Props> = ({
-  engineRef,
-  runtimeVars,
-  runtimeQuests,
-  fsmStates,
-  neuralTelemetry
-}) => {
+export const GameplayAiPanel: React.FC = () => {
+  const {
+    runtimeVars,
+    runtimeQuests,
+    fsmStates,
+    neuralTelemetry,
+    toggleAiSimulation,
+    resetGameplayState,
+    triggerEvent
+  } = useEngine();
+
   const {
     project,
     selectedCharacterId,
     aiSimulationActive,
-    setAiSimulationActive,
     setProjectVariable,
     removeProjectVariable,
     addQuest,
@@ -125,16 +115,8 @@ export const GameplayAiPanel: React.FC<Props> = ({
   const liveFsmState = fsmStates[targetCharId];
   const liveTelemetry = activeNn ? neuralTelemetry[activeNn.id] : undefined;
 
-  const toggleAiSimulation = () => {
-    const next = !aiSimulationActive;
-    setAiSimulationActive(next);
-    engineRef.current?.setAiSimulationActive(next);
-    setStatusMessage(next ? "Simulación de FSM / IA activada en vivo." : "Simulación de IA pausada.");
-  };
-
   const handleResetPositions = () => {
-    engineRef.current?.resetGameplayState();
-    setStatusMessage("Escena, variables, misiones y estados FSM reiniciados.");
+    resetGameplayState();
   };
 
   const handleApplyFsmPreset = (preset: Exclude<FsmPresetId, "custom">) => {
@@ -147,8 +129,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
     const fsm = createFsmFromPreset(preset, targetCharId, nnId);
     upsertStateMachine(fsm);
     if (!aiSimulationActive) {
-      setAiSimulationActive(true);
-      engineRef.current?.setAiSimulationActive(true);
+      toggleAiSimulation();
     }
     setStatusMessage(`FSM '${fsm.name}' aplicada a ${targetCharId}.`);
   };
@@ -445,7 +426,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
                     className="studio-btn py-1 text-[10px]"
                     title="Ejecutar ahora para probar"
                     onClick={() => {
-                      engineRef.current?.triggerEvent(rule.id);
+                      triggerEvent(rule.id);
                       setStatusMessage(`Evento probado: ${rule.name}`);
                     }}
                   >

@@ -5,8 +5,8 @@ import type {
   SceneParticlePreset,
   StagePresetId
 } from "@vrmstage/project-schema";
-import type { EnvironmentStats } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import { useEngine } from "../context/EngineContext";
 import {
   StudioCard,
   StudioColorPicker,
@@ -37,11 +37,8 @@ const PARTICLE_PRESETS: { id: SceneParticlePreset; label: string }[] = [
   { id: "snow", label: "Nieve" }
 ];
 
-interface Props {
-  environmentStats?: EnvironmentStats | null;
-}
-
-export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
+export const LightingPhysicsPanel: React.FC = () => {
+  const { environmentStats } = useEngine();
   const {
     project,
     updateActiveScene,

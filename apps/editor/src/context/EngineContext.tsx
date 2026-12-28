@@ -1,0 +1,334 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  CameraPresetName,
+  CameraShot,
+  ControllerMode,
+  DialogueChoice,
+  GameVariableValue,
+  QuestDefinition,
+  ScreenFadeMode,
+  VRMStageProject
+} from "@vrmstage/project-schema";
+import {
+  VRMStageEngine,
+  type DialogueDisplayState,
+  type EnvironmentStats,
+  type FsmStateChangeEvent,
+  type GameNotification,
+  type NeuralTelemetryEvent
+} from "@vrmstage/engine-core";
+import { useProjectStore } from "../store/useProjectStore";
+
+export interface EngineContextValue {
+  viewportRef: React.RefObject<HTMLDivElement | null>;
+  engineRef: React.RefObject<VRMStageEngine | null>;
+  dialogueState: DialogueDisplayState;
+  screenFade: ScreenFadeMode;
+  videoOverlay: { active: boolean; url?: string };
+  cinematicBanner: string | null;
+  runtimeVars: Record<string, GameVariableValue>;
+  runtimeQuests: QuestDefinition[];
+  notifications: GameNotification[];
+  fsmStates: Record<string, FsmStateChangeEvent>;
+  neuralTelemetry: Record<string, NeuralTelemetryEvent>;
+  environmentStats: EnvironmentStats | null;
+
+  togglePlay: () => void;
+  toggleThirdPerson: () => void;
+  applyQuickCamera: (preset: CameraPresetName) => void;
+  toggleAiSimulation: () => void;
+  resetGameplayState: () => void;
+  captureCameraShot: () => CameraShot | null;
+  playCinematic: (cinematicId: string) => void;
+  recordCinematicToWebM: (cinematicId: string) => Promise<Blob>;
+  stopPlayback: () => void;
+  setTalking: (speakerId: string | undefined, talking: boolean) => void;
+  advanceDialogue: () => void;
+  chooseDialogue: (choice: DialogueChoice) => void;
+  getDialogueBacklog: () => { speakerName: string; text: string }[];
+  triggerEvent: (eventId: string) => boolean;
+  forceFsmState: (charId: string, stateId: string) => void;
+  syncResetCamera: (project: VRMStageProject) => void;
+}
+
+const EngineContext = createContext<EngineContextValue | null>(null);
+
+const EMPTY_DIALOGUE: DialogueDisplayState = {
+  active: false,
+  speakerName: "",
+  text: "",
+  choices: []
+};
+
+export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const project = useProjectStore((s) => s.project);
+  const selectedCharacterId = useProjectStore((s) => s.selectedCharacterId);
+  const isPlaying = useProjectStore((s) => s.isPlaying);
+  const aiSimulationActive = useProjectStore((s) => s.aiSimulationActive);
+  const setPlaying = useProjectStore((s) => s.setPlaying);
+  const setAiSimulationActive = useProjectStore((s) => s.setAiSimulationActive);
+  const setFps = useProjectStore((s) => s.setFps);
+  const setStatusMessage = useProjectStore((s) => s.setStatusMessage);
+  const setCharacterControllerMode = useProjectStore((s) => s.setCharacterControllerMode);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<VRMStageEngine | null>(null);
+
+  const [dialogueState, setDialogueState] = useState<DialogueDisplayState>(EMPTY_DIALOGUE);
+  const [screenFade, setScreenFade] = useState<ScreenFadeMode>("none");
+  const [videoOverlay, setVideoOverlay] = useState<{ active: boolean; url?: string }>({
+    active: false
+  });
+  const [cinematicBanner, setCinematicBanner] = useState<string | null>(null);
+  const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
+  const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
+  const [notifications, setNotifications] = useState<GameNotification[]>([]);
+  const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
+  const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
+  const [environmentStats, setEnvironmentStats] = useState<EnvironmentStats | null>(null);
+
+  // Boot GPU Engine once
+  useEffect(() => {
+    const container = viewportRef.current;
+    if (!container) return;
+
+    const engine = new VRMStageEngine(container);
+    engineRef.current = engine;
+
+    const unsubs = [
+      engine.events.on("fps", (value) => setFps(value)),
+      engine.events.on("dialogueState", (state) => setDialogueState(state)),
+      engine.events.on("screenFade", (fade) => setScreenFade(fade)),
+      engine.events.on("videoOverlay", (v) => setVideoOverlay(v)),
+      engine.events.on("cinematicProgress", (p) => {
+        setCinematicBanner(
+          p.active ? `Cinemática (${p.stepIndex + 1}/${p.totalSteps}): ${p.stepLabel ?? ""}` : null
+        );
+      }),
+      engine.events.on("controllerModeChanged", ({ characterId, mode }) => {
+        setCharacterControllerMode(characterId, mode);
+      }),
+      engine.events.on("variablesChanged", (vars) => setRuntimeVars(vars)),
+      engine.events.on("questsChanged", (quests) => setRuntimeQuests(quests)),
+      engine.events.on("gameNotification", (notif) => {
+        setNotifications((prev) => [...prev.slice(-2), notif]);
+        setTimeout(() => {
+          setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
+        }, 3200);
+      }),
+      engine.events.on("fsmStateChanged", (evt) => {
+        setFsmStates((prev) => ({ ...prev, [evt.characterId]: evt }));
+      }),
+      engine.events.on("neuralTelemetry", (evt) => {
+        setNeuralTelemetry((prev) => ({ ...prev, [evt.behaviorId]: evt }));
+      }),
+      engine.events.on("environmentStats", (stats) => setEnvironmentStats(stats)),
+      engine.events.on("error", ({ scope, message }) => {
+        setStatusMessage(`[${scope}] ${message}`);
+      })
+    ];
+
+    engine.syncProject(useProjectStore.getState().project, true);
+
+    return () => {
+      unsubs.forEach((u) => u());
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, [setCharacterControllerMode, setFps, setStatusMessage]);
+
+  // Synchronize Engine whenever project changes
+  useEffect(() => {
+    engineRef.current?.syncProject(project, false);
+  }, [project]);
+
+  const getActiveCharacter = useCallback(() => {
+    const state = useProjectStore.getState();
+    const scene =
+      state.project.scenes.find((s) => s.id === state.project.activeSceneId) ??
+      state.project.scenes[0];
+    return (
+      scene?.characters.find((c) => c.id === state.selectedCharacterId) ?? scene?.characters[0]
+    );
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const activeChar = getActiveCharacter();
+    if (isPlaying) {
+      engine.stopPlayback();
+      if (activeChar) {
+        engine.setControllerMode("vn_stage", activeChar.id);
+      }
+      setPlaying(false);
+    } else {
+      setPlaying(true);
+      if (activeChar) {
+        engine.setControllerMode("vn_stage", activeChar.id);
+      }
+      engine.resetGameplayState();
+      engine.startDialogue();
+    }
+  }, [getActiveCharacter, isPlaying, setPlaying]);
+
+  const toggleThirdPerson = useCallback(() => {
+    const engine = engineRef.current;
+    const activeChar = getActiveCharacter();
+    if (!engine || !activeChar) return;
+    const nextMode: ControllerMode =
+      activeChar.controllerMode === "third_person" ? "vn_stage" : "third_person";
+    engine.stopPlayback();
+    setPlaying(false);
+    engine.setControllerMode(nextMode, activeChar.id);
+    setStatusMessage(
+      nextMode === "third_person"
+        ? "Modo Exploración 3ª Persona activo (WASD + Shift + Espacio)"
+        : "Modo Escenario VN restaurado."
+    );
+  }, [getActiveCharacter, setPlaying, setStatusMessage]);
+
+  const applyQuickCamera = useCallback(
+    (preset: CameraPresetName) => {
+      const targetId = selectedCharacterId || getActiveCharacter()?.id;
+      engineRef.current?.applyCameraShot({
+        preset,
+        targetCharacterId: targetId
+      });
+    },
+    [getActiveCharacter, selectedCharacterId]
+  );
+
+  const toggleAiSimulation = useCallback(() => {
+    const next = !aiSimulationActive;
+    setAiSimulationActive(next);
+    engineRef.current?.setAiSimulationActive(next);
+    setStatusMessage(
+      next ? "Simulación de FSM / IA activada en vivo." : "Simulación de IA pausada."
+    );
+  }, [aiSimulationActive, setAiSimulationActive, setStatusMessage]);
+
+  const resetGameplayState = useCallback(() => {
+    engineRef.current?.resetGameplayState();
+    setStatusMessage("Escena, variables, misiones y estados FSM reiniciados.");
+  }, [setStatusMessage]);
+
+  const captureCameraShot = useCallback((): CameraShot | null => {
+    return engineRef.current?.captureCameraShot() ?? null;
+  }, []);
+
+  const playCinematic = useCallback((cinematicId: string) => {
+    engineRef.current?.playCinematic(cinematicId);
+  }, []);
+
+  const recordCinematicToWebM = useCallback(async (cinematicId: string): Promise<Blob> => {
+    const engine = engineRef.current;
+    if (!engine) {
+      throw new Error("El motor 3D aún no está inicializado.");
+    }
+    return engine.recordCinematicToWebM(cinematicId);
+  }, []);
+
+  const stopPlayback = useCallback(() => {
+    engineRef.current?.stopPlayback();
+  }, []);
+
+  const setTalking = useCallback((speakerId: string | undefined, talking: boolean) => {
+    engineRef.current?.setTalking(speakerId, talking);
+  }, []);
+
+  const advanceDialogue = useCallback(() => {
+    engineRef.current?.advanceDialogue();
+  }, []);
+
+  const chooseDialogue = useCallback((choice: DialogueChoice) => {
+    engineRef.current?.chooseDialogue(choice);
+  }, []);
+
+  const getDialogueBacklog = useCallback(() => {
+    return engineRef.current?.dialogueRunner.getBacklog() ?? [];
+  }, []);
+
+  const triggerEvent = useCallback((eventId: string) => {
+    return engineRef.current?.triggerEvent(eventId) ?? false;
+  }, []);
+
+  const forceFsmState = useCallback((charId: string, stateId: string) => {
+    engineRef.current?.aiManager.forceState(charId, stateId);
+  }, []);
+
+  const syncResetCamera = useCallback((nextProject: VRMStageProject) => {
+    engineRef.current?.syncProject(nextProject, true);
+  }, []);
+
+  const value = useMemo<EngineContextValue>(
+    () => ({
+      viewportRef,
+      engineRef,
+      dialogueState,
+      screenFade,
+      videoOverlay,
+      cinematicBanner,
+      runtimeVars,
+      runtimeQuests,
+      notifications,
+      fsmStates,
+      neuralTelemetry,
+      environmentStats,
+      togglePlay,
+      toggleThirdPerson,
+      applyQuickCamera,
+      toggleAiSimulation,
+      resetGameplayState,
+      captureCameraShot,
+      playCinematic,
+      recordCinematicToWebM,
+      stopPlayback,
+      setTalking,
+      advanceDialogue,
+      chooseDialogue,
+      getDialogueBacklog,
+      triggerEvent,
+      forceFsmState,
+      syncResetCamera
+    }),
+    [
+      dialogueState,
+      screenFade,
+      videoOverlay,
+      cinematicBanner,
+      runtimeVars,
+      runtimeQuests,
+      notifications,
+      fsmStates,
+      neuralTelemetry,
+      environmentStats,
+      togglePlay,
+      toggleThirdPerson,
+      applyQuickCamera,
+      toggleAiSimulation,
+      resetGameplayState,
+      captureCameraShot,
+      playCinematic,
+      recordCinematicToWebM,
+      stopPlayback,
+      setTalking,
+      advanceDialogue,
+      chooseDialogue,
+      getDialogueBacklog,
+      triggerEvent,
+      forceFsmState,
+      syncResetCamera
+    ]
+  );
+
+  return <EngineContext.Provider value={value}>{children}</EngineContext.Provider>;
+};
+
+export function useEngine(): EngineContextValue {
+  const ctx = useContext(EngineContext);
+  if (!ctx) {
+    throw new Error("useEngine() debe usarse dentro de <EngineProvider>.");
+  }
+  return ctx;
+}
