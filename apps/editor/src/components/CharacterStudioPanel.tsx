@@ -6,6 +6,7 @@ import {
   Flame,
   Lightbulb,
   Plus,
+  RotateCcw,
   Smile,
   Sparkles,
   Trash2,
@@ -16,11 +17,14 @@ import {
 import {
   DEFAULT_SHADER_OVERRIDE,
   DEFAULT_SPRING_PHYSICS,
+  POSE_EDITABLE_BONES,
+  POSE_PRESET_LIST,
   VRM_BONE_LIST,
   type BoneAttachment,
   type BuiltinAccessoryId,
   type ExpressionPresetName,
   type ParticlePresetId,
+  type Vec3,
   type VrmBoneName
 } from "@vrmstage/project-schema";
 import { BUILTIN_ACCESSORY_LIST, PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
@@ -66,9 +70,11 @@ export const CharacterStudioPanel: React.FC = () => {
     setStatusMessage
   } = useProjectStore();
 
-  const [subSection, setSubSection] = useState<"attachments" | "avatar" | "expressions">("attachments");
+  const [subSection, setSubSection] = useState<"attachments" | "avatar" | "expressions" | "poses">("attachments");
   const [newPropId, setNewPropId] = useState<BuiltinAccessoryId>("wings");
   const [newPresetName, setNewPresetName] = useState("");
+  const [selectedPoseBone, setSelectedPoseBone] = useState<VrmBoneName>("rightUpperArm");
+  const [newPoseName, setNewPoseName] = useState("");
   const vrmInputRef = useRef<HTMLInputElement>(null);
   const glbInputRef = useRef<HTMLInputElement>(null);
 
@@ -275,8 +281,9 @@ export const CharacterStudioPanel: React.FC = () => {
           onChange={setSubSection}
           options={[
             { id: "attachments", label: `Huesos (${character.attachments.length})` },
-            { id: "avatar", label: "Avatar / Shader" },
-            { id: "expressions", label: "Caras / Anim" }
+            { id: "avatar", label: "Avatar" },
+            { id: "expressions", label: "Caras" },
+            { id: "poses", label: "Poses" }
           ]}
         />
       </div>
@@ -928,6 +935,205 @@ export const CharacterStudioPanel: React.FC = () => {
                   >
                     ▶ {a.name}
                   </button>
+                ))}
+              </div>
+            )}
+          </StudioCard>
+        </div>
+      )}
+
+      {/* SUBSECTION 4: BONE POSE STUDIO */}
+      {subSection === "poses" && (
+        <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
+          <StudioCard variant="sky">
+            <StudioSectionTitle
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              title="Presets de Pose VRM"
+              accent="sky"
+              right={
+                <button
+                  type="button"
+                  className="studio-btn py-1 text-[10px]"
+                  onClick={() =>
+                    updateCharacter(character.id, (c) => ({ ...c, poseOverrides: {} }))
+                  }
+                >
+                  <RotateCcw className="h-3 w-3" /> Resetear
+                </button>
+              }
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              {POSE_PRESET_LIST.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  title={preset.description}
+                  onClick={() =>
+                    updateCharacter(character.id, (c) => ({
+                      ...c,
+                      poseOverrides: { ...preset.bones }
+                    }))
+                  }
+                  className="cursor-pointer rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 text-left text-[11px] text-slate-200 transition hover:border-sky-400/60 hover:bg-sky-500/15"
+                >
+                  <div className="font-semibold text-sky-200">{preset.label}</div>
+                  <div className="truncate text-[9.5px] text-slate-400">{preset.description}</div>
+                </button>
+              ))}
+            </div>
+          </StudioCard>
+
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<Bone className="h-3.5 w-3.5" />}
+              title="Editor de Hueso Individual"
+              accent="indigo"
+              right={
+                <button
+                  type="button"
+                  className="studio-btn py-1 text-[10px]"
+                  onClick={() =>
+                    updateCharacter(character.id, (c) => {
+                      const next = { ...(c.poseOverrides ?? {}) };
+                      delete next[selectedPoseBone];
+                      return { ...c, poseOverrides: next };
+                    })
+                  }
+                >
+                  Resetear hueso
+                </button>
+              }
+            />
+            <select
+              className="studio-input"
+              value={selectedPoseBone}
+              onChange={(e) => setSelectedPoseBone(e.target.value as VrmBoneName)}
+            >
+              {POSE_EDITABLE_BONES.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+
+            {(() => {
+              const current: Vec3 = character.poseOverrides?.[selectedPoseBone] ?? [0, 0, 0];
+              const setAxis = (axis: 0 | 1 | 2, val: number) => {
+                const updated: Vec3 = [...current];
+                updated[axis] = val;
+                updateCharacter(character.id, (c) => ({
+                  ...c,
+                  poseOverrides: {
+                    ...(c.poseOverrides ?? {}),
+                    [selectedPoseBone]: updated
+                  }
+                }));
+              };
+              return (
+                <div className="space-y-2 pt-1">
+                  <StudioSlider
+                    label="Rotación X"
+                    value={current[0]}
+                    min={-120}
+                    max={120}
+                    step={1}
+                    formatValue={(v) => `${Math.round(v)}°`}
+                    onChange={(v) => setAxis(0, v)}
+                  />
+                  <StudioSlider
+                    label="Rotación Y"
+                    value={current[1]}
+                    min={-120}
+                    max={120}
+                    step={1}
+                    formatValue={(v) => `${Math.round(v)}°`}
+                    onChange={(v) => setAxis(1, v)}
+                  />
+                  <StudioSlider
+                    label="Rotación Z"
+                    value={current[2]}
+                    min={-120}
+                    max={120}
+                    step={1}
+                    formatValue={(v) => `${Math.round(v)}°`}
+                    onChange={(v) => setAxis(2, v)}
+                  />
+                </div>
+              );
+            })()}
+          </StudioCard>
+
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              title="Poses Personalizadas Guardadas"
+              accent="fuchsia"
+            />
+            <div className="flex gap-1.5">
+              <input
+                className="studio-input flex-1"
+                placeholder="Nombre de la pose..."
+                value={newPoseName}
+                onChange={(e) => setNewPoseName(e.target.value)}
+              />
+              <button
+                type="button"
+                className="studio-btn-primary shrink-0"
+                onClick={() => {
+                  const trimmed = newPoseName.trim();
+                  if (!trimmed) return;
+                  const presetId = `pose_${Date.now().toString(36)}`;
+                  updateCharacter(character.id, (c) => ({
+                    ...c,
+                    customPoses: [
+                      ...(c.customPoses ?? []),
+                      { id: presetId, name: trimmed, bones: { ...(c.poseOverrides ?? {}) } }
+                    ]
+                  }));
+                  setNewPoseName("");
+                  setStatusMessage(`Pose guardada: ${trimmed}`);
+                }}
+              >
+                Guardar Pose
+              </button>
+            </div>
+            {(character.customPoses ?? []).length === 0 ? (
+              <div className="text-[10.5px] text-slate-500">
+                Ajusta los huesos y guarda tus poses favoritas para reutilizarlas.
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {(character.customPoses ?? []).map((cp) => (
+                  <div
+                    key={cp.id}
+                    className="inline-flex items-center gap-1 rounded-full border border-fuchsia-500/40 bg-fuchsia-500/10 px-2.5 py-0.5 text-[10.5px] text-fuchsia-200"
+                  >
+                    <button
+                      type="button"
+                      className="cursor-pointer hover:underline"
+                      onClick={() =>
+                        updateCharacter(character.id, (c) => ({
+                          ...c,
+                          poseOverrides: { ...cp.bones }
+                        }))
+                      }
+                    >
+                      {cp.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="cursor-pointer text-fuchsia-300/70 hover:text-rose-300"
+                      title="Eliminar pose"
+                      onClick={() =>
+                        updateCharacter(character.id, (c) => ({
+                          ...c,
+                          customPoses: (c.customPoses ?? []).filter((p) => p.id !== cp.id)
+                        }))
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
