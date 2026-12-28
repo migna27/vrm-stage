@@ -84,7 +84,10 @@ export const CommandPalette: React.FC<Props> = ({
     toggleSidebar,
     setGizmoMode,
     applyLightingPreset,
-    updateActiveScene
+    updateActiveScene,
+    setActiveScene,
+    addScene,
+    duplicateActiveScene
   } = useProjectStore();
   const {
     togglePlay,
@@ -118,6 +121,30 @@ export const CommandPalette: React.FC<Props> = ({
     ];
 
     const sceneCmds: PaletteCommand[] = [
+      {
+        id: "scene:new",
+        category: "Escena e Iluminación",
+        label: "Escena: Nueva escena",
+        icon: <LayoutTemplate className="h-3.5 w-3.5 text-sky-400" />,
+        run: () => addScene()
+      },
+      {
+        id: "scene:dup",
+        category: "Escena e Iluminación",
+        label: "Escena: Duplicar escena activa",
+        icon: <LayoutTemplate className="h-3.5 w-3.5 text-indigo-400" />,
+        run: duplicateActiveScene
+      },
+      ...project.scenes.map((sc) => ({
+        id: `scene:switch:${sc.id}`,
+        category: "Escena e Iluminación" as const,
+        label: `Cambiar a escena: ${sc.name}`,
+        icon: <Sparkles className="h-3.5 w-3.5 text-emerald-300" />,
+        run: () => {
+          setActiveScene(sc.id);
+          syncResetCamera({ ...project, activeSceneId: sc.id });
+        }
+      })),
       ...LIGHTING_ITEMS.map((l) => ({
         id: `light:${l.id}`,
         category: "Escena e Iluminación" as const,
@@ -272,12 +299,14 @@ export const CommandPalette: React.FC<Props> = ({
 
     return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...templateCmds, ...editCmds, ...simCmds];
   }, [
+    addScene,
     aiSimulationActive,
     applyLightingPreset,
     applyQuickCamera,
     audioMuted,
     canRedo,
     canUndo,
+    duplicateActiveScene,
     extraCommands,
     isPlaying,
     loadProject,
@@ -286,6 +315,7 @@ export const CommandPalette: React.FC<Props> = ({
     project,
     redo,
     redoLabel,
+    setActiveScene,
     setActiveTab,
     setGizmoMode,
     setStatusMessage,

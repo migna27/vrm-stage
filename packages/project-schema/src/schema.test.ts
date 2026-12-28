@@ -202,4 +202,46 @@ Hana [happy]: "¡Escucha la música!"
     expect(reparsed.errors).toHaveLength(0);
     expect(reparsed.graph.nodes).toHaveLength(3);
   });
+
+  it("round-trips @scene directive and flags missing scene references in validation", () => {
+    const sceneDsl = `@scene scene_2 fade=fade_black dialogue=dlg_2`;
+    const parsed = parseStoryDSL(sceneDsl, "scene_dlg", "Scene Test");
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.graph.nodes[0]).toMatchObject({
+      type: "scene",
+      sceneId: "scene_2",
+      fade: "fade_black",
+      startDialogueId: "dlg_2"
+    });
+
+    const serialized = serializeStoryDSL(parsed.graph);
+    expect(serialized).toContain("@scene scene_2 fade=fade_black dialogue=dlg_2");
+    const reparsed = parseStoryDSL(serialized, "scene_dlg", "Scene Test");
+    expect(reparsed.errors).toHaveLength(0);
+    expect(reparsed.graph.nodes[0]).toMatchObject({
+      type: "scene",
+      sceneId: "scene_2",
+      fade: "fade_black",
+      startDialogueId: "dlg_2"
+    });
+
+    const project = createSampleProject();
+    project.dialogues[0].nodes.push({
+      id: "bad_scene_node",
+      type: "scene",
+      sceneId: "missing_scene_a"
+    });
+    project.events?.push({
+      id: "bad_scene_event",
+      name: "Bad Scene Transition",
+      enabled: true,
+      trigger: { type: "manual" },
+      conditions: [],
+      actions: [{ type: "change_scene", sceneId: "missing_scene_b" }]
+    });
+
+    const issues = validateProject(project);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_scene_a"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_scene_b"))).toBe(true);
+  });
 });

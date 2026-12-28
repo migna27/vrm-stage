@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, FastForward, History, ScrollText, X } from "lucide-react";
+import { CheckCircle2, FastForward, History, Save, ScrollText, Trash2, X } from "lucide-react";
 import type {
   ControllerMode,
   DialogueChoice,
@@ -9,7 +9,8 @@ import type {
 import type {
   BacklogEntry,
   DialogueDisplayState,
-  GameNotification
+  GameNotification,
+  SaveSlotEntry
 } from "@vrmstage/engine-core";
 
 interface Props {
@@ -27,6 +28,11 @@ interface Props {
   onReturnToStage?: () => void;
   onVoiceBlip?: (speakerName?: string) => void;
   onChoiceSfx?: () => void;
+  saveSlots?: SaveSlotEntry[];
+  onSaveSlot?: (slotId: string) => void;
+  onLoadSlot?: (slotId: string) => void;
+  onDeleteSlot?: (slotId: string) => void;
+  onRefreshSaves?: () => void;
 }
 
 export const VisualNovelOverlay: React.FC<Props> = ({
@@ -43,11 +49,17 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   onTalkingChange,
   onReturnToStage,
   onVoiceBlip,
-  onChoiceSfx
+  onChoiceSfx,
+  saveSlots = [],
+  onSaveSlot,
+  onLoadSlot,
+  onDeleteSlot,
+  onRefreshSaves
 }) => {
   const [visibleChars, setVisibleChars] = useState(0);
   const [autoMode, setAutoMode] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
+  const [showSaves, setShowSaves] = useState(false);
 
   const isTyping = dialogue.active && visibleChars < dialogue.text.length;
 
@@ -124,9 +136,9 @@ export const VisualNovelOverlay: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Top HUD row: 3rd Person controls + Quest Tracker */}
+      {/* Top HUD row: 3rd Person controls + Save button + Quest Tracker */}
       <div className="flex items-start justify-between gap-3 p-3">
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           {controllerMode === "third_person" && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-2 text-xs text-slate-100 backdrop-blur-md">
               <span className="font-semibold text-sky-300">Modo 3ª Persona</span>
@@ -137,6 +149,17 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                 </button>
               )}
             </div>
+          )}
+          {(showHud || controllerMode === "third_person") && onSaveSlot && (
+            <button
+              className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md transition hover:border-sky-400/60 hover:text-sky-200"
+              onClick={() => {
+                onRefreshSaves?.();
+                setShowSaves(true);
+              }}
+            >
+              <Save className="h-3.5 w-3.5 text-sky-400" /> Guardar / Cargar
+            </button>
           )}
         </div>
 
@@ -251,6 +274,18 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                   >
                     <History className="h-3 w-3" /> Historial ({backlog.length})
                   </button>
+                  {onSaveSlot && (
+                    <button
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 hover:bg-slate-800 cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRefreshSaves?.();
+                        setShowSaves(true);
+                      }}
+                    >
+                      <Save className="h-3 w-3" /> Guardar / Cargar
+                    </button>
+                  )}
                 </div>
                 <span className="text-sky-300">
                   {isTyping ? "Clic para completar" : "Clic para continuar ▾"}
@@ -276,6 +311,78 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                 <div key={idx} className="rounded-lg bg-slate-950/70 p-2.5">
                   <div className="font-semibold text-sky-300">{item.speakerName}</div>
                   <div className="mt-0.5 text-slate-200">{item.text}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-Slot Save/Load Modal */}
+      {showSaves && (
+        <div className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-6 backdrop-blur-sm">
+          <div className="flex w-full max-w-lg flex-col rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-sky-300">
+                <Save className="h-4 w-4" /> Ranuras de Guardado (4 Slots)
+              </h3>
+              <button className="studio-btn p-1" onClick={() => setShowSaves(false)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {saveSlots.map((entry, idx) => (
+                <div
+                  key={entry.slotId}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-100">
+                      Ranura {idx + 1}
+                      {entry.data ? (
+                        <span className="ml-2 text-[11px] font-normal text-sky-300">
+                          {entry.data.sceneName}
+                        </span>
+                      ) : (
+                        <span className="ml-2 text-[11px] font-normal text-slate-500">Vacía</span>
+                      )}
+                    </div>
+                    {entry.data && (
+                      <div className="mt-0.5 truncate text-[10px] text-slate-400">
+                        {new Date(entry.data.savedAt).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onSaveSlot && (
+                      <button
+                        className="studio-btn-primary py-1 text-[11px]"
+                        onClick={() => onSaveSlot(entry.slotId)}
+                      >
+                        Guardar
+                      </button>
+                    )}
+                    {entry.data && onLoadSlot && (
+                      <button
+                        className="studio-btn py-1 text-[11px]"
+                        onClick={() => {
+                          onLoadSlot(entry.slotId);
+                          setShowSaves(false);
+                        }}
+                      >
+                        Cargar
+                      </button>
+                    )}
+                    {entry.data && onDeleteSlot && (
+                      <button
+                        className="studio-btn p-1 text-rose-400 hover:border-rose-500/50"
+                        title="Eliminar ranura"
+                        onClick={() => onDeleteSlot(entry.slotId)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

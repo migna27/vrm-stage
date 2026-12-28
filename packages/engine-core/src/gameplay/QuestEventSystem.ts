@@ -8,6 +8,7 @@ import type {
   LightingPresetId,
   QuestDefinition,
   SceneParticlePreset,
+  ScreenFadeMode,
   SfxPresetId,
   VariableMutation,
   VRMStageProject
@@ -68,6 +69,7 @@ export interface QuestEventCallbacks {
   onSetFsmState: (characterId: string, stateId: string) => void;
   onPlaySfx?: (sfx: SfxPresetId) => void;
   onSetBgm?: (bgm: BgmPresetId) => void;
+  onChangeScene?: (sceneId: string, fade?: ScreenFadeMode, startDialogueId?: string) => void;
   onQuestCompleted?: (questId: string) => void;
 }
 
@@ -101,6 +103,21 @@ export class QuestEventSystem {
 
   getQuests(): QuestDefinition[] {
     return this.quests.map(cloneQuest);
+  }
+
+  exportState(): { variables: Record<string, GameVariableValue>; quests: QuestDefinition[] } {
+    return {
+      variables: this.getVariables(),
+      quests: this.getQuests()
+    };
+  }
+
+  importState(state: { variables: Record<string, GameVariableValue>; quests: QuestDefinition[] }): void {
+    this.initialized = true;
+    this.variables = { ...(state.variables ?? {}) };
+    this.quests = (state.quests ?? []).map(cloneQuest);
+    this.callbacks.onVariablesChanged(this.getVariables());
+    this.callbacks.onQuestsChanged(this.getQuests());
   }
 
   syncDefinitions(project: VRMStageProject, forceReset = false): void {
@@ -399,6 +416,9 @@ export class QuestEventSystem {
           break;
         case "set_bgm":
           this.callbacks.onSetBgm?.(action.bgm);
+          break;
+        case "change_scene":
+          this.callbacks.onChangeScene?.(action.sceneId, action.fade, action.startDialogueId);
           break;
         case "notify":
           this.callbacks.onNotify(action.message, "event");

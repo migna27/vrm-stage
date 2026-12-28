@@ -26,7 +26,8 @@ import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
 import { NeuralBehaviorRuntime } from "./behavior/NeuralBehaviorRuntime.js";
 import { AiBehaviorManager } from "./behavior/FsmRuntime.js";
 import { AudioManager } from "./audio/AudioManager.js";
-import type { SfxPresetId } from "@vrmstage/project-schema";
+import { SaveGameManager } from "./gameplay/SaveGameManager.js";
+import type { SaveSlotData, ScreenFadeMode, SfxPresetId } from "@vrmstage/project-schema";
 
 const RESOLUTION_HEIGHT: Record<RenderSettings["resolution"], number | null> = {
   "720p": 720,
@@ -52,6 +53,7 @@ export class VRMStageEngine {
   readonly physics: IPhysicsWorld = new SimplePhysicsWorld();
   readonly shaderRegistry = new ShaderRegistry();
   readonly audio = new AudioManager();
+  readonly saves = new SaveGameManager();
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly cameraDirector: CameraDirector;
@@ -172,6 +174,9 @@ export class VRMStageEngine {
       onSetFsmState: (characterId, stateId) => this.aiManager.forceState(characterId, stateId),
       onPlaySfx: (sfx) => this.audio.playSfx(sfx),
       onSetBgm: (bgm) => this.audio.playBgmPreset(bgm),
+      onChangeScene: (sceneId, fade, startDialogueId) => {
+        this.switchScene(sceneId, { fade, startDialogueId });
+      },
       onQuestCompleted: () => this.audio.playSfx("quest_complete")
     });
 
@@ -344,6 +349,12 @@ export class VRMStageEngine {
           this.audio.playSfx(node.sfx);
         }
       },
+      onChangeScene: (node) => {
+        this.switchScene(node.sceneId, {
+          fade: node.fade,
+          startDialogueId: node.startDialogueId
+        });
+      },
       onEnd: (dialogueId) => this.questEvents.onDialogueEnd(dialogueId)
     });
 
@@ -357,6 +368,7 @@ export class VRMStageEngine {
 
   syncProject(project: VRMStageProject, resetCamera = false): void {
     this.project = project;
+    this.saves.setProjectKey(project.meta.title || "vrmstage");
     const scene =
       project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0] ?? null;
     this.activeScene = scene;
@@ -502,6 +514,117 @@ export class VRMStageEngine {
     this.cinematicPlayer.stop();
     this.setTalking(undefined, false);
     this.events.emit("screenFade", "none");
+  }
+
+  switchScene(
+    sceneId: string,
+    opts?: { fade?: ScreenFadeMode; startDialogueId?: string; autoStartDialogue?: boolean }
+  ): boolean {
+    if (!this.project) return false;
+    const target = this.project.scenes.find((s) => s.id === sceneId);
+    if (!target) {
+      this.events.emit("error", {
+        scope: "Scene",
+        message: `Escena '${sceneId}' no encontrada.`
+      });
+      return false;
+    }
+
+    if (opts?.fade && opts.fade !== "none") {
+      this.events.emit("screenFade", opts.fade);
+    }
+
+    this.project = { ...this.project, activeSceneId: target.id };
+    this.syncProject(this.project, true);
+    this.events.emit("activeSceneChanged", { sceneId: target.id, sceneName: target.name });
+
+    if (opts?.fade === "fade_black" || opts?.fade === "fade_white") {
+      setTimeout(() => {
+        if (!this.disposed) this.events.emit("screenFade", "fade_in");
+      }, 220);
+    }
+
+    if (opts?.startDialogueId) {
+      this.startDialogue(opts.startDialogueId);
+    } else if (opts?.autoStartDialogue) {
+      this.startDialogue(target.activeDialogueId);
+    }
+    return true;
+  }
+
+  captureSaveSnapshot(slotId: string): SaveSlotData | null {
+    if (!this.project || !this.activeScene) return null;
+    const pos = this.dialogueRunner.getPosition();
+    const { variables, quests } = this.questEvents.exportState();
+    const characterStates = this.characters.getAllCharacters().map((rt) => ({
+      id: rt.id,
+      position: [
+        Number(rt.container.position.x.toFixed(3)),
+        Number(rt.container.position.y.toFixed(3)),
+        Number(rt.container.position.z.toFixed(3))
+      ] as [number, number, number],
+      rotationYDeg: Math.round(THREE.MathUtils.radToDeg(rt.container.rotation.y)),
+      animation: rt.config.animation,
+      expression: rt.config.expression,
+      controllerMode: rt.config.controllerMode
+    }));
+
+    const snapshot: SaveSlotData = {
+      slotId,
+      projectTitle: this.project.meta.title,
+      savedAt: new Date().toISOString(),
+      sceneId: this.activeScene.id,
+      sceneName: this.activeScene.name,
+      dialogueId: this.dialogueRunner.isActive() ? pos.dialogueId : undefined,
+      dialogueNodeIndex: this.dialogueRunner.isActive() ? pos.nodeIndex : undefined,
+      variables,
+      quests,
+      characterStates
+    };
+    return this.saves.save(slotId, snapshot);
+  }
+
+  restoreSaveSnapshot(save: SaveSlotData): boolean {
+    if (!this.project) return false;
+    if (this.activeScene?.id !== save.sceneId) {
+      this.switchScene(save.sceneId, { fade: "fade_black" });
+    }
+    this.questEvents.importState({
+      variables: save.variables,
+      quests: save.quests
+    });
+
+    for (const savedChar of save.characterStates ?? []) {
+      const rt = this.characters.getCharacter(savedChar.id);
+      if (!rt) continue;
+      rt.container.position.set(savedChar.position[0], savedChar.position[1], savedChar.position[2]);
+      rt.container.rotation.y = THREE.MathUtils.degToRad(savedChar.rotationYDeg);
+      rt.config.position = [...savedChar.position];
+      rt.config.rotationYDeg = savedChar.rotationYDeg;
+      rt.config.controllerMode = savedChar.controllerMode;
+      this.characters.setCharacterAnimation(savedChar.id, savedChar.animation, savedChar.expression);
+      this.events.emit("controllerModeChanged", {
+        characterId: savedChar.id,
+        mode: savedChar.controllerMode
+      });
+    }
+
+    if (save.dialogueId) {
+      const graph = this.project.dialogues.find((d) => d.id === save.dialogueId);
+      if (graph) {
+        this.gizmo.detach();
+        this.dialogueRunner.startAtIndex(graph, save.dialogueNodeIndex ?? 0);
+      }
+    } else {
+      this.dialogueRunner.stop();
+    }
+
+    this.events.emit("gameNotification", {
+      id: `notif_${this.notifCounter++}`,
+      message: `Partida cargada (${save.slotId})`,
+      kind: "info"
+    });
+    return true;
   }
 
   playCinematic(cinematicId: string, onComplete?: () => void): void {

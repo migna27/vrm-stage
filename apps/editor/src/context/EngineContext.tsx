@@ -16,7 +16,8 @@ import {
   type EnvironmentStats,
   type FsmStateChangeEvent,
   type GameNotification,
-  type NeuralTelemetryEvent
+  type NeuralTelemetryEvent,
+  type SaveSlotEntry
 } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
 
@@ -34,6 +35,7 @@ export interface EngineContextValue {
   neuralTelemetry: Record<string, NeuralTelemetryEvent>;
   environmentStats: EnvironmentStats | null;
   audioMuted: boolean;
+  saveSlots: SaveSlotEntry[];
 
   togglePlay: () => void;
   toggleThirdPerson: () => void;
@@ -54,6 +56,10 @@ export interface EngineContextValue {
   toggleAudioMute: () => void;
   playSfx: (sfx: SfxPresetId) => void;
   playVoiceBlip: (speakerName?: string) => void;
+  refreshSaveSlots: () => void;
+  saveToSlot: (slotId: string) => void;
+  loadFromSlot: (slotId: string) => void;
+  deleteSaveSlot: (slotId: string) => void;
 }
 
 const EngineContext = createContext<EngineContextValue | null>(null);
@@ -78,6 +84,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setFps = useProjectStore((s) => s.setFps);
   const setStatusMessage = useProjectStore((s) => s.setStatusMessage);
   const setCharacterControllerMode = useProjectStore((s) => s.setCharacterControllerMode);
+  const setActiveScene = useProjectStore((s) => s.setActiveScene);
   const updateCharacter = useProjectStore((s) => s.updateCharacter);
   const updateAttachment = useProjectStore((s) => s.updateAttachment);
 
@@ -94,6 +101,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [audioMuted, setAudioMuted] = useState(false);
+  const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
   const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
   const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
   const [environmentStats, setEnvironmentStats] = useState<EnvironmentStats | null>(null);
@@ -134,6 +142,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setNeuralTelemetry((prev) => ({ ...prev, [evt.behaviorId]: evt }));
       }),
       engine.events.on("environmentStats", (stats) => setEnvironmentStats(stats)),
+      engine.events.on("activeSceneChanged", ({ sceneId }) => {
+        if (useProjectStore.getState().project.activeSceneId !== sceneId) {
+          setActiveScene(sceneId, false);
+        }
+      }),
       engine.events.on("transformCommitted", (commit) => {
         if (commit.target.kind === "character") {
           const avgScale = Number(
@@ -160,13 +173,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ];
 
     engine.syncProject(useProjectStore.getState().project, true);
+    setSaveSlots(engine.saves.listSlots());
 
     return () => {
       unsubs.forEach((u) => u());
       engine.dispose();
       engineRef.current = null;
     };
-  }, [setCharacterControllerMode, setFps, setStatusMessage, updateAttachment, updateCharacter]);
+  }, [setActiveScene, setCharacterControllerMode, setFps, setStatusMessage, updateAttachment, updateCharacter]);
 
   // Synchronize Engine whenever project changes
   useEffect(() => {
@@ -351,6 +365,51 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     engineRef.current?.playVoiceBlip(speakerName);
   }, []);
 
+  const refreshSaveSlots = useCallback(() => {
+    setSaveSlots(engineRef.current?.saves.listSlots() ?? []);
+  }, []);
+
+  const saveToSlot = useCallback(
+    (slotId: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const saved = engine.captureSaveSnapshot(slotId);
+      if (saved) {
+        engine.playSfx("confirm");
+        setSaveSlots(engine.saves.listSlots());
+        setStatusMessage(`Partida guardada en ${slotId}`);
+      }
+    },
+    [setStatusMessage]
+  );
+
+  const loadFromSlot = useCallback(
+    (slotId: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      const data = engine.saves.load(slotId);
+      if (!data) return;
+      engine.playSfx("confirm");
+      if (data.dialogueId) {
+        setPlaying(true);
+      }
+      engine.restoreSaveSnapshot(data);
+      setSaveSlots(engine.saves.listSlots());
+      setStatusMessage(`Partida cargada desde ${slotId}`);
+    },
+    [setPlaying, setStatusMessage]
+  );
+
+  const deleteSaveSlot = useCallback(
+    (slotId: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.saves.delete(slotId);
+      setSaveSlots(engine.saves.listSlots());
+    },
+    []
+  );
+
   const value = useMemo<EngineContextValue>(
     () => ({
       viewportRef,
@@ -366,6 +425,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       neuralTelemetry,
       environmentStats,
       audioMuted,
+      saveSlots,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
@@ -384,7 +444,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncResetCamera,
       toggleAudioMute,
       playSfx,
-      playVoiceBlip
+      playVoiceBlip,
+      refreshSaveSlots,
+      saveToSlot,
+      loadFromSlot,
+      deleteSaveSlot
     }),
     [
       dialogueState,
@@ -398,6 +462,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       neuralTelemetry,
       environmentStats,
       audioMuted,
+      saveSlots,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
@@ -416,7 +481,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncResetCamera,
       toggleAudioMute,
       playSfx,
-      playVoiceBlip
+      playVoiceBlip,
+      refreshSaveSlots,
+      saveToSlot,
+      loadFromSlot,
+      deleteSaveSlot
     ]
   );
 

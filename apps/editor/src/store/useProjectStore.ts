@@ -136,6 +136,10 @@ export interface EditorStore {
   removeAttachment: (characterId: string, attachmentId: string) => void;
 
   // Scene, Lighting, PostFX & Physics
+  setActiveScene: (sceneId: string, recordHistory?: boolean) => void;
+  addScene: (name?: string) => void;
+  duplicateActiveScene: () => void;
+  removeScene: (sceneId: string) => void;
   updateActiveScene: (updater: (scene: SceneDefinition) => SceneDefinition) => void;
   applyLightingPreset: (preset: LightingPresetId) => void;
   updateLighting: (patch: Partial<LightingConfig>) => void;
@@ -424,6 +428,89 @@ export const useProjectStore = create<EditorStore>((set) => ({
       return commitProjectChange(state, "Eliminar accesorio", nextProject, {
         selectedAttachmentId:
           state.selectedAttachmentId === attachmentId ? null : state.selectedAttachmentId
+      });
+    }),
+
+  setActiveScene: (sceneId, recordHistory = true) =>
+    set((state) => {
+      if (state.project.activeSceneId === sceneId) return state;
+      if (!state.project.scenes.some((s) => s.id === sceneId)) return state;
+      const nextProject: VRMStageProject = {
+        ...state.project,
+        activeSceneId: sceneId
+      };
+      const sel = resolveValidSelection(nextProject, state.selectedCharacterId, state.selectedAttachmentId);
+      if (recordHistory) {
+        return commitProjectChange(state, "Cambiar escena", nextProject, sel);
+      }
+      return { project: nextProject, ...sel };
+    }),
+
+  addScene: (name) =>
+    set((state) => {
+      const base =
+        state.project.scenes.find((s) => s.id === state.project.activeSceneId) ??
+        state.project.scenes[0] ??
+        createSampleProject().scenes[0];
+      const nextNum = state.project.scenes.length + 1;
+      const newId = `scene_${nextNum}_${Date.now().toString(36).slice(-4)}`;
+      const cloned: SceneDefinition = {
+        ...createSnapshotClone(base),
+        id: newId,
+        name: name?.trim() || `Escena ${nextNum}`
+      };
+      const nextProject: VRMStageProject = {
+        ...state.project,
+        scenes: [...state.project.scenes, cloned],
+        activeSceneId: newId
+      };
+      const sel = resolveValidSelection(nextProject, state.selectedCharacterId, state.selectedAttachmentId);
+      return commitProjectChange(state, "Nueva escena", nextProject, {
+        ...sel,
+        statusMessage: `Escena creada: ${cloned.name}`
+      });
+    }),
+
+  duplicateActiveScene: () =>
+    set((state) => {
+      const active =
+        state.project.scenes.find((s) => s.id === state.project.activeSceneId) ??
+        state.project.scenes[0];
+      if (!active) return state;
+      const newId = `scene_copy_${Date.now().toString(36).slice(-5)}`;
+      const cloned: SceneDefinition = {
+        ...createSnapshotClone(active),
+        id: newId,
+        name: `${active.name} (Copia)`
+      };
+      const nextProject: VRMStageProject = {
+        ...state.project,
+        scenes: [...state.project.scenes, cloned],
+        activeSceneId: newId
+      };
+      const sel = resolveValidSelection(nextProject, state.selectedCharacterId, state.selectedAttachmentId);
+      return commitProjectChange(state, "Duplicar escena", nextProject, {
+        ...sel,
+        statusMessage: `Escena duplicada: ${cloned.name}`
+      });
+    }),
+
+  removeScene: (sceneId) =>
+    set((state) => {
+      if (state.project.scenes.length <= 1) return state;
+      const remaining = state.project.scenes.filter((s) => s.id !== sceneId);
+      if (remaining.length === state.project.scenes.length) return state;
+      const nextActive =
+        state.project.activeSceneId === sceneId ? remaining[0].id : state.project.activeSceneId;
+      const nextProject: VRMStageProject = {
+        ...state.project,
+        scenes: remaining,
+        activeSceneId: nextActive
+      };
+      const sel = resolveValidSelection(nextProject, state.selectedCharacterId, state.selectedAttachmentId);
+      return commitProjectChange(state, "Eliminar escena", nextProject, {
+        ...sel,
+        statusMessage: "Escena eliminada"
       });
     }),
 

@@ -423,6 +423,7 @@ export type GameAction =
   | { type: "set_fsm_state"; characterId: string; stateId: string }
   | { type: "play_sfx"; sfx: SfxPresetId }
   | { type: "set_bgm"; bgm: BgmPresetId }
+  | { type: "change_scene"; sceneId: string; fade?: ScreenFadeMode; startDialogueId?: string }
   | { type: "notify"; message: string };
 
 export interface GameEventRule {
@@ -608,7 +609,36 @@ export type DialogueNode =
       bgm?: BgmPresetId;
       sfx?: SfxPresetId;
       audioAssetId?: string;
+    }
+  | {
+      id: string;
+      type: "scene";
+      sceneId: string;
+      fade?: ScreenFadeMode;
+      startDialogueId?: string;
     };
+
+export interface SaveSlotCharacterState {
+  id: string;
+  position: Vec3;
+  rotationYDeg: number;
+  animation: string;
+  expression: ExpressionPresetName;
+  controllerMode: ControllerMode;
+}
+
+export interface SaveSlotData {
+  slotId: string;
+  projectTitle: string;
+  savedAt: string;
+  sceneId: string;
+  sceneName: string;
+  dialogueId?: string;
+  dialogueNodeIndex?: number;
+  variables: Record<string, GameVariableValue>;
+  quests: QuestDefinition[];
+  characterStates: SaveSlotCharacterState[];
+}
 
 export interface DialogueGraph {
   id: string;

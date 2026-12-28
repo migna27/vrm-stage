@@ -10,7 +10,8 @@ import {
 import {
   VRMStageEngine,
   type DialogueDisplayState,
-  type GameNotification
+  type GameNotification,
+  type SaveSlotEntry
 } from "@vrmstage/engine-core";
 
 export const PlayerApp: React.FC = () => {
@@ -32,6 +33,13 @@ export const PlayerApp: React.FC = () => {
   const [mode, setMode] = useState<ControllerMode>("vn_stage");
   const [quests, setQuests] = useState<QuestDefinition[]>([]);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
+  const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
+  const [savesModalOpen, setSavesModalOpen] = useState(false);
+  const [audioMuted, setAudioMuted] = useState(false);
+
+  const refreshSaves = useCallback(() => {
+    setSaveSlots(engineRef.current?.saves.listSlots() ?? []);
+  }, []);
 
   useEffect(() => {
     const container = viewportRef.current;
@@ -64,12 +72,14 @@ export const PlayerApp: React.FC = () => {
         setTitle(proj.meta.title);
         document.title = proj.meta.title;
         engine.syncProject(proj, true);
+        setSaveSlots(engine.saves.listSlots());
       })
       .catch(() => {
         const sample = createSampleProject();
         setTitle(sample.meta.title);
         document.title = sample.meta.title;
         engine.syncProject(sample, true);
+        setSaveSlots(engine.saves.listSlots());
       });
 
     return () => {
@@ -88,15 +98,53 @@ export const PlayerApp: React.FC = () => {
       return;
     }
     engineRef.current?.setTalking(dialogue.speakerId, true);
-    const t = setTimeout(() => setVisibleChars((c) => Math.min(dialogue.text.length, c + 2)), 24);
+    const t = setTimeout(() => {
+      engineRef.current?.playVoiceBlip(dialogue.speakerName);
+      setVisibleChars((c) => Math.min(dialogue.text.length, c + 2));
+    }, 24);
     return () => clearTimeout(t);
   }, [dialogue, visibleChars]);
 
   const handleStart = () => {
     setStarted(true);
+    engineRef.current?.playSfx("confirm");
     engineRef.current?.resetGameplayState();
     engineRef.current?.setAiSimulationActive(true);
     engineRef.current?.startDialogue();
+  };
+
+  const handleToggleAudio = () => {
+    setAudioMuted((prev) => {
+      const next = !prev;
+      engineRef.current?.setAudioMuted(next);
+      return next;
+    });
+  };
+
+  const handleSaveSlot = (slotId: string) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.captureSaveSnapshot(slotId);
+    engine.playSfx("confirm");
+    refreshSaves();
+  };
+
+  const handleLoadSlot = (slotId: string) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const saved = engine.saves.load(slotId);
+    if (!saved) return;
+    setStarted(true);
+    setSavesModalOpen(false);
+    engine.setAiSimulationActive(true);
+    engine.playSfx("confirm");
+    engine.restoreSaveSnapshot(saved);
+    refreshSaves();
+  };
+
+  const handleDeleteSlot = (slotId: string) => {
+    engineRef.current?.saves.delete(slotId);
+    refreshSaves();
   };
 
   const handleAdvance = useCallback(() => {
@@ -109,9 +157,11 @@ export const PlayerApp: React.FC = () => {
   }, [dialogue, visibleChars]);
 
   const handleChoose = useCallback((choice: DialogueChoice) => {
+    engineRef.current?.playSfx("select");
     engineRef.current?.chooseDialogue(choice);
   }, []);
 
+  const hasAnySave = saveSlots.some((s) => s.data !== null);
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
 
   return (
@@ -135,14 +185,65 @@ export const PlayerApp: React.FC = () => {
       )}
 
       {!started && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/60 backdrop-blur-xs">
-          <h1 className="mb-4 text-3xl font-extrabold tracking-tight text-white drop-shadow">{title}</h1>
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/60 backdrop-blur-xs">
+          <h1 className="mb-2 text-3xl font-extrabold tracking-tight text-white drop-shadow">{title}</h1>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={handleStart}
+              className="cursor-pointer rounded-xl bg-sky-500 px-6 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-sky-400"
+            >
+              ▶ Iniciar Historia
+            </button>
+            {hasAnySave && (
+              <button
+                onClick={() => {
+                  refreshSaves();
+                  setSavesModalOpen(true);
+                }}
+                className="cursor-pointer rounded-xl border border-sky-400/60 bg-slate-900/90 px-5 py-2.5 text-sm font-semibold text-sky-200 shadow-lg transition hover:bg-slate-800"
+              >
+                Continuar (Cargar Partida)
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {started && (
+        <div className="absolute left-4 top-4 z-20 flex flex-wrap items-center gap-2">
           <button
-            onClick={handleStart}
-            className="rounded-xl bg-sky-500 px-6 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-sky-400 cursor-pointer"
+            onClick={() => {
+              refreshSaves();
+              setSavesModalOpen(true);
+            }}
+            className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur transition hover:border-sky-400/60 hover:text-sky-200"
           >
-            ▶ Iniciar Historia
+            Guardar / Cargar
           </button>
+          <button
+            onClick={handleToggleAudio}
+            className={`cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-medium backdrop-blur transition ${
+              audioMuted
+                ? "border-rose-500/50 bg-rose-950/70 text-rose-200"
+                : "border-slate-700/80 bg-slate-950/85 text-slate-200 hover:border-sky-400/60"
+            }`}
+          >
+            {audioMuted ? "Audio OFF" : "Audio ON"}
+          </button>
+          {mode === "third_person" && (
+            <div className="flex items-center gap-3 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-1.5 text-xs text-slate-200 backdrop-blur">
+              <span>WASD: Caminar · Shift: Correr · Espacio: Saltar</span>
+              <button
+                onClick={() => {
+                  engineRef.current?.setControllerMode("vn_stage");
+                  engineRef.current?.startDialogue();
+                }}
+                className="cursor-pointer rounded bg-sky-500 px-2.5 py-1 font-semibold text-slate-950"
+              >
+                Volver a Historia
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -181,21 +282,6 @@ export const PlayerApp: React.FC = () => {
         </div>
       )}
 
-      {mode === "third_person" && (
-        <div className="absolute left-4 top-4 z-20 flex items-center gap-3 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-2 text-xs text-slate-200 backdrop-blur">
-          <span>WASD: Caminar · Shift: Correr · Espacio: Saltar</span>
-          <button
-            onClick={() => {
-              engineRef.current?.setControllerMode("vn_stage");
-              engineRef.current?.startDialogue();
-            }}
-            className="rounded bg-sky-500 px-2.5 py-1 font-semibold text-slate-950 cursor-pointer"
-          >
-            Volver a Historia
-          </button>
-        </div>
-      )}
-
       {dialogue.active && (
         <div className="absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-3xl flex-col gap-3 px-4">
           {dialogue.choices.length > 0 && (
@@ -204,7 +290,7 @@ export const PlayerApp: React.FC = () => {
                 <button
                   key={ch.id}
                   onClick={() => handleChoose(ch)}
-                  className="rounded-xl border border-sky-400/50 bg-slate-950/85 px-5 py-3 text-left text-sm font-medium text-white backdrop-blur transition hover:bg-sky-500/20 cursor-pointer"
+                  className="cursor-pointer rounded-xl border border-sky-400/50 bg-slate-950/85 px-5 py-3 text-left text-sm font-medium text-white backdrop-blur transition hover:bg-sky-500/20"
                 >
                   ▸ {ch.label}
                 </button>
@@ -224,6 +310,72 @@ export const PlayerApp: React.FC = () => {
             <p className="min-h-[3rem] pt-1 text-sm leading-relaxed text-slate-100">
               {dialogue.text.slice(0, visibleChars)}
             </p>
+          </div>
+        </div>
+      )}
+
+      {savesModalOpen && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-6 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-sky-300">Ranuras de Guardado (4 Slots)</h2>
+              <button
+                onClick={() => setSavesModalOpen(false)}
+                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="space-y-2">
+              {saveSlots.map((slot, idx) => (
+                <div
+                  key={slot.slotId}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-100">
+                      Ranura {idx + 1}
+                      {slot.data ? (
+                        <span className="ml-2 font-normal text-sky-300">{slot.data.sceneName}</span>
+                      ) : (
+                        <span className="ml-2 font-normal text-slate-500">Vacía</span>
+                      )}
+                    </div>
+                    {slot.data && (
+                      <div className="mt-0.5 truncate text-[10px] text-slate-400">
+                        {new Date(slot.data.savedAt).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {started && (
+                      <button
+                        onClick={() => handleSaveSlot(slot.slotId)}
+                        className="cursor-pointer rounded-lg bg-sky-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-sky-400"
+                      >
+                        Guardar
+                      </button>
+                    )}
+                    {slot.data && (
+                      <button
+                        onClick={() => handleLoadSlot(slot.slotId)}
+                        className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-100 hover:bg-slate-700"
+                      >
+                        Cargar
+                      </button>
+                    )}
+                    {slot.data && (
+                      <button
+                        onClick={() => handleDeleteSlot(slot.slotId)}
+                        className="cursor-pointer rounded-lg border border-rose-500/40 bg-rose-950/60 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-900/70"
+                      >
+                        Borrar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

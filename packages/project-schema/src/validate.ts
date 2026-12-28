@@ -106,6 +106,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
           message: `La cinemática '${node.cinematicId}' no existe.`
         });
       }
+      if (node.type === "scene" && !sceneIds.has(node.sceneId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.sceneId`,
+          severity: "error",
+          message: `La escena destino '${node.sceneId}' no existe.`
+        });
+      }
       if (node.type === "choice") {
         for (const ch of node.choices) {
           if (ch.targetNodeId && !nodeIds.has(ch.targetNodeId)) {
@@ -123,6 +130,18 @@ export function validateProject(project: unknown): ValidationIssue[] {
             });
           }
         }
+      }
+    }
+  }
+
+  for (const ev of p.events ?? []) {
+    for (const action of ev.actions ?? []) {
+      if (action.type === "change_scene" && !sceneIds.has(action.sceneId)) {
+        issues.push({
+          path: `$.events.${ev.id}.actions`,
+          severity: "error",
+          message: `La acción change_scene apunta a la escena inexistente '${action.sceneId}'.`
+        });
       }
     }
   }

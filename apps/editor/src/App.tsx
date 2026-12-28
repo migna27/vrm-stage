@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Copy,
   FolderOpen,
   Gamepad2,
   LayoutTemplate,
@@ -9,12 +10,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Play,
+  Plus,
   Redo2,
   RotateCw,
   Save,
   Search,
   Sparkles,
   Square,
+  Trash2,
   Undo2,
   Volume2,
   VolumeX,
@@ -69,6 +72,10 @@ const StudioShell: React.FC = () => {
     loadProject,
     updateMetaTitle,
     updateRenderSettings,
+    setActiveScene,
+    addScene,
+    duplicateActiveScene,
+    removeScene,
     addAsset,
     updateCharacter
   } = useProjectStore();
@@ -82,6 +89,7 @@ const StudioShell: React.FC = () => {
     runtimeQuests,
     notifications,
     audioMuted,
+    saveSlots,
     togglePlay,
     toggleThirdPerson,
     applyQuickCamera,
@@ -92,7 +100,11 @@ const StudioShell: React.FC = () => {
     syncResetCamera,
     toggleAudioMute,
     playSfx,
-    playVoiceBlip
+    playVoiceBlip,
+    refreshSaveSlots,
+    saveToSlot,
+    loadFromSlot,
+    deleteSaveSlot
   } = useEngine();
 
   const openProjectInputRef = useRef<HTMLInputElement>(null);
@@ -260,6 +272,46 @@ const StudioShell: React.FC = () => {
               onClick={redo}
             >
               <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="hidden items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/80 px-1 py-0.5 md:flex">
+            <select
+              className="max-w-28 bg-transparent px-1 text-[11px] font-medium text-sky-200 outline-none"
+              title="Escena activa"
+              value={project.activeSceneId}
+              onChange={(e) => {
+                setActiveScene(e.target.value);
+                syncResetCamera({ ...project, activeSceneId: e.target.value });
+              }}
+            >
+              {project.scenes.map((s) => (
+                <option key={s.id} value={s.id} className="bg-slate-900 text-slate-100">
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <button
+              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
+              title="Nueva escena"
+              onClick={() => addScene()}
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+            <button
+              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-indigo-300"
+              title="Duplicar escena activa"
+              onClick={duplicateActiveScene}
+            >
+              <Copy className="h-3 w-3" />
+            </button>
+            <button
+              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-30"
+              title="Eliminar escena activa"
+              disabled={project.scenes.length <= 1}
+              onClick={() => removeScene(project.activeSceneId)}
+            >
+              <Trash2 className="h-3 w-3" />
             </button>
           </div>
         </div>
@@ -551,6 +603,11 @@ const StudioShell: React.FC = () => {
             onReturnToStage={toggleThirdPerson}
             onVoiceBlip={playVoiceBlip}
             onChoiceSfx={() => playSfx("select")}
+            saveSlots={saveSlots}
+            onSaveSlot={saveToSlot}
+            onLoadSlot={loadFromSlot}
+            onDeleteSlot={deleteSaveSlot}
+            onRefreshSaves={refreshSaveSlots}
           />
         </main>
       </div>
