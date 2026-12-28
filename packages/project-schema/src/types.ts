@@ -45,7 +45,7 @@ export const VRM_BONE_LIST: { id: VrmBoneName; label: string }[] = [
   { id: "leftFoot", label: "Pie Izq. (leftFoot)" }
 ];
 
-export type AssetKind = "vrm" | "glb" | "vrma" | "texture" | "video" | "shader";
+export type AssetKind = "vrm" | "glb" | "vrma" | "texture" | "video" | "shader" | "onnx";
 
 export interface AssetEntry {
   id: string;
@@ -323,12 +323,169 @@ export interface CinematicChain {
   steps: CinematicStep[];
 }
 
+export type StagePresetId =
+  | "cyber_plaza"
+  | "shrine_garden"
+  | "studio_cyclorama"
+  | "minimal_grid";
+
+export type GameVariableValue = string | number | boolean;
+
+export type ConditionOp = "==" | "!=" | ">" | ">=" | "<" | "<=";
+
+export interface ConditionExpr {
+  variable: string;
+  op: ConditionOp;
+  value: GameVariableValue;
+}
+
+export interface VariableMutation {
+  variable: string;
+  op: "set" | "add" | "toggle";
+  value: GameVariableValue;
+}
+
+export interface QuestObjective {
+  id: string;
+  label: string;
+  completed: boolean;
+  bindVariable?: string;
+  bindOp?: ConditionOp;
+  bindValue?: GameVariableValue;
+}
+
+export interface QuestDefinition {
+  id: string;
+  title: string;
+  description: string;
+  status: "locked" | "active" | "completed" | "failed";
+  autoStart?: boolean;
+  objectives: QuestObjective[];
+  rewardVars?: VariableMutation[];
+}
+
+export type GameEventTrigger =
+  | { type: "on_scene_start" }
+  | { type: "on_variable_change"; variable: string }
+  | { type: "on_proximity"; characterId: string; targetCharacterId?: string; point?: Vec3; radius: number }
+  | { type: "on_dialogue_end"; dialogueId?: string }
+  | { type: "on_quest_completed"; questId: string }
+  | { type: "on_fsm_state"; characterId: string; stateId: string }
+  | { type: "manual" };
+
+export type GameAction =
+  | { type: "set_var"; variable: string; op: "set" | "add" | "toggle"; value: GameVariableValue }
+  | { type: "start_quest"; questId: string }
+  | { type: "complete_objective"; questId: string; objectiveId: string }
+  | { type: "complete_quest"; questId: string }
+  | { type: "start_dialogue"; dialogueId: string; startNodeId?: string }
+  | { type: "play_cinematic"; cinematicId: string }
+  | { type: "set_light"; lightPreset: LightingPresetId }
+  | { type: "set_particles"; sceneParticles: SceneParticlePreset }
+  | { type: "set_anim"; characterId: string; animation: string; expression?: ExpressionPresetName }
+  | { type: "set_fsm_state"; characterId: string; stateId: string }
+  | { type: "notify"; message: string };
+
+export interface GameEventRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  once?: boolean;
+  trigger: GameEventTrigger;
+  conditions: ConditionExpr[];
+  actions: GameAction[];
+}
+
+export type FsmPresetId =
+  | "custom"
+  | "friendly_npc"
+  | "guard_patrol"
+  | "companion_follow"
+  | "stage_performer"
+  | "neural_hybrid";
+
+export type FsmBehaviorKind =
+  | "idle"
+  | "patrol"
+  | "approach_player"
+  | "flee_player"
+  | "interact"
+  | "emote"
+  | "neural_decide";
+
+export interface FsmState {
+  id: string;
+  name: string;
+  behavior: FsmBehaviorKind;
+  animation: string;
+  expression: ExpressionPresetName;
+  speed?: number;
+  waypoints?: Vec3[];
+  dialogueId?: string;
+  neuralBehaviorId?: string;
+}
+
+export type FsmTransitionTrigger =
+  | { type: "timer"; seconds: number }
+  | { type: "player_distance"; op: "<" | ">"; distance: number }
+  | { type: "variable"; condition: ConditionExpr }
+  | { type: "neural_action"; actionIndex: number; minConfidence?: number };
+
+export interface FsmTransition {
+  id: string;
+  fromStateId: string;
+  toStateId: string;
+  trigger: FsmTransitionTrigger;
+}
+
+export interface StateMachineDefinition {
+  id: string;
+  name: string;
+  characterId: string;
+  enabled: boolean;
+  preset: FsmPresetId;
+  initialStateId: string;
+  states: FsmState[];
+  transitions: FsmTransition[];
+}
+
+export type TinyMlpPresetId = "curious_companion" | "shy_npc" | "energetic_performer";
+
+export interface TinyMlpWeights {
+  inputSize: number;
+  hiddenSize: number;
+  outputSize: number;
+  w1: number[][];
+  b1: number[];
+  w2: number[][];
+  b2: number[];
+}
+
+export interface NeuralBehaviorConfig {
+  id: string;
+  name: string;
+  characterId: string;
+  enabled: boolean;
+  backend: "builtin_mlp" | "onnx_asset";
+  mlpPreset: TinyMlpPresetId;
+  customWeights?: TinyMlpWeights;
+  onnxAssetId?: string;
+  inputName?: string;
+  outputName?: string;
+  inputSize: number;
+  actionLabels: string[];
+  decisionIntervalSec: number;
+  temperature: number;
+}
+
 export interface DialogueChoice {
   id: string;
   label: string;
   targetNodeId?: string;
   targetCinematicId?: string;
   switchMode?: ControllerMode;
+  condition?: ConditionExpr;
+  setVars?: VariableMutation[];
 }
 
 export type DialogueNode =
@@ -384,6 +541,27 @@ export type DialogueNode =
       id: string;
       type: "jump";
       targetNodeId: string;
+    }
+  | {
+      id: string;
+      type: "set_var";
+      variable: string;
+      op: "set" | "add" | "toggle";
+      value: GameVariableValue;
+    }
+  | {
+      id: string;
+      type: "branch";
+      condition: ConditionExpr;
+      trueNodeId: string;
+      falseNodeId?: string;
+    }
+  | {
+      id: string;
+      type: "quest";
+      action: "start" | "complete_objective" | "complete";
+      questId: string;
+      objectiveId?: string;
     };
 
 export interface DialogueGraph {
@@ -395,6 +573,8 @@ export interface DialogueGraph {
 export interface SceneDefinition {
   id: string;
   name: string;
+  stagePreset?: StagePresetId;
+  autoOptimizeEnvironment?: boolean;
   environmentAssetId?: string;
   characters: CharacterInstance[];
   lighting: LightingConfig;
@@ -421,11 +601,12 @@ export interface VRMStageProject {
   activeSceneId: string;
   dialogues: DialogueGraph[];
   cinematics: CinematicChain[];
-  // Reserved Phase 2 extension hooks (kept optional for forward compatibility)
-  variables?: Record<string, string | number | boolean>;
-  quests?: unknown[];
-  stateMachines?: unknown[];
-  neuralBehaviors?: unknown[];
+  // Phase 2 gameplay, state machines & small neural behavior systems
+  variables?: Record<string, GameVariableValue>;
+  quests?: QuestDefinition[];
+  events?: GameEventRule[];
+  stateMachines?: StateMachineDefinition[];
+  neuralBehaviors?: NeuralBehaviorConfig[];
 }
 
 export const DEFAULT_SHADER_OVERRIDE: ShaderOverrideConfig = {

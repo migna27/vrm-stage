@@ -12,3 +12,6 @@ export * from "./controllers/CharacterController.js";
 export * from "./camera/CameraDirector.js";
 export * from "./cinematics/CinematicPlayer.js";
 export * from "./dialogue/DialogueRunner.js";
+export * from "./gameplay/QuestEventSystem.js";
+export * from "./behavior/NeuralBehaviorRuntime.js";
+export * from "./behavior/FsmRuntime.js";

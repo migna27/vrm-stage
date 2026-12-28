@@ -11,17 +11,22 @@ import {
   type CinematicStep,
   type ControllerMode,
   type DialogueGraph,
+  type GameEventRule,
+  type GameVariableValue,
   type LightingConfig,
   type LightingPresetId,
+  type NeuralBehaviorConfig,
   type PhysicsWorldConfig,
   type PostFxConfig,
+  type QuestDefinition,
   type RenderSettings,
   type SceneDefinition,
   type SceneParticlePreset,
+  type StateMachineDefinition,
   type VRMStageProject
 } from "@vrmstage/project-schema";
 
-export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue";
+export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
 
 export interface EditorStore {
   project: VRMStageProject;
@@ -32,6 +37,7 @@ export interface EditorStore {
   selectedCinematicId: string;
   isPlaying: boolean;
   isRecording: boolean;
+  aiSimulationActive: boolean;
   fps: number;
   statusMessage: string | null;
 
@@ -41,6 +47,7 @@ export interface EditorStore {
   setSelectedCinematicId: (id: string) => void;
   setPlaying: (playing: boolean) => void;
   setRecording: (recording: boolean) => void;
+  setAiSimulationActive: (active: boolean) => void;
   setFps: (fps: number) => void;
   setStatusMessage: (msg: string | null) => void;
 
@@ -81,6 +88,20 @@ export interface EditorStore {
 
   // Dialogue
   updateDialogueGraph: (graph: DialogueGraph) => void;
+
+  // Phase 2: Variables, Quests, Events, FSMs & Neural Behaviors
+  setProjectVariable: (name: string, value: GameVariableValue) => void;
+  removeProjectVariable: (name: string) => void;
+  addQuest: (quest: QuestDefinition) => void;
+  updateQuest: (questId: string, updater: (q: QuestDefinition) => QuestDefinition) => void;
+  removeQuest: (questId: string) => void;
+  addEventRule: (rule: GameEventRule) => void;
+  updateEventRule: (ruleId: string, updater: (r: GameEventRule) => GameEventRule) => void;
+  removeEventRule: (ruleId: string) => void;
+  upsertStateMachine: (fsm: StateMachineDefinition) => void;
+  removeStateMachine: (fsmId: string) => void;
+  upsertNeuralBehavior: (nn: NeuralBehaviorConfig) => void;
+  removeNeuralBehavior: (nnId: string) => void;
 }
 
 const initialProject = createSampleProject();
@@ -104,6 +125,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   selectedCinematicId: initialProject.cinematics[0].id,
   isPlaying: false,
   isRecording: false,
+  aiSimulationActive: false,
   fps: 60,
   statusMessage: null,
 
@@ -121,6 +143,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setSelectedCinematicId: (selectedCinematicId) => set({ selectedCinematicId }),
   setPlaying: (isPlaying) => set({ isPlaying }),
   setRecording: (isRecording) => set({ isRecording }),
+  setAiSimulationActive: (aiSimulationActive) => set({ aiSimulationActive }),
   setFps: (fps) => set({ fps }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
 
@@ -344,6 +367,105 @@ export const useProjectStore = create<EditorStore>((set) => ({
       project: {
         ...state.project,
         dialogues: state.project.dialogues.map((d) => (d.id === graph.id ? graph : d))
+      }
+    })),
+
+  setProjectVariable: (name, value) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        variables: { ...(state.project.variables ?? {}), [name]: value }
+      }
+    })),
+
+  removeProjectVariable: (name) =>
+    set((state) => {
+      const next = { ...(state.project.variables ?? {}) };
+      delete next[name];
+      return { project: { ...state.project, variables: next } };
+    }),
+
+  addQuest: (quest) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        quests: [...(state.project.quests ?? []), quest]
+      }
+    })),
+
+  updateQuest: (questId, updater) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        quests: (state.project.quests ?? []).map((q) => (q.id === questId ? updater(q) : q))
+      }
+    })),
+
+  removeQuest: (questId) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        quests: (state.project.quests ?? []).filter((q) => q.id !== questId)
+      }
+    })),
+
+  addEventRule: (rule) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        events: [...(state.project.events ?? []), rule]
+      }
+    })),
+
+  updateEventRule: (ruleId, updater) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        events: (state.project.events ?? []).map((r) => (r.id === ruleId ? updater(r) : r))
+      }
+    })),
+
+  removeEventRule: (ruleId) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        events: (state.project.events ?? []).filter((r) => r.id !== ruleId)
+      }
+    })),
+
+  upsertStateMachine: (fsm) =>
+    set((state) => {
+      const list = state.project.stateMachines ?? [];
+      const exists = list.some((m) => m.id === fsm.id || m.characterId === fsm.characterId);
+      const next = exists
+        ? list.map((m) => (m.id === fsm.id || m.characterId === fsm.characterId ? fsm : m))
+        : [...list, fsm];
+      return { project: { ...state.project, stateMachines: next } };
+    }),
+
+  removeStateMachine: (fsmId) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        stateMachines: (state.project.stateMachines ?? []).filter((m) => m.id !== fsmId)
+      }
+    })),
+
+  upsertNeuralBehavior: (nn) =>
+    set((state) => {
+      const list = state.project.neuralBehaviors ?? [];
+      const exists = list.some((m) => m.id === nn.id || m.characterId === nn.characterId);
+      const next = exists
+        ? list.map((m) => (m.id === nn.id || m.characterId === nn.characterId ? nn : m))
+        : [...list, nn];
+      return { project: { ...state.project, neuralBehaviors: next } };
+    }),
+
+  removeNeuralBehavior: (nnId) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        neuralBehaviors: (state.project.neuralBehaviors ?? []).filter((m) => m.id !== nnId)
       }
     }))
 }));

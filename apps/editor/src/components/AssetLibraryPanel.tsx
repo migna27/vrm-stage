@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
-import { Box, Film, Layers, Trash2, Upload, User, Wand2 } from "lucide-react";
-import type { AssetEntry } from "@vrmstage/project-schema";
+import { Box, BrainCircuit, Film, Layers, Trash2, Upload, User, Wand2 } from "lucide-react";
+import { createDefaultNeuralBehavior, type AssetEntry } from "@vrmstage/project-schema";
 import { createDefaultBoneAttachment, useProjectStore } from "../store/useProjectStore";
 import { PlatformBridge } from "../platform/PlatformBridge";
 
@@ -13,6 +13,7 @@ export const AssetLibraryPanel: React.FC = () => {
     updateCharacter,
     addAttachment,
     updateActiveScene,
+    upsertNeuralBehavior,
     setActiveTab,
     setStatusMessage
   } = useProjectStore();
@@ -30,7 +31,10 @@ export const AssetLibraryPanel: React.FC = () => {
     setStatusMessage(`Se importaron ${count} recurso(s) a la biblioteca.`);
   };
 
-  const applyAssetQuickAction = (asset: AssetEntry, action: "avatar" | "attach" | "env" | "vrma") => {
+  const applyAssetQuickAction = (
+    asset: AssetEntry,
+    action: "avatar" | "attach" | "env" | "vrma" | "onnx"
+  ) => {
     if (action === "avatar" && selectedCharacterId) {
       updateCharacter(selectedCharacterId, (c) => ({ ...c, assetId: asset.id }));
       setActiveTab("character");
@@ -52,6 +56,20 @@ export const AssetLibraryPanel: React.FC = () => {
     } else if (action === "vrma" && selectedCharacterId) {
       updateCharacter(selectedCharacterId, (c) => ({ ...c, animation: `vrma:${asset.id}` }));
       setStatusMessage(`Animación VRMA activada: ${asset.name}`);
+    } else if (action === "onnx" && selectedCharacterId) {
+      const existing = (project.neuralBehaviors ?? []).find(
+        (n) => n.characterId === selectedCharacterId
+      );
+      const base = existing ?? createDefaultNeuralBehavior(selectedCharacterId, "curious_companion");
+      upsertNeuralBehavior({
+        ...base,
+        enabled: true,
+        backend: "onnx_asset",
+        onnxAssetId: asset.id,
+        name: `ONNX: ${asset.name.replace(/\.onnx$/i, "")}`
+      });
+      setActiveTab("gameplay");
+      setStatusMessage(`Modelo ONNX asignado al personaje: ${asset.name}`);
     }
   };
 
@@ -65,6 +83,8 @@ export const AssetLibraryPanel: React.FC = () => {
         return "bg-purple-500/20 text-purple-300";
       case "video":
         return "bg-amber-500/20 text-amber-300";
+      case "onnx":
+        return "bg-fuchsia-500/20 text-fuchsia-300";
       default:
         return "bg-slate-700 text-slate-200";
     }
@@ -87,13 +107,13 @@ export const AssetLibraryPanel: React.FC = () => {
           Arrastra archivos aquí o haz clic para importar
         </div>
         <div className="text-[10px] text-slate-400">
-          Soporta .vrm (personajes), .glb/.gltf (accesorios y escenarios), .vrma (animaciones), .webm/.mp4 (cinemáticas)
+          Soporta .vrm, .glb/.gltf (accesorios/escenarios), .vrma, .webm/.mp4 y .onnx (redes neuronales)
         </div>
         <input
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".vrm,.glb,.gltf,.vrma,.webm,.mp4,.png,.jpg,.jpeg,.glsl"
+          accept=".vrm,.glb,.gltf,.vrma,.webm,.mp4,.png,.jpg,.jpeg,.glsl,.onnx"
           className="hidden"
           onChange={(e) => {
             importFiles(e.target.files);
@@ -106,7 +126,7 @@ export const AssetLibraryPanel: React.FC = () => {
       <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
         {project.assets.length === 0 ? (
           <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 text-center text-[11px] text-slate-400">
-            Tu biblioteca de recursos está vacía. Arrastra cualquier archivo 3D desde tu computadora (incluso directo al viewport 3D).
+            Tu biblioteca de recursos está vacía. Arrastra cualquier archivo 3D o modelo .onnx desde tu computadora (incluso directo al viewport 3D).
           </div>
         ) : (
           project.assets.map((asset) => (
@@ -168,6 +188,14 @@ export const AssetLibraryPanel: React.FC = () => {
                     onClick={() => applyAssetQuickAction(asset, "vrma")}
                   >
                     <Wand2 className="h-3 w-3 text-purple-400" /> Reproducir Animación
+                  </button>
+                )}
+                {asset.kind === "onnx" && (
+                  <button
+                    className="studio-btn text-[11px]"
+                    onClick={() => applyAssetQuickAction(asset, "onnx")}
+                  >
+                    <BrainCircuit className="h-3 w-3 text-fuchsia-400" /> Usar en IA Neuronal
                   </button>
                 )}
                 {asset.kind === "video" && (

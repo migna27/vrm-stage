@@ -3,10 +3,15 @@ import {
   createSampleProject,
   type ControllerMode,
   type DialogueChoice,
+  type QuestDefinition,
   type ScreenFadeMode,
   type VRMStageProject
 } from "@vrmstage/project-schema";
-import { VRMStageEngine, type DialogueDisplayState } from "@vrmstage/engine-core";
+import {
+  VRMStageEngine,
+  type DialogueDisplayState,
+  type GameNotification
+} from "@vrmstage/engine-core";
 
 export const PlayerApp: React.FC = () => {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -25,6 +30,8 @@ export const PlayerApp: React.FC = () => {
     active: false
   });
   const [mode, setMode] = useState<ControllerMode>("vn_stage");
+  const [quests, setQuests] = useState<QuestDefinition[]>([]);
+  const [notifications, setNotifications] = useState<GameNotification[]>([]);
 
   useEffect(() => {
     const container = viewportRef.current;
@@ -40,7 +47,14 @@ export const PlayerApp: React.FC = () => {
       }),
       engine.events.on("screenFade", (f) => setScreenFade(f)),
       engine.events.on("videoOverlay", (v) => setVideoOverlay(v)),
-      engine.events.on("controllerModeChanged", ({ mode: nextMode }) => setMode(nextMode))
+      engine.events.on("controllerModeChanged", ({ mode: nextMode }) => setMode(nextMode)),
+      engine.events.on("questsChanged", (nextQuests) => setQuests(nextQuests)),
+      engine.events.on("gameNotification", (notif) => {
+        setNotifications((prev) => [...prev.slice(-2), notif]);
+        setTimeout(() => {
+          setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
+        }, 3200);
+      })
     ];
 
     // Try loading exported ./project.vrmproj.json, fallback to built-in sample
@@ -80,6 +94,8 @@ export const PlayerApp: React.FC = () => {
 
   const handleStart = () => {
     setStarted(true);
+    engineRef.current?.resetGameplayState();
+    engineRef.current?.setAiSimulationActive(true);
     engineRef.current?.startDialogue();
   };
 
@@ -95,6 +111,8 @@ export const PlayerApp: React.FC = () => {
   const handleChoose = useCallback((choice: DialogueChoice) => {
     engineRef.current?.chooseDialogue(choice);
   }, []);
+
+  const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
 
   return (
     <div className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-black">
@@ -125,6 +143,41 @@ export const PlayerApp: React.FC = () => {
           >
             ▶ Iniciar Historia
           </button>
+        </div>
+      )}
+
+      {started && trackedQuests.length > 0 && (
+        <div className="pointer-events-none absolute right-4 top-4 z-20 w-60 space-y-2 rounded-xl border border-amber-400/35 bg-slate-950/80 p-2.5 text-[11px] backdrop-blur-md">
+          <div className="font-semibold text-amber-300">Misiones</div>
+          {trackedQuests.map((q) => (
+            <div key={q.id} className="space-y-1">
+              <div className={q.status === "completed" ? "font-medium text-emerald-300 line-through" : "font-medium text-slate-100"}>
+                {q.title}
+              </div>
+              {q.objectives.map((obj) => (
+                <div key={obj.id} className={`text-[10px] ${obj.completed ? "text-emerald-300/80 line-through" : "text-slate-300"}`}>
+                  {obj.completed ? "✓" : "○"} {obj.label}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {notifications.length > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-4 z-30 flex -translate-x-1/2 flex-col items-center gap-1.5">
+          {notifications.map((n) => (
+            <div
+              key={n.id}
+              className={`rounded-full border px-4 py-1 text-xs font-semibold shadow-lg backdrop-blur-md ${
+                n.kind === "quest"
+                  ? "border-amber-400/50 bg-amber-950/85 text-amber-200"
+                  : "border-fuchsia-400/50 bg-fuchsia-950/85 text-fuchsia-200"
+              }`}
+            >
+              {n.message}
+            </div>
+          ))}
         </div>
       )}
 

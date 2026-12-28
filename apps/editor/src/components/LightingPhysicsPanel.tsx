@@ -1,7 +1,19 @@
 import React from "react";
-import { Lightbulb, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
-import type { LightingPresetId, SceneParticlePreset } from "@vrmstage/project-schema";
+import { Layers, Lightbulb, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
+import type {
+  LightingPresetId,
+  SceneParticlePreset,
+  StagePresetId
+} from "@vrmstage/project-schema";
+import type { EnvironmentStats } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+
+const STAGE_PRESET_CARDS: { id: StagePresetId; label: string }[] = [
+  { id: "cyber_plaza", label: "Plaza Cyber" },
+  { id: "shrine_garden", label: "Jardín Torii" },
+  { id: "studio_cyclorama", label: "Estudio Foto" },
+  { id: "minimal_grid", label: "Grilla Mínima" }
+];
 
 const LIGHT_PRESET_CARDS: { id: LightingPresetId; label: string; swatch: string }[] = [
   { id: "sunny_day", label: "Día Soleado", swatch: "from-sky-400 to-amber-200" },
@@ -19,9 +31,14 @@ const PARTICLE_PRESETS: { id: SceneParticlePreset; label: string }[] = [
   { id: "snow", label: "Nieve" }
 ];
 
-export const LightingPhysicsPanel: React.FC = () => {
+interface Props {
+  environmentStats?: EnvironmentStats | null;
+}
+
+export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
   const {
     project,
+    updateActiveScene,
     applyLightingPreset,
     updateLighting,
     updatePostFx,
@@ -33,6 +50,7 @@ export const LightingPhysicsPanel: React.FC = () => {
   if (!scene) return null;
 
   const { lighting, postFx, physics } = scene;
+  const activeStage: StagePresetId = scene.stagePreset ?? "cyber_plaza";
 
   const addDynamicLight = () => {
     updateLighting({
@@ -54,6 +72,46 @@ export const LightingPhysicsPanel: React.FC = () => {
 
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3">
+      {/* 3D Base Stage Presets & Auto-Optimization */}
+      <div className="space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
+          <Layers className="h-3.5 w-3.5" /> Escenario Base 3D
+        </div>
+        <div className="grid grid-cols-2 gap-1.5">
+          {STAGE_PRESET_CARDS.map((st) => (
+            <button
+              key={st.id}
+              onClick={() => updateActiveScene((s) => ({ ...s, stagePreset: st.id }))}
+              className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition cursor-pointer ${
+                activeStage === st.id
+                  ? "border-indigo-400 bg-indigo-500/20 text-indigo-100"
+                  : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
+        </div>
+        <label className="flex cursor-pointer items-center justify-between pt-0.5 text-[11px] text-slate-300">
+          <span>Auto-optimizar escenarios .GLB</span>
+          <input
+            type="checkbox"
+            checked={scene.autoOptimizeEnvironment ?? true}
+            onChange={(e) =>
+              updateActiveScene((s) => ({ ...s, autoOptimizeEnvironment: e.target.checked }))
+            }
+            className="accent-indigo-400"
+          />
+        </label>
+        {environmentStats && (
+          <div className="rounded bg-slate-950/70 px-2 py-1 font-mono text-[10px] text-slate-300">
+            GLB: {environmentStats.meshCount} mallas ·{" "}
+            {environmentStats.triangleCount.toLocaleString()} tris ·{" "}
+            {environmentStats.optimized ? "Optimizado" : "Sin optimizar"}
+          </div>
+        )}
+      </div>
+
       {/* 1-Click Lighting Presets */}
       <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">

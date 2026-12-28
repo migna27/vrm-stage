@@ -2,6 +2,8 @@ import type {
   ControllerMode,
   DialogueChoice,
   ExpressionPresetName,
+  GameVariableValue,
+  QuestDefinition,
   ScreenFadeMode
 } from "@vrmstage/project-schema";
 
@@ -12,6 +14,37 @@ export interface DialogueDisplayState {
   text: string;
   choices: DialogueChoice[];
   isCinematicLine?: boolean;
+}
+
+export interface EnvironmentStats {
+  meshCount: number;
+  triangleCount: number;
+  dimensions: [number, number, number];
+  optimized: boolean;
+}
+
+export interface GameNotification {
+  id: string;
+  message: string;
+  kind: "info" | "quest" | "event";
+}
+
+export interface FsmStateChangeEvent {
+  characterId: string;
+  fsmId: string;
+  stateId: string;
+  stateName: string;
+}
+
+export interface NeuralTelemetryEvent {
+  behaviorId: string;
+  characterId: string;
+  backend: "builtin_mlp" | "onnx_asset";
+  inputs: number[];
+  scores: number[];
+  chosenIndex: number;
+  chosenAction: string;
+  inferenceMs: number;
 }
 
 export interface EngineEventMap {
@@ -30,6 +63,13 @@ export interface EngineEventMap {
   shaderError: { targetId: string; message: string };
   assetLoaded: { id: string; kind: string };
   error: { scope: string; message: string };
+  // Phase 2 events
+  variablesChanged: Record<string, GameVariableValue>;
+  questsChanged: QuestDefinition[];
+  gameNotification: GameNotification;
+  fsmStateChanged: FsmStateChangeEvent;
+  neuralTelemetry: NeuralTelemetryEvent;
+  environmentStats: EnvironmentStats;
 }
 
 type Listener<T> = (payload: T) => void;
@@ -63,8 +103,8 @@ export class EngineEventBus {
 }
 
 /**
- * Reserved Phase 2 interface for FSMs and Small Neural Network (ONNX) controllers.
- * Implementations can hook directly into character actions without changing engine-core.
+ * Phase 2 interface for FSMs and Small Neural Network (ONNX / Tiny MLP) controllers.
+ * Implementations hook directly into character actions without modifying the render loop.
  */
 export interface BehaviorController {
   id: string;
@@ -77,4 +117,11 @@ export interface BehaviorContext {
   moveTo: (target: [number, number, number]) => void;
   playAnimation: (clip: string) => void;
   setExpression: (expr: ExpressionPresetName) => void;
+  deltaPosition?: (dx: number, dz: number) => void;
+  lookAtPosition?: (target: [number, number, number]) => void;
+  playerPosition?: [number, number, number];
+  variables?: Record<string, GameVariableValue>;
+  isNightLighting?: boolean;
+  elapsedSec?: number;
+  onStateChanged?: (evt: FsmStateChangeEvent) => void;
 }

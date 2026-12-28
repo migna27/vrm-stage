@@ -2,26 +2,62 @@ import { describe, expect, it } from "vitest";
 import { createSampleProject } from "./sampleProject.js";
 import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
+import { createFsmFromPreset } from "./presets.js";
 
 describe("@vrmstage/project-schema", () => {
-  it("validates the built-in sample project with zero errors", () => {
+  it("validates the built-in Phase 2 sample project with zero errors", () => {
     const project = createSampleProject();
     const issues = validateProject(project);
     expect(issues.filter((i) => i.severity === "error")).toHaveLength(0);
+    expect(project.quests?.length).toBeGreaterThanOrEqual(1);
+    expect(project.events?.length).toBeGreaterThanOrEqual(1);
+    expect(project.stateMachines?.length).toBeGreaterThanOrEqual(1);
+    expect(project.neuralBehaviors?.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("detects broken jump and cinematic references", () => {
+  it("detects broken jump, branch, quest, and FSM references", () => {
     const project = createSampleProject();
-    project.dialogues[0].nodes.push({
-      id: "broken_jump",
-      type: "jump",
-      targetNodeId: "does_not_exist"
+    project.dialogues[0].nodes.push(
+      {
+        id: "broken_jump",
+        type: "jump",
+        targetNodeId: "does_not_exist"
+      },
+      {
+        id: "broken_branch",
+        type: "branch",
+        condition: { variable: "afinidad", op: ">=", value: 2 },
+        trueNodeId: "missing_true",
+        falseNodeId: "missing_false"
+      },
+      {
+        id: "broken_quest",
+        type: "quest",
+        action: "start",
+        questId: "missing_quest"
+      }
+    );
+    project.stateMachines?.push({
+      id: "bad_fsm",
+      name: "Bad FSM",
+      characterId: "sora",
+      enabled: true,
+      preset: "custom",
+      initialStateId: "ghost",
+      states: [{ id: "idle", name: "Idle", behavior: "idle", animation: "idle", expression: "neutral" }],
+      transitions: [{ id: "t1", fromStateId: "idle", toStateId: "nope", trigger: { type: "timer", seconds: 1 } }]
     });
+
     const issues = validateProject(project);
     expect(issues.some((i) => i.severity === "error" && i.message.includes("does_not_exist"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_true"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_false"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_quest"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("ghost"))).toBe(true);
+    expect(issues.some((i) => i.severity === "error" && i.message.includes("nope"))).toBe(true);
   });
 
-  it("round-trips a dialogue graph through VRMStory DSL cleanly", () => {
+  it("round-trips a dialogue graph including Phase 2 directives through VRMStory DSL", () => {
     const project = createSampleProject();
     const original = project.dialogues[0];
     const dslText = serializeStoryDSL(original);
@@ -35,8 +71,40 @@ describe("@vrmstage/project-schema", () => {
       expression: "happy",
       animation: "wave"
     });
-    expect(parsed.graph.nodes[3]).toMatchObject({
+    expect(parsed.graph.nodes[2]).toMatchObject({
+      type: "quest",
+      action: "complete_objective",
+      questId: "quest_explore",
+      objectiveId: "obj_talk"
+    });
+    expect(parsed.graph.nodes[4]).toMatchObject({
       type: "choice"
+    });
+
+    const phase2Dsl = `
+@set visitado_neon = true
+@add afinidad 2
+@if afinidad >= 3 goto win_node else retry_node
+@quest start quest_explore
+@quest objective quest_explore obj_talk
+@quest complete quest_explore
+label win_node:
+Hana [happy]: "¡Ganaste!"
+label retry_node:
+Hana [sad]: "Intenta otra vez."
+`;
+    const p2 = parseStoryDSL(phase2Dsl);
+    expect(p2.errors).toHaveLength(0);
+    const serialized = serializeStoryDSL(p2.graph);
+    const reparsed = parseStoryDSL(serialized);
+    expect(reparsed.errors).toHaveLength(0);
+    expect(reparsed.graph.nodes).toHaveLength(p2.graph.nodes.length);
+    expect(reparsed.graph.nodes[0]).toMatchObject({ type: "set_var", variable: "visitado_neon", value: true });
+    expect(reparsed.graph.nodes[1]).toMatchObject({ type: "set_var", variable: "afinidad", op: "add", value: 2 });
+    expect(reparsed.graph.nodes[2]).toMatchObject({
+      type: "branch",
+      trueNodeId: "win_node",
+      falseNodeId: "retry_node"
     });
   });
 
@@ -50,5 +118,24 @@ linea sin formato
     expect(parsed.errors).toHaveLength(2);
     expect(parsed.errors[0].line).toBe(3);
     expect(parsed.errors[1].line).toBe(4);
+  });
+
+  it("creates valid state machines from all 5 pre-made FSM presets", () => {
+    const presets = [
+      "friendly_npc",
+      "guard_patrol",
+      "companion_follow",
+      "stage_performer",
+      "neural_hybrid"
+    ] as const;
+
+    for (const preset of presets) {
+      const fsm = createFsmFromPreset(preset, "sora", "nn_sora");
+      const proj = createSampleProject();
+      proj.stateMachines = [fsm];
+      const errors = validateProject(proj).filter((i) => i.severity === "error");
+      expect(errors).toHaveLength(0);
+      expect(fsm.states.length).toBeGreaterThanOrEqual(1);
+    }
   });
 });

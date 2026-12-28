@@ -1,13 +1,23 @@
 import type {
   CameraPresetName,
+  ConditionOp,
   ControllerMode,
   DialogueGraph,
   DialogueNode,
   ExpressionPresetName,
+  GameVariableValue,
   LightingPresetId,
   SceneParticlePreset,
   ScreenFadeMode
 } from "./types.js";
+
+function parseScalarValue(raw: string): GameVariableValue {
+  const unquoted = raw.replace(/^"(.*)"$/, "$1");
+  if (unquoted === "true") return true;
+  if (unquoted === "false") return false;
+  if (/^-?\d+(\.\d+)?$/.test(unquoted)) return Number(unquoted);
+  return unquoted;
+}
 
 export interface DslParseError {
   line: number;
@@ -212,6 +222,73 @@ export function parseStoryDSL(
             targetNodeId
           });
         }
+      } else if (cmd === "set") {
+        const m = /^([a-zA-Z0-9_]+)\s*=\s*(.+)$/.exec(rest);
+        if (!m) {
+          errors.push({ line: lineNum, message: 'Sintaxis esperada: @set variable = valor' });
+        } else {
+          nodes.push({
+            id: nextId("var"),
+            type: "set_var",
+            variable: m[1],
+            op: "set",
+            value: parseScalarValue(m[2].trim())
+          });
+        }
+      } else if (cmd === "add") {
+        const m = /^([a-zA-Z0-9_]+)\s+(-?\d+(?:\.\d+)?)$/.exec(rest);
+        if (!m) {
+          errors.push({ line: lineNum, message: 'Sintaxis esperada: @add variable numero' });
+        } else {
+          nodes.push({
+            id: nextId("var"),
+            type: "set_var",
+            variable: m[1],
+            op: "add",
+            value: Number(m[2])
+          });
+        }
+      } else if (cmd === "if") {
+        const m = /^([a-zA-Z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*("[^"]*"|[^\s]+)\s+goto\s+([a-zA-Z0-9_-]+)(?:\s+else\s+([a-zA-Z0-9_-]+))?$/.exec(rest);
+        if (!m) {
+          errors.push({ line: lineNum, message: 'Sintaxis esperada: @if var == valor goto destino [else otro]' });
+        } else {
+          nodes.push({
+            id: nextId("if"),
+            type: "branch",
+            condition: {
+              variable: m[1],
+              op: m[2] as ConditionOp,
+              value: parseScalarValue(m[3])
+            },
+            trueNodeId: m[4],
+            falseNodeId: m[5]
+          });
+        }
+      } else if (cmd === "quest") {
+        const tokens = rest.split(/\s+/);
+        const sub = tokens[0];
+        const questId = tokens[1];
+        const objectiveId = tokens[2];
+        if (!questId || (sub !== "start" && sub !== "objective" && sub !== "complete")) {
+          errors.push({
+            line: lineNum,
+            message: 'Sintaxis esperada: @quest start|complete <questId> o @quest objective <questId> <objId>'
+          });
+        } else if (sub === "objective" && !objectiveId) {
+          errors.push({
+            line: lineNum,
+            message: "@quest objective requiere <questId> <objectiveId>."
+          });
+        } else {
+          nodes.push({
+            id: nextId("quest"),
+            type: "quest",
+            action: sub === "objective" ? "complete_objective" : sub,
+            questId,
+            objectiveId: sub === "objective" ? objectiveId : undefined
+          });
+        }
       } else {
         errors.push({ line: lineNum, message: `Comando desconocido '@${cmd}'.` });
       }
@@ -264,6 +341,10 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   const referencedTargets = new Set<string>();
   for (const node of graph.nodes) {
     if (node.type === "jump") referencedTargets.add(node.targetNodeId);
+    if (node.type === "branch") {
+      referencedTargets.add(node.trueNodeId);
+      if (node.falseNodeId) referencedTargets.add(node.falseNodeId);
+    }
     if (node.type === "choice") {
       for (const c of node.choices) {
         if (c.targetNodeId) referencedTargets.add(c.targetNodeId);
@@ -274,7 +355,7 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   for (const node of graph.nodes) {
     const isCustomLabel =
       referencedTargets.has(node.id) ||
-      !/^(say|cam|fx|anim|cine|mode|jump|choice)_\d+$/.test(node.id);
+      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest)_\d+$/.test(node.id);
     if (isCustomLabel) {
       out.push("");
       out.push(`label ${node.id}:`);
@@ -325,6 +406,34 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
       case "jump":
         out.push(`@jump ${node.targetNodeId}`);
         break;
+      case "set_var": {
+        if (node.op === "add") {
+          out.push(`@add ${node.variable} ${String(node.value)}`);
+        } else {
+          const valStr = typeof node.value === "string" ? `"${node.value}"` : String(node.value);
+          out.push(`@set ${node.variable} = ${valStr}`);
+        }
+        break;
+      }
+      case "branch": {
+        const valStr =
+          typeof node.condition.value === "string"
+            ? `"${node.condition.value}"`
+            : String(node.condition.value);
+        const elsePart = node.falseNodeId ? ` else ${node.falseNodeId}` : "";
+        out.push(
+          `@if ${node.condition.variable} ${node.condition.op} ${valStr} goto ${node.trueNodeId}${elsePart}`
+        );
+        break;
+      }
+      case "quest": {
+        if (node.action === "complete_objective") {
+          out.push(`@quest objective ${node.questId} ${node.objectiveId ?? ""}`);
+        } else {
+          out.push(`@quest ${node.action} ${node.questId}`);
+        }
+        break;
+      }
       case "choice":
         out.push("choice:");
         for (const c of node.choices) {

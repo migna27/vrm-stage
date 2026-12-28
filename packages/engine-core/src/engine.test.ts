@@ -1,9 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
-import { createSampleProject } from "@vrmstage/project-schema";
+import {
+  createDefaultNeuralBehavior,
+  createFsmFromPreset,
+  createSampleProject,
+  TINY_MLP_PRESETS
+} from "@vrmstage/project-schema";
 import { DialogueRunner } from "./dialogue/DialogueRunner.js";
 import { CinematicPlayer } from "./cinematics/CinematicPlayer.js";
 import { AccessorySpringSolver, SimplePhysicsWorld } from "./physics/PhysicsWorld.js";
+import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
+import {
+  buildSensoryInputVector,
+  NeuralBehaviorRuntime,
+  runTinyMlpForward
+} from "./behavior/NeuralBehaviorRuntime.js";
+import { FsmController } from "./behavior/FsmRuntime.js";
+import type { LoadedCharacterRuntime } from "./vrm/VrmCharacterManager.js";
 
 describe("@vrmstage/engine-core", () => {
   it("runs dialogue sequences, handles choices, and tracks backlog", () => {
@@ -61,7 +74,6 @@ describe("@vrmstage/engine-core", () => {
     player.play(project.cinematics[0]);
     expect(executed).toEqual(["step_1"]);
 
-    // Advance through all steps
     for (let i = 0; i < 40; i++) {
       player.update(0.5);
     }
@@ -98,5 +110,190 @@ describe("@vrmstage/engine-core", () => {
       0.016
     );
     expect(Math.abs(pivot.rotation.x) + Math.abs(pivot.rotation.z)).toBeGreaterThan(0);
+  });
+
+  it("evaluates QuestEventSystem variables, auto-completing objectives, rewards, and proximity events", () => {
+    const project = createSampleProject();
+    const notifications: string[] = [];
+    const proxTriggered: string[] = [];
+
+    project.events?.push({
+      id: "ev_prox",
+      name: "Saludo por Proximidad",
+      enabled: true,
+      once: true,
+      trigger: { type: "on_proximity", characterId: "hana", targetCharacterId: "sora", radius: 2.0 },
+      conditions: [],
+      actions: [{ type: "notify", message: "PROX_HIT" }]
+    });
+
+    const system = new QuestEventSystem({
+      onVariablesChanged: vi.fn(),
+      onQuestsChanged: vi.fn(),
+      onNotify: (msg) => {
+        notifications.push(msg);
+        if (msg === "PROX_HIT") proxTriggered.push(msg);
+      },
+      onStartDialogue: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSetLight: vi.fn(),
+      onSetParticles: vi.fn(),
+      onSetAnim: vi.fn(),
+      onSetFsmState: vi.fn()
+    });
+
+    system.resetRuntime(project);
+    expect(system.getVariables().afinidad).toBe(1);
+
+    // Complete talk objective, then set visitado_neon=true (auto-completes bound objective + quest reward)
+    system.completeObjective("quest_explore", "obj_talk");
+    system.mutateVariable({ variable: "visitado_neon", op: "set", value: true });
+
+    const quest = system.getQuests().find((q) => q.id === "quest_explore");
+    expect(quest?.status).toBe("completed");
+    expect(system.getVariables().afinidad).toBe(3); // 1 + 2 reward
+    expect(notifications).toContain("¡Ambiente Noche Neón desbloqueado!");
+
+    // Test proximity trigger
+    const c1 = new THREE.Group();
+    c1.position.set(0, 0, 0);
+    const c2 = new THREE.Group();
+    c2.position.set(1.2, 0, 0);
+    system.updateProximity([
+      { id: "hana", container: c1 } as unknown as LoadedCharacterRuntime,
+      { id: "sora", container: c2 } as unknown as LoadedCharacterRuntime
+    ]);
+    expect(proxTriggered).toEqual(["PROX_HIT"]);
+  });
+
+  it("runs DialogueRunner set_var, branch, quest, and conditional choice filtering", () => {
+    const vars = new Map<string, string | number | boolean>([["clave", false]]);
+    const questCalls: string[] = [];
+    const seenTexts: string[] = [];
+
+    const runner = new DialogueRunner({
+      onDisplay: (s) => {
+        if (s.active) seenTexts.push(s.text);
+        if (s.choices.length > 0) {
+          // Only unconditional choice should be visible while clave === true (set by set_var node)
+          expect(s.choices).toHaveLength(1);
+          expect(s.choices[0].label).toBe("Público");
+        }
+      },
+      onCamera: vi.fn(),
+      onAnim: vi.fn(),
+      onEffect: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSwitchMode: vi.fn(),
+      onCheckCondition: (c) => vars.get(c.variable) === c.value,
+      onMutateVariable: (m) => vars.set(m.variable, m.value),
+      onQuestAction: (n) => questCalls.push(`${n.action}:${n.questId}`)
+    });
+
+    runner.start({
+      id: "test_p2",
+      name: "Test",
+      nodes: [
+        { id: "q1", type: "quest", action: "start", questId: "q_main" },
+        { id: "v1", type: "set_var", variable: "clave", op: "set", value: true },
+        {
+          id: "b1",
+          type: "branch",
+          condition: { variable: "clave", op: "==", value: true },
+          trueNodeId: "yes",
+          falseNodeId: "no"
+        },
+        { id: "no", type: "say", speakerName: "Hana", text: "NO" },
+        { id: "yes", type: "say", speakerName: "Hana", text: "SI" },
+        {
+          id: "ch",
+          type: "choice",
+          choices: [
+            { id: "c1", label: "Público" },
+            { id: "c2", label: "Secreto", condition: { variable: "clave", op: "==", value: false } }
+          ]
+        }
+      ]
+    });
+
+    expect(questCalls).toEqual(["start:q_main"]);
+    expect(seenTexts[0]).toBe("SI");
+    runner.next();
+  });
+
+  it("evaluates Tiny MLP softmax outputs and supports mocked ONNX runtime sessions", async () => {
+    const farInputs = buildSensoryInputVector({
+      distanceToPlayer: 7.0,
+      playerSpeed: 0,
+      isNightLighting: false,
+      elapsedSec: 0,
+      affinity: 5
+    });
+    const closeInputs = buildSensoryInputVector({
+      distanceToPlayer: 0.8,
+      playerSpeed: 0,
+      isNightLighting: false,
+      elapsedSec: 0,
+      affinity: 5
+    });
+
+    const farOut = runTinyMlpForward(farInputs, TINY_MLP_PRESETS.curious_companion);
+    const closeOut = runTinyMlpForward(closeInputs, TINY_MLP_PRESETS.curious_companion);
+
+    expect(farOut.probs.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);
+    expect(closeOut.probs.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);
+    expect(farOut.actionIndex).not.toBe(closeOut.actionIndex);
+
+    // Test mocked ONNX InferenceSession path
+    const runtime = new NeuralBehaviorRuntime({
+      sessionFactory: async () => ({
+        session: {
+          inputNames: ["input"],
+          outputNames: ["logits"],
+          run: async () => ({
+            logits: { data: new Float32Array([0.1, 0.2, 4.5, 0.0]) }
+          })
+        },
+        createTensor: (data, dims) => ({ data, dims })
+      })
+    });
+
+    const cfg = createDefaultNeuralBehavior("sora");
+    cfg.backend = "onnx_asset";
+    cfg.onnxAssetId = "mock_onnx";
+
+    const res = await runtime.evaluate(cfg, farInputs, [
+      { id: "mock_onnx", name: "mock.onnx", kind: "onnx", url: "blob:mock", addedAt: "" }
+    ]);
+    expect(res.backend).toBe("onnx_asset");
+    expect(res.chosenIndex).toBe(2);
+    expect(res.chosenAction).toBe("wave");
+  });
+
+  it("transitions FsmController states on distance and timer triggers", () => {
+    const fsmDef = createFsmFromPreset("friendly_npc", "sora");
+    const ctrl = new FsmController(fsmDef);
+    const transitions: string[] = [];
+
+    const ctx = {
+      characterId: "sora",
+      position: [0, 0, 0] as [number, number, number],
+      playerPosition: [1.5, 0, 0] as [number, number, number],
+      moveTo: vi.fn(),
+      playAnimation: vi.fn(),
+      setExpression: vi.fn(),
+      onStateChanged: (evt: { stateId: string }) => transitions.push(evt.stateId)
+    };
+
+    ctrl.update(0.1, ctx);
+    expect(ctrl.currentStateId).toBe("greet");
+
+    ctrl.update(2.5, ctx);
+    expect(ctrl.currentStateId).toBe("chat");
+
+    ctx.playerPosition = [6.0, 0, 0];
+    ctrl.update(0.1, ctx);
+    expect(ctrl.currentStateId).toBe("idle");
+    expect(transitions).toEqual(["greet", "chat", "idle"]);
   });
 });

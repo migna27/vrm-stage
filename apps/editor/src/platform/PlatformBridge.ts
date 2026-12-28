@@ -11,6 +11,7 @@ export function inferAssetKind(fileName: string): AssetKind {
   if (lower.endsWith(".glb") || lower.endsWith(".gltf")) return "glb";
   if (lower.endsWith(".webm") || lower.endsWith(".mp4")) return "video";
   if (lower.endsWith(".glsl") || lower.endsWith(".frag") || lower.endsWith(".vert")) return "shader";
+  if (lower.endsWith(".onnx")) return "onnx";
   return "texture";
 }
 

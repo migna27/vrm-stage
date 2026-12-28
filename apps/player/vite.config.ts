@@ -5,6 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
+  optimizeDeps: {
+    exclude: ["onnxruntime-web"]
+  },
   build: {
     target: "es2022"
   }

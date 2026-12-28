@@ -5,6 +5,7 @@ import {
   type LightingPresetId,
   type VRMStageProject
 } from "./types.js";
+import { createDefaultNeuralBehavior, createFsmFromPreset } from "./presets.js";
 
 export const LIGHTING_PRESETS: Record<LightingPresetId, Omit<LightingConfig, "dynamicLights">> = {
   sunny_day: {
@@ -126,12 +127,14 @@ export function createSampleProject(): VRMStageProject {
       {
         id: "scene_plaza",
         name: "Escenario Principal",
+        stagePreset: "cyber_plaza",
+        autoOptimizeEnvironment: true,
         characters: [
           {
             id: "hana",
             name: "Hana",
             assetId: "builtin:demo-humanoid",
-            position: [0, 0, 0],
+            position: [0.35, 0, 0],
             rotationYDeg: 0,
             scale: 1,
             expression: "happy",
@@ -160,7 +163,7 @@ export function createSampleProject(): VRMStageProject {
                   preset: "neon_emissive",
                   color: "#38bdf8",
                   secondaryColor: "#a855f7",
-                  intensity: 1.5
+                  intensity: 1.35
                 },
                 physics: {
                   ...DEFAULT_SPRING_PHYSICS,
@@ -192,6 +195,48 @@ export function createSampleProject(): VRMStageProject {
                 }
               }
             ]
+          },
+          {
+            id: "sora",
+            name: "Sora",
+            assetId: "builtin:demo-humanoid",
+            position: [-1.55, 0, -0.85],
+            rotationYDeg: 28,
+            scale: 0.96,
+            expression: "relaxed",
+            expressionWeights: { relaxed: 0.5 },
+            customExpressions: [],
+            animation: "idle",
+            controllerMode: "vn_stage",
+            shaderOverride: {
+              ...DEFAULT_SHADER_OVERRIDE,
+              preset: "rim_glow",
+              color: "#a78bfa",
+              secondaryColor: "#38bdf8",
+              intensity: 1.05
+            },
+            springBoneWindScale: 1.0,
+            lookAtCamera: true,
+            attachments: [
+              {
+                id: "att_sora_visor",
+                name: "Visor Cyber",
+                bone: "head",
+                kind: "builtin_prop",
+                visible: true,
+                position: [0, 0.14, 0.14],
+                rotationDeg: [0, 0, 0],
+                scale: [1, 1, 1],
+                builtinProp: "visor",
+                shaderOverride: {
+                  ...DEFAULT_SHADER_OVERRIDE,
+                  preset: "neon_emissive",
+                  color: "#c084fc",
+                  secondaryColor: "#38bdf8",
+                  intensity: 1.3
+                }
+              }
+            ]
           }
         ],
         lighting: {
@@ -211,12 +256,12 @@ export function createSampleProject(): VRMStageProject {
         },
         postFx: {
           bloomEnabled: true,
-          bloomStrength: 0.45,
-          bloomRadius: 0.55,
-          bloomThreshold: 0.78,
+          bloomStrength: 0.24,
+          bloomRadius: 0.45,
+          bloomThreshold: 0.92,
           vignetteEnabled: true,
           vignetteIntensity: 0.28,
-          exposure: 1.08
+          exposure: 1.02
         },
         sceneParticles: "sakura",
         physics: {
@@ -254,7 +299,14 @@ export function createSampleProject(): VRMStageProject {
             speakerName: "Hana",
             expression: "happy",
             animation: "wave",
-            text: "¡Hola! Bienvenido a VRMStage. Puedes arrastrar tu propio personaje .vrm y acoplarle accesorios, shaders y partículas en cualquier hueso."
+            text: "¡Hola! Bienvenido a VRMStage. Ahora incluye misiones, eventos, máquinas de estado (FSM) e IA neuronal ligera."
+          },
+          {
+            id: "quest_talk",
+            type: "quest",
+            action: "complete_objective",
+            questId: "quest_explore",
+            objectiveId: "obj_talk"
           },
           {
             id: "say_2",
@@ -291,6 +343,20 @@ export function createSampleProject(): VRMStageProject {
             type: "effect",
             lightPreset: "neon_night",
             sceneParticles: "dust"
+          },
+          {
+            id: "var_neon",
+            type: "set_var",
+            variable: "visitado_neon",
+            op: "set",
+            value: true
+          },
+          {
+            id: "var_aff",
+            type: "set_var",
+            variable: "afinidad",
+            op: "add",
+            value: 1
           },
           {
             id: "cam_neon",
@@ -345,7 +411,7 @@ export function createSampleProject(): VRMStageProject {
             durationSec: 0.7,
             lightPreset: "neon_night",
             sceneParticles: "sakura",
-            bloomStrength: 0.75,
+            bloomStrength: 0.26,
             cameraShake: 0.2
           },
           {
@@ -376,6 +442,54 @@ export function createSampleProject(): VRMStageProject {
           }
         ]
       }
+    ],
+    variables: {
+      afinidad: 1,
+      visitado_neon: false
+    },
+    quests: [
+      {
+        id: "quest_explore",
+        title: "Explora VRMStage",
+        description: "Prueba el diálogo interactivo y el cambio dinámico de ambiente.",
+        status: "active",
+        autoStart: true,
+        objectives: [
+          {
+            id: "obj_talk",
+            label: "Hablar con Hana",
+            completed: false
+          },
+          {
+            id: "obj_neon",
+            label: "Activar el ambiente Noche Neón",
+            completed: false,
+            bindVariable: "visitado_neon",
+            bindOp: "==",
+            bindValue: true
+          }
+        ],
+        rewardVars: [
+          { variable: "afinidad", op: "add", value: 2 }
+        ]
+      }
+    ],
+    events: [
+      {
+        id: "ev_neon_quest",
+        name: "Desbloquear Noche Neón",
+        enabled: true,
+        once: true,
+        trigger: { type: "on_variable_change", variable: "visitado_neon" },
+        conditions: [{ variable: "visitado_neon", op: "==", value: true }],
+        actions: [{ type: "notify", message: "¡Ambiente Noche Neón desbloqueado!" }]
+      }
+    ],
+    stateMachines: [
+      createFsmFromPreset("friendly_npc", "sora", "nn_sora")
+    ],
+    neuralBehaviors: [
+      createDefaultNeuralBehavior("sora", "curious_companion")
     ]
   };
 }

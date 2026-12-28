@@ -18,6 +18,7 @@
     "@pixiv/three-vrm": "^3.4.0",
     "@pixiv/three-vrm-animation": "^3.4.0",
     "@vrmstage/project-schema": "workspace:*",
+    "onnxruntime-web": "^1.21.0",
     "three": "^0.175.0"
   },
   "devDependencies": {

@@ -17,6 +17,9 @@ import { CharacterController } from "./controllers/CharacterController.js";
 import { CameraDirector } from "./camera/CameraDirector.js";
 import { CinematicPlayer, CinematicRecorder } from "./cinematics/CinematicPlayer.js";
 import { DialogueRunner } from "./dialogue/DialogueRunner.js";
+import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
+import { NeuralBehaviorRuntime } from "./behavior/NeuralBehaviorRuntime.js";
+import { AiBehaviorManager } from "./behavior/FsmRuntime.js";
 
 const RESOLUTION_HEIGHT: Record<RenderSettings["resolution"], number | null> = {
   "720p": 720,
@@ -50,11 +53,15 @@ export class VRMStageEngine {
   readonly cinematicPlayer: CinematicPlayer;
   readonly cinematicRecorder = new CinematicRecorder();
   readonly dialogueRunner: DialogueRunner;
+  readonly questEvents: QuestEventSystem;
+  readonly neuralRuntime: NeuralBehaviorRuntime;
+  readonly aiManager: AiBehaviorManager;
 
   private container: HTMLElement;
   private resizeObserver: ResizeObserver;
   private project: VRMStageProject | null = null;
   private activeScene: SceneDefinition | null = null;
+  private aiSimulationActive = false;
   private rafId = 0;
   private lastTime = 0;
   private elapsedSec = 0;
@@ -63,6 +70,7 @@ export class VRMStageEngine {
   private windScratch = new THREE.Vector3();
   private disposed = false;
   private onCinematicCompleteCallback: (() => void) | null = null;
+  private notifCounter = 1;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -76,7 +84,7 @@ export class VRMStageEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.margin = "auto";
@@ -91,10 +99,52 @@ export class VRMStageEngine {
       this.scene,
       this.renderer,
       this.cameraDirector.camera,
-      (message) => this.events.emit("error", { scope: "Environment", message })
+      (message) => this.events.emit("error", { scope: "Environment", message }),
+      (stats) => this.events.emit("environmentStats", stats)
     );
     this.controller = new CharacterController();
     this.controller.attachInput();
+
+    this.neuralRuntime = new NeuralBehaviorRuntime({
+      onError: (message) => this.events.emit("error", { scope: "Neural", message })
+    });
+
+    this.aiManager = new AiBehaviorManager(this.neuralRuntime, {
+      onFsmStateChanged: (evt) => {
+        this.events.emit("fsmStateChanged", evt);
+        this.questEvents.onFsmStateEntered(evt.characterId, evt.stateId);
+      },
+      onNeuralTelemetry: (evt) => {
+        this.events.emit("neuralTelemetry", evt);
+      }
+    });
+
+    this.questEvents = new QuestEventSystem({
+      onVariablesChanged: (vars) => this.events.emit("variablesChanged", vars),
+      onQuestsChanged: (quests) => this.events.emit("questsChanged", quests),
+      onNotify: (message, kind) =>
+        this.events.emit("gameNotification", {
+          id: `notif_${this.notifCounter++}`,
+          message,
+          kind
+        }),
+      onStartDialogue: (dialogueId) => this.startDialogue(dialogueId),
+      onPlayCinematic: (cinematicId) => this.playCinematic(cinematicId),
+      onSetLight: (preset) => {
+        if (!this.activeScene) return;
+        const cfg = LIGHTING_PRESETS[preset];
+        if (cfg) {
+          this.lightingAndEffects.applyLighting({
+            ...cfg,
+            dynamicLights: this.activeScene.lighting.dynamicLights
+          });
+        }
+      },
+      onSetParticles: (preset) => this.lightingAndEffects.setSceneParticles(preset),
+      onSetAnim: (characterId, animation, expression) =>
+        this.characters.setCharacterAnimation(characterId, animation, expression),
+      onSetFsmState: (characterId, stateId) => this.aiManager.forceState(characterId, stateId)
+    });
 
     this.cinematicPlayer = new CinematicPlayer({
       onStepExecute: (step, index, total) => {
@@ -238,7 +288,19 @@ export class VRMStageEngine {
             mode: node.mode
           });
         }
-      }
+      },
+      onCheckCondition: (condition) => this.questEvents.checkCondition(condition),
+      onMutateVariable: (mutation) => this.questEvents.mutateVariable(mutation),
+      onQuestAction: (node) => {
+        if (node.action === "start") {
+          this.questEvents.startQuest(node.questId);
+        } else if (node.action === "complete_objective" && node.objectiveId) {
+          this.questEvents.completeObjective(node.questId, node.objectiveId);
+        } else if (node.action === "complete") {
+          this.questEvents.completeQuest(node.questId);
+        }
+      },
+      onEnd: (dialogueId) => this.questEvents.onDialogueEnd(dialogueId)
     });
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -258,10 +320,17 @@ export class VRMStageEngine {
 
     this.physics.configure(scene.physics);
     this.characters.syncCharacters(scene.characters, project.assets);
+    this.lightingAndEffects.setStagePreset(scene.stagePreset ?? "cyber_plaza");
     this.lightingAndEffects.applyLighting(scene.lighting);
     this.lightingAndEffects.applyPostFx(scene.postFx, project.renderSettings.quality);
     this.lightingAndEffects.setSceneParticles(scene.sceneParticles);
-    this.lightingAndEffects.syncEnvironment(scene.environmentAssetId, project.assets);
+    this.lightingAndEffects.syncEnvironment(
+      scene.environmentAssetId,
+      project.assets,
+      scene.autoOptimizeEnvironment ?? true
+    );
+    this.questEvents.syncDefinitions(project, false);
+    this.aiManager.syncDefinitions(project.stateMachines ?? []);
     this.handleResize();
 
     if (resetCamera) {
@@ -270,6 +339,21 @@ export class VRMStageEngine {
         : this.characters.getAllCharacters()[0];
       this.cameraDirector.transitionTo(scene.initialCamera, targetChar, 0);
     }
+  }
+
+  setAiSimulationActive(active: boolean): void {
+    this.aiSimulationActive = active;
+  }
+
+  resetGameplayState(): void {
+    if (!this.project) return;
+    this.characters.resetCharactersToConfig();
+    this.questEvents.resetRuntime(this.project);
+    this.aiManager.resetStates();
+  }
+
+  triggerEvent(eventId: string): boolean {
+    return this.questEvents.triggerEventById(eventId);
   }
 
   applyCameraShot(shot: CameraShot, durationSec = 0.7): void {
@@ -395,12 +479,30 @@ export class VRMStageEngine {
     }
 
     const wind = this.physics.sampleWind(this.elapsedSec, this.windScratch);
-    const activeChar = this.characters.getAllCharacters()[0];
+    const allChars = this.characters.getAllCharacters();
+    const playerChar = allChars.find((c) => c.config.controllerMode === "third_person");
 
-    this.controller.update(activeChar, this.cameraDirector.camera, this.physics, dt);
-    if (activeChar?.config.controllerMode === "third_person") {
-      this.cameraDirector.followThirdPerson(activeChar, dt);
+    this.controller.update(playerChar, this.cameraDirector.camera, this.physics, dt);
+    if (playerChar) {
+      this.cameraDirector.followThirdPerson(playerChar, dt);
     }
+
+    const shouldRunAi =
+      this.aiSimulationActive || this.dialogueRunner.isActive() || Boolean(playerChar);
+    if (shouldRunAi && this.project) {
+      this.aiManager.update({
+        dt,
+        elapsedSec: this.elapsedSec,
+        characters: allChars,
+        neuralConfigs: this.project.neuralBehaviors ?? [],
+        assets: this.project.assets,
+        variables: this.questEvents.getVariables(),
+        isNightLighting: this.lightingAndEffects.isNightLighting(),
+        physics: this.physics
+      });
+      this.questEvents.updateProximity(allChars);
+    }
+
     this.cinematicPlayer.update(dt);
     this.shaderRegistry.update(dt);
     this.characters.update(dt, this.elapsedSec, wind, this.cameraDirector.camera);
@@ -414,6 +516,7 @@ export class VRMStageEngine {
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
     this.controller.detachInput();
+    this.neuralRuntime.dispose();
     this.characters.dispose();
     this.lightingAndEffects.dispose();
     this.cameraDirector.dispose();

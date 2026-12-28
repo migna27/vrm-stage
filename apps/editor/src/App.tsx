@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BrainCircuit,
   Clapperboard,
   FolderOpen,
   Gamepad2,
@@ -17,14 +18,20 @@ import type {
   CameraPresetName,
   ControllerMode,
   DialogueChoice,
+  GameVariableValue,
   QualityPreset,
+  QuestDefinition,
   ScreenFadeMode,
   VRMStageProject
 } from "@vrmstage/project-schema";
 import { validateProject } from "@vrmstage/project-schema";
 import {
   VRMStageEngine,
-  type DialogueDisplayState
+  type DialogueDisplayState,
+  type EnvironmentStats,
+  type FsmStateChangeEvent,
+  type GameNotification,
+  type NeuralTelemetryEvent
 } from "@vrmstage/engine-core";
 import { useProjectStore, type StudioTab } from "./store/useProjectStore";
 import { PlatformBridge } from "./platform/PlatformBridge";
@@ -33,15 +40,17 @@ import { AssetLibraryPanel } from "./components/AssetLibraryPanel";
 import { LightingPhysicsPanel } from "./components/LightingPhysicsPanel";
 import { CinematicChainPanel } from "./components/CinematicChainPanel";
 import { DialogueHybridPanel } from "./components/DialogueHybridPanel";
+import { GameplayAiPanel } from "./components/GameplayAiPanel";
 import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
 import { ExportModal } from "./components/ExportModal";
 
 const STUDIO_TABS: { id: StudioTab; label: string; icon: React.ReactNode }[] = [
-  { id: "character", label: "Personajes", icon: <UserCog className="h-3.5 w-3.5" /> },
+  { id: "character", label: "Avatar", icon: <UserCog className="h-3.5 w-3.5" /> },
   { id: "assets", label: "Recursos", icon: <FolderOpen className="h-3.5 w-3.5" /> },
-  { id: "lighting", label: "Luces/FX", icon: <Sun className="h-3.5 w-3.5" /> },
-  { id: "cinematics", label: "Cinemáticas", icon: <Clapperboard className="h-3.5 w-3.5" /> },
-  { id: "dialogue", label: "Diálogos", icon: <MessageSquare className="h-3.5 w-3.5" /> }
+  { id: "lighting", label: "Escena/FX", icon: <Sun className="h-3.5 w-3.5" /> },
+  { id: "cinematics", label: "Cinemát.", icon: <Clapperboard className="h-3.5 w-3.5" /> },
+  { id: "dialogue", label: "Diálogos", icon: <MessageSquare className="h-3.5 w-3.5" /> },
+  { id: "gameplay", label: "Lógica/IA", icon: <BrainCircuit className="h-3.5 w-3.5" /> }
 ];
 
 export const App: React.FC = () => {
@@ -82,6 +91,14 @@ export const App: React.FC = () => {
   const [dragHover, setDragHover] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
+  // Phase 2 live telemetry & gameplay state
+  const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
+  const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
+  const [notifications, setNotifications] = useState<GameNotification[]>([]);
+  const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
+  const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
+  const [environmentStats, setEnvironmentStats] = useState<EnvironmentStats | null>(null);
+
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
     activeScene?.characters.find((c) => c.id === selectedCharacterId) ?? activeScene?.characters[0];
@@ -108,6 +125,21 @@ export const App: React.FC = () => {
       engine.events.on("controllerModeChanged", ({ characterId, mode }) => {
         setCharacterControllerMode(characterId, mode);
       }),
+      engine.events.on("variablesChanged", (vars) => setRuntimeVars(vars)),
+      engine.events.on("questsChanged", (quests) => setRuntimeQuests(quests)),
+      engine.events.on("gameNotification", (notif) => {
+        setNotifications((prev) => [...prev.slice(-2), notif]);
+        setTimeout(() => {
+          setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
+        }, 3200);
+      }),
+      engine.events.on("fsmStateChanged", (evt) => {
+        setFsmStates((prev) => ({ ...prev, [evt.characterId]: evt }));
+      }),
+      engine.events.on("neuralTelemetry", (evt) => {
+        setNeuralTelemetry((prev) => ({ ...prev, [evt.behaviorId]: evt }));
+      }),
+      engine.events.on("environmentStats", (stats) => setEnvironmentStats(stats)),
       engine.events.on("error", ({ scope, message }) => {
         setStatusMessage(`[${scope}] ${message}`);
       })
@@ -141,6 +173,7 @@ export const App: React.FC = () => {
       if (activeChar) {
         engine.setControllerMode("vn_stage", activeChar.id);
       }
+      engine.resetGameplayState();
       engine.startDialogue();
     }
   };
@@ -353,19 +386,19 @@ export const App: React.FC = () => {
         {!isPlaying && (
           <aside className="flex w-[360px] shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/95">
             {/* Tabs */}
-            <nav className="grid grid-cols-5 border-b border-slate-800 bg-slate-900/70 p-1">
+            <nav className="grid grid-cols-6 border-b border-slate-800 bg-slate-900/70 p-1">
               {STUDIO_TABS.map((t) => (
                 <button
                   key={t.id}
                   onClick={() => setActiveTab(t.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-medium transition cursor-pointer ${
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9.5px] font-medium transition cursor-pointer ${
                     activeTab === t.id
                       ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
                       : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
                   }`}
                 >
                   {t.icon}
-                  <span>{t.label}</span>
+                  <span className="truncate">{t.label}</span>
                 </button>
               ))}
             </nav>
@@ -374,9 +407,20 @@ export const App: React.FC = () => {
             <div className="min-h-0 flex-1 overflow-hidden">
               {activeTab === "character" && <CharacterStudioPanel />}
               {activeTab === "assets" && <AssetLibraryPanel />}
-              {activeTab === "lighting" && <LightingPhysicsPanel />}
+              {activeTab === "lighting" && (
+                <LightingPhysicsPanel environmentStats={environmentStats} />
+              )}
               {activeTab === "cinematics" && <CinematicChainPanel engineRef={engineRef} />}
               {activeTab === "dialogue" && <DialogueHybridPanel />}
+              {activeTab === "gameplay" && (
+                <GameplayAiPanel
+                  engineRef={engineRef}
+                  runtimeVars={runtimeVars}
+                  runtimeQuests={runtimeQuests}
+                  fsmStates={fsmStates}
+                  neuralTelemetry={neuralTelemetry}
+                />
+              )}
             </div>
           </aside>
         )}
@@ -393,8 +437,8 @@ export const App: React.FC = () => {
           )}
 
           {/* Status Toast */}
-          {statusMessage && (
-            <div className="absolute right-3 top-3 z-30 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
+          {statusMessage && !isPlaying && (
+            <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
               <span>{statusMessage}</span>
               <button
                 className="text-slate-400 hover:text-white cursor-pointer"
@@ -408,7 +452,7 @@ export const App: React.FC = () => {
           {/* Drag & Drop Highlight Overlay */}
           {dragHover && (
             <div className="pointer-events-none absolute inset-4 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-sky-400 bg-sky-950/50 text-sm font-semibold text-sky-200 backdrop-blur-sm">
-              Suelta tus archivos .VRM, .GLB, .VRMA o .WEBM para importarlos al proyecto
+              Suelta tus archivos .VRM, .GLB, .VRMA, .WEBM o .ONNX para importarlos al proyecto
             </div>
           )}
 
@@ -419,6 +463,9 @@ export const App: React.FC = () => {
             screenFade={screenFade}
             videoOverlay={videoOverlay}
             controllerMode={currentMode}
+            quests={runtimeQuests}
+            notifications={notifications}
+            showHud={isPlaying}
             onAdvance={handleAdvanceDialogue}
             onChoose={handleChooseDialogue}
             onTalkingChange={handleTalkingChange}

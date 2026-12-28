@@ -39,7 +39,7 @@ export const DialogueHybridPanel: React.FC = () => {
     updateDialogueGraph({ ...graph, nodes });
   };
 
-  const addNode = (kind: "say" | "choice" | "camera" | "effect") => {
+  const addNode = (kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest") => {
     const id = `${kind}_${Date.now().toString(36)}`;
     const defaultChar = activeScene?.characters[0];
     let node: DialogueNode;
@@ -69,6 +69,23 @@ export const DialogueHybridPanel: React.FC = () => {
         shot: { preset: "closeup", targetCharacterId: defaultChar?.id ?? "hana" },
         durationSec: 0.9,
         easing: "easeInOut"
+      };
+    } else if (kind === "set_var") {
+      node = {
+        id,
+        type: "set_var",
+        variable: Object.keys(project.variables ?? {})[0] ?? "afinidad",
+        op: "add",
+        value: 1
+      };
+    } else if (kind === "quest") {
+      const q = project.quests?.[0];
+      node = {
+        id,
+        type: "quest",
+        action: q?.objectives?.[0] ? "complete_objective" : "start",
+        questId: q?.id ?? "quest_explore",
+        objectiveId: q?.objectives?.[0]?.id
       };
     } else {
       node = {
@@ -154,7 +171,7 @@ export const DialogueHybridPanel: React.FC = () => {
       {/* VISUAL BLOCK EDITOR */}
       {mode === "visual" && (
         <>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             <button className="studio-btn-primary" onClick={() => addNode("say")}>
               + Diálogo
             </button>
@@ -166,6 +183,12 @@ export const DialogueHybridPanel: React.FC = () => {
             </button>
             <button className="studio-btn" onClick={() => addNode("effect")}>
               + Luz / FX
+            </button>
+            <button className="studio-btn" onClick={() => addNode("set_var")}>
+              + Variable
+            </button>
+            <button className="studio-btn" onClick={() => addNode("quest")}>
+              + Misión
             </button>
           </div>
 
@@ -315,6 +338,35 @@ export const DialogueHybridPanel: React.FC = () => {
                     Saltar a etiqueta: <strong className="text-emerald-300">{node.targetNodeId}</strong>
                   </div>
                 )}
+                {node.type === "set_var" && (
+                  <div className="text-slate-300">
+                    Variable: <strong className="font-mono text-sky-300">{node.variable}</strong>{" "}
+                    <span>{node.op === "add" ? "+=" : node.op === "toggle" ? "toggle" : "="}</span>{" "}
+                    <strong className="font-mono text-emerald-300">{String(node.value)}</strong>
+                  </div>
+                )}
+                {node.type === "branch" && (
+                  <div className="text-slate-300">
+                    Si <strong className="font-mono text-sky-300">{node.condition.variable}</strong>{" "}
+                    {node.condition.op} {String(node.condition.value)} →{" "}
+                    <strong className="text-emerald-300">{node.trueNodeId}</strong>
+                    {node.falseNodeId && (
+                      <>
+                        {" "}
+                        / sino <strong className="text-amber-300">{node.falseNodeId}</strong>
+                      </>
+                    )}
+                  </div>
+                )}
+                {node.type === "quest" && (
+                  <div className="text-slate-300">
+                    Misión ({node.action}):{" "}
+                    <strong className="font-mono text-amber-300">{node.questId}</strong>
+                    {node.objectiveId && (
+                      <span className="font-mono text-emerald-300"> · {node.objectiveId}</span>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -325,8 +377,9 @@ export const DialogueHybridPanel: React.FC = () => {
       {mode === "dsl" && (
         <div className="flex flex-1 flex-col gap-2">
           <div className="text-[10px] text-slate-400">
-            Sintaxis rápida: <code>Hana [happy] (wave): &quot;Texto&quot;</code>, <code>@camera preset=closeup</code>,{" "}
-            <code>@light preset=neon_night</code>, <code>choice:</code>
+            Sintaxis: <code>Hana [happy] (wave): &quot;Texto&quot;</code>, <code>@camera preset=closeup</code>,{" "}
+            <code>@light preset=neon_night</code>, <code>@set var = true</code>, <code>@if var == true goto id</code>,{" "}
+            <code>@quest objective id obj</code>
           </div>
           <textarea
             className="studio-input flex-1 resize-none font-mono text-[11px] leading-relaxed"

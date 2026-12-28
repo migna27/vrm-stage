@@ -28,6 +28,8 @@ export interface LoadedCharacterRuntime {
   proceduralAnimator: ProceduralAnimator;
   attachmentManager: BoneAttachmentManager;
   loadedAssetId: string;
+  lastSyncedPosition: [number, number, number];
+  lastSyncedRotationYDeg: number;
   blinkTimer: number;
   talkingIntensity: number;
   getBone: (bone: VrmBoneName) => THREE.Object3D | null;
@@ -67,6 +69,15 @@ export class VrmCharacterManager {
     return Array.from(this.characters.values());
   }
 
+  resetCharactersToConfig(): void {
+    for (const rt of this.characters.values()) {
+      rt.container.position.set(rt.config.position[0], rt.config.position[1], rt.config.position[2]);
+      rt.container.rotation.y = THREE.MathUtils.degToRad(rt.config.rotationYDeg);
+      rt.lastSyncedPosition = [...rt.config.position];
+      rt.lastSyncedRotationYDeg = rt.config.rotationYDeg;
+    }
+  }
+
   syncCharacters(instances: CharacterInstance[], assets: AssetEntry[]): void {
     const incomingIds = new Set(instances.map((c) => c.id));
 
@@ -85,11 +96,19 @@ export class VrmCharacterManager {
         continue;
       }
 
+      const posChanged =
+        cfg.position[0] !== existing.lastSyncedPosition[0] ||
+        cfg.position[1] !== existing.lastSyncedPosition[1] ||
+        cfg.position[2] !== existing.lastSyncedPosition[2];
+      const rotChanged = cfg.rotationYDeg !== existing.lastSyncedRotationYDeg;
+
       existing.config = cfg;
-      // Preserve controller-driven live position in third_person mode unless asset changed
-      if (cfg.controllerMode !== "third_person") {
+      // Preserve live controller/AI positions unless user explicitly changed spawn coordinates in editor
+      if (cfg.controllerMode !== "third_person" && (posChanged || rotChanged)) {
         existing.container.position.set(cfg.position[0], cfg.position[1], cfg.position[2]);
         existing.container.rotation.y = THREE.MathUtils.degToRad(cfg.rotationYDeg);
+        existing.lastSyncedPosition = [...cfg.position];
+        existing.lastSyncedRotationYDeg = cfg.rotationYDeg;
       }
       existing.container.scale.setScalar(cfg.scale || 1);
 
@@ -150,6 +169,8 @@ export class VrmCharacterManager {
       proceduralAnimator: new ProceduralAnimator(),
       attachmentManager: new BoneAttachmentManager(this.shaderRegistry),
       loadedAssetId: "",
+      lastSyncedPosition: [...cfg.position],
+      lastSyncedRotationYDeg: cfg.rotationYDeg,
       blinkTimer: Math.random() * 3,
       talkingIntensity: 0,
       getBone: (boneName: VrmBoneName) => {

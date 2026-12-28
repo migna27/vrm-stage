@@ -36,6 +36,7 @@ export function validateProject(project: unknown): ValidationIssue[] {
 
   const assetIds = new Set((p.assets ?? []).map((a) => a.id));
   const cinematicIds = new Set((p.cinematics ?? []).map((c) => c.id));
+  const questIds = new Set((p.quests ?? []).map((q) => q.id));
 
   for (const scene of p.scenes ?? []) {
     for (const char of scene.characters ?? []) {
@@ -68,6 +69,29 @@ export function validateProject(project: unknown): ValidationIssue[] {
           message: `El salto apunta a un nodo inexistente: '${node.targetNodeId}'.`
         });
       }
+      if (node.type === "branch") {
+        if (!nodeIds.has(node.trueNodeId)) {
+          issues.push({
+            path: `$.dialogues.${dlg.id}.${node.id}.trueNodeId`,
+            severity: "error",
+            message: `La rama verdadera apunta a un nodo inexistente: '${node.trueNodeId}'.`
+          });
+        }
+        if (node.falseNodeId && !nodeIds.has(node.falseNodeId)) {
+          issues.push({
+            path: `$.dialogues.${dlg.id}.${node.id}.falseNodeId`,
+            severity: "error",
+            message: `La rama falsa apunta a un nodo inexistente: '${node.falseNodeId}'.`
+          });
+        }
+      }
+      if (node.type === "quest" && !questIds.has(node.questId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.questId`,
+          severity: "error",
+          message: `La misión '${node.questId}' no existe en quests.`
+        });
+      }
       if (node.type === "play_cinematic" && !cinematicIds.has(node.cinematicId)) {
         issues.push({
           path: `$.dialogues.${dlg.id}.${node.id}`,
@@ -93,6 +117,43 @@ export function validateProject(project: unknown): ValidationIssue[] {
           }
         }
       }
+    }
+  }
+
+  for (const fsm of p.stateMachines ?? []) {
+    const stateIds = new Set(fsm.states.map((s) => s.id));
+    if (!stateIds.has(fsm.initialStateId)) {
+      issues.push({
+        path: `$.stateMachines.${fsm.id}.initialStateId`,
+        severity: "error",
+        message: `El estado inicial '${fsm.initialStateId}' no existe en la FSM '${fsm.name}'.`
+      });
+    }
+    for (const tr of fsm.transitions) {
+      if (tr.fromStateId !== "*" && !stateIds.has(tr.fromStateId)) {
+        issues.push({
+          path: `$.stateMachines.${fsm.id}.transitions.${tr.id}.fromStateId`,
+          severity: "error",
+          message: `Transición desde estado inexistente: '${tr.fromStateId}'.`
+        });
+      }
+      if (!stateIds.has(tr.toStateId)) {
+        issues.push({
+          path: `$.stateMachines.${fsm.id}.transitions.${tr.id}.toStateId`,
+          severity: "error",
+          message: `Transición hacia estado inexistente: '${tr.toStateId}'.`
+        });
+      }
+    }
+  }
+
+  for (const nn of p.neuralBehaviors ?? []) {
+    if (nn.backend === "onnx_asset" && (!nn.onnxAssetId || !assetIds.has(nn.onnxAssetId))) {
+      issues.push({
+        path: `$.neuralBehaviors.${nn.id}.onnxAssetId`,
+        severity: "warning",
+        message: `El modelo ONNX '${String(nn.onnxAssetId ?? "")}' no se encuentra en assets.`
+      });
     }
   }
 

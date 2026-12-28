@@ -1,7 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { FastForward, History, X } from "lucide-react";
-import type { ControllerMode, DialogueChoice, ScreenFadeMode } from "@vrmstage/project-schema";
-import type { BacklogEntry, DialogueDisplayState } from "@vrmstage/engine-core";
+import { CheckCircle2, FastForward, History, ScrollText, X } from "lucide-react";
+import type {
+  ControllerMode,
+  DialogueChoice,
+  QuestDefinition,
+  ScreenFadeMode
+} from "@vrmstage/project-schema";
+import type {
+  BacklogEntry,
+  DialogueDisplayState,
+  GameNotification
+} from "@vrmstage/engine-core";
 
 interface Props {
   dialogue: DialogueDisplayState;
@@ -9,6 +18,9 @@ interface Props {
   screenFade: ScreenFadeMode;
   videoOverlay: { active: boolean; url?: string };
   controllerMode: ControllerMode;
+  quests?: QuestDefinition[];
+  notifications?: GameNotification[];
+  showHud?: boolean;
   onAdvance: () => void;
   onChoose: (choice: DialogueChoice) => void;
   onTalkingChange: (speakerId: string | undefined, talking: boolean) => void;
@@ -21,6 +33,9 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   screenFade,
   videoOverlay,
   controllerMode,
+  quests = [],
+  notifications = [],
+  showHud = false,
   onAdvance,
   onChoose,
   onTalkingChange,
@@ -75,6 +90,8 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     }
   };
 
+  const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
+
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between">
       {/* Screen Fade Layer */}
@@ -100,16 +117,69 @@ export const VisualNovelOverlay: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 3rd-Person Controls HUD */}
-      {controllerMode === "third_person" && (
-        <div className="pointer-events-auto m-3 flex items-center gap-3 self-start rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-2 text-xs text-slate-100 backdrop-blur-md">
-          <span className="font-semibold text-sky-300">Modo 3ª Persona</span>
-          <span className="text-slate-300">WASD / Flechas: Caminar · Shift: Correr · Espacio: Saltar · Mouse: Girar Cámara</span>
-          {onReturnToStage && (
-            <button className="studio-btn py-1 text-[11px]" onClick={onReturnToStage}>
-              Volver a Escenario VN
-            </button>
+      {/* Top HUD row: 3rd Person controls + Quest Tracker */}
+      <div className="flex items-start justify-between gap-3 p-3">
+        <div>
+          {controllerMode === "third_person" && (
+            <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-2 text-xs text-slate-100 backdrop-blur-md">
+              <span className="font-semibold text-sky-300">Modo 3ª Persona</span>
+              <span className="text-slate-300">WASD: Caminar · Shift: Correr · Espacio: Saltar</span>
+              {onReturnToStage && (
+                <button className="studio-btn py-1 text-[11px]" onClick={onReturnToStage}>
+                  Volver a Escenario VN
+                </button>
+              )}
+            </div>
           )}
+        </div>
+
+        {/* Quest Tracker HUD */}
+        {(showHud || dialogue.active || controllerMode === "third_person") && trackedQuests.length > 0 && (
+          <div className="w-60 space-y-2 rounded-xl border border-amber-400/35 bg-slate-950/78 p-2.5 text-[11px] shadow-lg backdrop-blur-md">
+            <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+              <ScrollText className="h-3.5 w-3.5" /> Misiones
+            </div>
+            {trackedQuests.map((q) => (
+              <div key={q.id} className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-100">
+                  <span className={q.status === "completed" ? "text-emerald-300 line-through" : ""}>
+                    {q.title}
+                  </span>
+                  {q.status === "completed" && (
+                    <span className="text-[9px] font-bold uppercase text-emerald-400">Listo</span>
+                  )}
+                </div>
+                {q.objectives.map((obj) => (
+                  <div key={obj.id} className="flex items-center gap-1.5 text-[10px]">
+                    <CheckCircle2
+                      className={`h-3 w-3 shrink-0 ${obj.completed ? "text-emerald-400" : "text-slate-500"}`}
+                    />
+                    <span className={obj.completed ? "text-emerald-200/80 line-through" : "text-slate-300"}>
+                      {obj.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Game Event / Quest Notifications */}
+      {notifications.length > 0 && (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-40 flex -translate-x-1/2 flex-col items-center gap-1.5">
+          {notifications.map((n) => (
+            <div
+              key={n.id}
+              className={`rounded-full border px-4 py-1 text-xs font-semibold shadow-lg backdrop-blur-md ${
+                n.kind === "quest"
+                  ? "border-amber-400/50 bg-amber-950/85 text-amber-200"
+                  : "border-fuchsia-400/50 bg-fuchsia-950/85 text-fuchsia-200"
+              }`}
+            >
+              {n.message}
+            </div>
+          ))}
         </div>
       )}
 

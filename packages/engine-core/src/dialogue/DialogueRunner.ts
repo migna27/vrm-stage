@@ -1,7 +1,9 @@
 import type {
+  ConditionExpr,
   DialogueChoice,
   DialogueGraph,
-  DialogueNode
+  DialogueNode,
+  VariableMutation
 } from "@vrmstage/project-schema";
 import type { DialogueDisplayState } from "../EventBus.js";
 
@@ -12,7 +14,10 @@ export interface DialogueActionHandler {
   onEffect: (node: Extract<DialogueNode, { type: "effect" }>) => void;
   onPlayCinematic: (cinematicId: string, onDone: () => void) => void;
   onSwitchMode: (node: Extract<DialogueNode, { type: "switch_mode" }>) => void;
-  onEnd?: () => void;
+  onCheckCondition?: (condition: ConditionExpr) => boolean;
+  onMutateVariable?: (mutation: VariableMutation) => void;
+  onQuestAction?: (node: Extract<DialogueNode, { type: "quest" }>) => void;
+  onEnd?: (dialogueId?: string) => void;
 }
 
 export interface BacklogEntry {
@@ -81,9 +86,10 @@ export class DialogueRunner {
     while (guard++ < 64) {
       this.index++;
       if (this.index >= this.graph.nodes.length) {
+        const finishedId = this.graph.id;
         this.active = false;
         this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
-        this.handler.onEnd?.();
+        this.handler.onEnd?.(finishedId);
         return;
       }
 
@@ -109,15 +115,23 @@ export class DialogueRunner {
           });
           return;
 
-        case "choice":
+        case "choice": {
+          const visibleChoices = node.choices.filter((ch) => {
+            if (!ch.condition || !this.handler.onCheckCondition) return true;
+            return this.handler.onCheckCondition(ch.condition);
+          });
+          if (visibleChoices.length === 0) {
+            break;
+          }
           this.waitingForChoice = true;
           this.handler.onDisplay({
             active: true,
             speakerName: "",
             text: node.prompt ?? "Elige una opción:",
-            choices: node.choices
+            choices: visibleChoices
           });
           return;
+        }
 
         case "camera":
           this.handler.onCamera(node);
@@ -129,6 +143,32 @@ export class DialogueRunner {
 
         case "effect":
           this.handler.onEffect(node);
+          break;
+
+        case "set_var":
+          this.handler.onMutateVariable?.({
+            variable: node.variable,
+            op: node.op,
+            value: node.value
+          });
+          break;
+
+        case "branch": {
+          const pass = this.handler.onCheckCondition
+            ? this.handler.onCheckCondition(node.condition)
+            : false;
+          const destId = pass ? node.trueNodeId : node.falseNodeId;
+          if (destId) {
+            const targetIdx = this.graph.nodes.findIndex((n) => n.id === destId);
+            if (targetIdx >= 0) {
+              this.index = targetIdx - 1;
+            }
+          }
+          break;
+        }
+
+        case "quest":
+          this.handler.onQuestAction?.(node);
           break;
 
         case "switch_mode":
@@ -163,6 +203,12 @@ export class DialogueRunner {
   choose(choice: DialogueChoice): void {
     if (!this.active || !this.graph || !this.waitingForChoice) return;
     this.waitingForChoice = false;
+
+    if (choice.setVars) {
+      for (const mut of choice.setVars) {
+        this.handler.onMutateVariable?.(mut);
+      }
+    }
 
     if (choice.switchMode) {
       this.handler.onSwitchMode({
