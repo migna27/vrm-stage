@@ -83,6 +83,7 @@ export class VRMStageEngine {
   private onCinematicCompleteCallback: (() => void) | null = null;
   private notifCounter = 1;
   private desiredGizmoTarget: GizmoTarget = null;
+  private showColliderHelpers = true;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -375,6 +376,10 @@ export class VRMStageEngine {
     if (!scene) return;
 
     this.physics.configure(scene.physics);
+    this.lightingAndEffects.syncColliderHelpers(
+      scene.physics.colliders,
+      this.showColliderHelpers
+    );
     this.characters.syncCharacters(scene.characters, project.assets);
     this.lightingAndEffects.setStagePreset(scene.stagePreset ?? "cyber_plaza");
     this.lightingAndEffects.applyLighting(scene.lighting);
@@ -400,6 +405,14 @@ export class VRMStageEngine {
     if (!this.gizmo.isDragging()) {
       this.refreshGizmoAttachment();
     }
+  }
+
+  setShowColliderHelpers(visible: boolean): void {
+    this.showColliderHelpers = visible;
+    this.lightingAndEffects.syncColliderHelpers(
+      this.activeScene?.physics.colliders ?? [],
+      this.showColliderHelpers
+    );
   }
 
   setGizmoMode(mode: GizmoMode): void {
@@ -498,6 +511,7 @@ export class VRMStageEngine {
     const graph = this.project.dialogues.find((d) => d.id === id) ?? this.project.dialogues[0];
     if (!graph) return;
     this.gizmo.detach();
+    this.lightingAndEffects.syncColliderHelpers([], false);
     this.dialogueRunner.start(graph);
   }
 

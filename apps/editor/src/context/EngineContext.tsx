@@ -35,6 +35,7 @@ export interface EngineContextValue {
   neuralTelemetry: Record<string, NeuralTelemetryEvent>;
   environmentStats: EnvironmentStats | null;
   audioMuted: boolean;
+  showColliderHelpers: boolean;
   saveSlots: SaveSlotEntry[];
 
   togglePlay: () => void;
@@ -54,6 +55,7 @@ export interface EngineContextValue {
   forceFsmState: (charId: string, stateId: string) => void;
   syncResetCamera: (project: VRMStageProject) => void;
   toggleAudioMute: () => void;
+  setShowColliderHelpers: (visible: boolean) => void;
   playSfx: (sfx: SfxPresetId) => void;
   playVoiceBlip: (speakerName?: string) => void;
   refreshSaveSlots: () => void;
@@ -101,6 +103,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [audioMuted, setAudioMuted] = useState(false);
+  const [showColliderHelpers, setShowColliderHelpersState] = useState(true);
   const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
   const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
   const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
@@ -186,6 +189,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     engineRef.current?.syncProject(project, false);
   }, [project]);
+
+  useEffect(() => {
+    engineRef.current?.setShowColliderHelpers(!isPlaying && showColliderHelpers);
+  }, [isPlaying, showColliderHelpers, project.activeSceneId, project.scenes]);
 
   // Synchronize 3D Transform Gizmo mode and target
   useEffect(() => {
@@ -410,6 +417,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const setShowColliderHelpers = useCallback((visible: boolean) => {
+    setShowColliderHelpersState(visible);
+  }, []);
+
   const value = useMemo<EngineContextValue>(
     () => ({
       viewportRef,
@@ -425,6 +436,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       neuralTelemetry,
       environmentStats,
       audioMuted,
+      showColliderHelpers,
       saveSlots,
       togglePlay,
       toggleThirdPerson,
@@ -443,6 +455,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       forceFsmState,
       syncResetCamera,
       toggleAudioMute,
+      setShowColliderHelpers,
       playSfx,
       playVoiceBlip,
       refreshSaveSlots,
@@ -462,6 +475,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       neuralTelemetry,
       environmentStats,
       audioMuted,
+      showColliderHelpers,
       saveSlots,
       togglePlay,
       toggleThirdPerson,
@@ -480,6 +494,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       forceFsmState,
       syncResetCamera,
       toggleAudioMute,
+      setShowColliderHelpers,
       playSfx,
       playVoiceBlip,
       refreshSaveSlots,

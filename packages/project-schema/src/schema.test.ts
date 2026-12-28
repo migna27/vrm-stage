@@ -5,6 +5,7 @@ import { validateProject } from "./validate.js";
 import { createFsmFromPreset } from "./presets.js";
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
 import { createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
+import { POSE_EDITABLE_BONES, POSE_PRESET_LIST } from "./poses.js";
 
 describe("@vrmstage/project-schema", () => {
   it("validates the built-in Phase 2 sample project with zero errors", () => {
@@ -243,5 +244,20 @@ Hana [happy]: "¡Escucha la música!"
     const issues = validateProject(project);
     expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_scene_a"))).toBe(true);
     expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_scene_b"))).toBe(true);
+  });
+
+  it("exposes 6 curated pose presets, 11 editable bones, and validates poseOverrides/customPoses", () => {
+    expect(POSE_PRESET_LIST).toHaveLength(6);
+    expect(POSE_EDITABLE_BONES).toHaveLength(11);
+    const ids = new Set(POSE_PRESET_LIST.map((p) => p.id));
+    expect(ids.size).toBe(6);
+
+    const project = createSampleProject();
+    const char = project.scenes[0].characters[0];
+    char.poseOverrides = { ...POSE_PRESET_LIST[1].bones };
+    char.customPoses = [
+      { id: "pose_custom_1", name: "Mi Pose", bones: { head: [10, -15, 0] } }
+    ];
+    expect(validateProject(project).filter((i) => i.severity === "error")).toHaveLength(0);
   });
 });

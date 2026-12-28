@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { ProceduralAnimName, VrmBoneName } from "@vrmstage/project-schema";
+import type { ProceduralAnimName, Vec3, VrmBoneName } from "@vrmstage/project-schema";
 
 export type BoneLookup = (bone: VrmBoneName) => THREE.Object3D | null;
 
@@ -148,7 +148,13 @@ export class ProceduralAnimator {
     this.baseHipsY = null;
   }
 
-  update(animName: string, dt: number, getBone: BoneLookup, isVrm: boolean): void {
+  update(
+    animName: string,
+    dt: number,
+    getBone: BoneLookup,
+    isVrm: boolean,
+    poseOverrides?: Partial<Record<VrmBoneName, Vec3>>
+  ): void {
     this.time += dt;
     const { bones, hipsOffsetY } = computePose(animName, this.time, isVrm);
     const blend = 1 - Math.exp(-dt * 10);
@@ -161,7 +167,8 @@ export class ProceduralAnimator {
       hips.position.y = THREE.MathUtils.lerp(hips.position.y, this.baseHipsY + hipsOffsetY, blend);
     }
 
-    const boneKeys: VrmBoneName[] = [
+    const boneKeys = new Set<VrmBoneName>([
+      "hips",
       "spine",
       "chest",
       "neck",
@@ -174,15 +181,24 @@ export class ProceduralAnimator {
       "rightUpperLeg",
       "leftLowerLeg",
       "rightLowerLeg"
-    ];
+    ]);
+    if (poseOverrides) {
+      for (const k of Object.keys(poseOverrides) as VrmBoneName[]) {
+        boneKeys.add(k);
+      }
+    }
 
     for (const key of boneKeys) {
       const node = getBone(key);
       if (!node) continue;
       const target = bones[key] ?? {};
-      node.rotation.x = THREE.MathUtils.lerp(node.rotation.x, target.x ?? 0, blend);
-      node.rotation.y = THREE.MathUtils.lerp(node.rotation.y, target.y ?? 0, blend);
-      node.rotation.z = THREE.MathUtils.lerp(node.rotation.z, target.z ?? 0, blend);
+      const ov = poseOverrides?.[key];
+      const ox = ov ? THREE.MathUtils.degToRad(ov[0]) : 0;
+      const oy = ov ? THREE.MathUtils.degToRad(ov[1]) : 0;
+      const oz = ov ? THREE.MathUtils.degToRad(ov[2]) : 0;
+      node.rotation.x = THREE.MathUtils.lerp(node.rotation.x, (target.x ?? 0) + ox, blend);
+      node.rotation.y = THREE.MathUtils.lerp(node.rotation.y, (target.y ?? 0) + oy, blend);
+      node.rotation.z = THREE.MathUtils.lerp(node.rotation.z, (target.z ?? 0) + oz, blend);
     }
   }
 }

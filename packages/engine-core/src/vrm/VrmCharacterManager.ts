@@ -387,7 +387,13 @@ export class VrmCharacterManager {
         if (rt.activeVrmaKey && rt.mixer) {
           rt.mixer.update(dt);
         } else {
-          rt.proceduralAnimator.update(rt.config.animation, dt, rt.getBone, true);
+          rt.proceduralAnimator.update(
+            rt.config.animation,
+            dt,
+            rt.getBone,
+            true,
+            rt.config.poseOverrides
+          );
         }
 
         // LookAt camera if enabled
@@ -415,7 +421,13 @@ export class VrmCharacterManager {
 
         rt.vrm.update(dt);
       } else if (rt.demoRig) {
-        rt.proceduralAnimator.update(rt.config.animation, dt, rt.getBone, false);
+        rt.proceduralAnimator.update(
+          rt.config.animation,
+          dt,
+          rt.getBone,
+          false,
+          rt.config.poseOverrides
+        );
         rt.demoRig.setBlink(blink);
         rt.demoRig.setMouthOpen(mouthOpen);
       }
