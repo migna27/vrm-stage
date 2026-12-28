@@ -65,16 +65,3 @@ pnpm build        # Compilar paquetes, runtimes del player y editor
 pnpm tauri:dev    # App de escritorio Tauri v2
 pnpm tauri:build  # Generar instaladores nativos
 ```
-
-## Publicar una Release (Auto-Update)
-
-1. Actualiza `version` en:
-   - `apps/editor/package.json`
-   - `apps/editor/src-tauri/tauri.conf.json`
-   - `apps/editor/src-tauri/Cargo.toml`
-2. Crea y empuja un tag `v*`:
-   ```bash
-   git tag -a v0.2.0 -m "VRMStage v0.2.0"
-   git push origin v0.2.0
-   ```
-3. GitHub Actions (`build-desktop.yml`) compila y firma los instaladores para Linux, Windows y macOS con `TAURI_SIGNING_PRIVATE_KEY`, publica el release y genera `latest.json`.
