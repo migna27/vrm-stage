@@ -1,0 +1,68 @@
+name: Weekly Release
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.detect.outputs.should_release }}
+      version: ${{ steps.detect.outputs.version }}
+      tag: ${{ steps.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - name: Detect next release version
+        id: detect
+        run: node scripts/bump-version.mjs --detect-next >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.detect.outputs.should_release == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Bump version across workspace
+        if: steps.detect.outputs.should_release == 'true'
+        run: node scripts/bump-version.mjs --apply "${{ steps.detect.outputs.version }}"
+
+      - name: Verify typecheck, tests, and build
+        if: steps.detect.outputs.should_release == 'true'
+        run: pnpm typecheck && pnpm test && pnpm build
+
+      - name: Commit version bump and push tag
+        if: steps.detect.outputs.should_release == 'true'
+        env:
+          NEXT_VERSION: ${{ steps.detect.outputs.version }}
+          NEXT_TAG: ${{ steps.detect.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json packages/*/package.json apps/*/package.json apps/editor/src-tauri/tauri.conf.json apps/editor/src-tauri/Cargo.toml
+          git commit -m "chore(release): ${NEXT_TAG}"
+          git tag -a "${NEXT_TAG}" -m "VRMStage ${NEXT_TAG}"
+          git push origin main
+          git push origin "${NEXT_TAG}"
+
+  build-and-publish:
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    uses: ./.github/workflows/build-desktop.yml
+    with:
+      release_tag: ${{ needs.prepare-release.outputs.tag }}
+      ref: ${{ needs.prepare-release.outputs.tag }}
+    secrets: inherit
