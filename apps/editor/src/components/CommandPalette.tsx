@@ -1,0 +1,328 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Camera,
+  Command,
+  Package,
+  PanelLeft,
+  Play,
+  Redo2,
+  Save,
+  Search,
+  Sparkles,
+  Sun,
+  Undo2,
+  Gamepad2,
+  BrainCircuit
+} from "lucide-react";
+import type { LightingPresetId, StagePresetId } from "@vrmstage/project-schema";
+import { useProjectStore } from "../store/useProjectStore";
+import { useEngine } from "../context/EngineContext";
+import { STUDIO_PANEL_REGISTRY } from "../patterns/PanelRegistry";
+import { PlatformBridge } from "../platform/PlatformBridge";
+
+export interface PaletteCommand {
+  id: string;
+  category: "Navegación" | "Cámara" | "Escena e Iluminación" | "Edición y Proyecto" | "Simulación";
+  label: string;
+  hint?: string;
+  icon: React.ReactNode;
+  disabled?: boolean;
+  run: () => void;
+}
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  onOpenExport: () => void;
+  extraCommands?: PaletteCommand[];
+}
+
+const LIGHTING_ITEMS: { id: LightingPresetId; label: string }[] = [
+  { id: "sunny_day", label: "Día Soleado" },
+  { id: "anime_sunset", label: "Atardecer Anime" },
+  { id: "neon_night", label: "Noche Neón" },
+  { id: "studio", label: "Estudio VRM" },
+  { id: "dramatic", label: "Dramático" }
+];
+
+const STAGE_ITEMS: { id: StagePresetId; label: string }[] = [
+  { id: "cyber_plaza", label: "Plaza Cyber" },
+  { id: "shrine_garden", label: "Jardín Torii" },
+  { id: "studio_cyclorama", label: "Estudio Foto" },
+  { id: "minimal_grid", label: "Grilla Mínima" }
+];
+
+export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, extraCommands = [] }) => {
+  const {
+    project,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    isPlaying,
+    aiSimulationActive,
+    sidebarCollapsed,
+    setActiveTab,
+    setStatusMessage,
+    undo,
+    redo,
+    toggleSidebar,
+    applyLightingPreset,
+    updateActiveScene
+  } = useProjectStore();
+  const { togglePlay, toggleThirdPerson, toggleAiSimulation, applyQuickCamera } = useEngine();
+
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const commands = useMemo<PaletteCommand[]>(() => {
+    const navCmds: PaletteCommand[] = STUDIO_PANEL_REGISTRY.map((panel) => ({
+      id: `nav:${panel.id}`,
+      category: "Navegación",
+      label: `Ir a ${panel.label}`,
+      hint: panel.shortcut,
+      icon: panel.icon,
+      run: () => setActiveTab(panel.id)
+    }));
+
+    const cameraCmds: PaletteCommand[] = [
+      { id: "cam:closeup", category: "Cámara", label: "Cámara: Primer Plano (Rostro)", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("closeup") },
+      { id: "cam:medium", category: "Cámara", label: "Cámara: Plano Medio", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("medium") },
+      { id: "cam:wide", category: "Cámara", label: "Cámara: Plano General", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("wide") },
+      { id: "cam:over_shoulder", category: "Cámara", label: "Cámara: Sobre el Hombro", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("over_shoulder") }
+    ];
+
+    const sceneCmds: PaletteCommand[] = [
+      ...LIGHTING_ITEMS.map((l) => ({
+        id: `light:${l.id}`,
+        category: "Escena e Iluminación" as const,
+        label: `Iluminación: ${l.label}`,
+        icon: <Sun className="h-3.5 w-3.5 text-amber-300" />,
+        run: () => applyLightingPreset(l.id)
+      })),
+      ...STAGE_ITEMS.map((st) => ({
+        id: `stage:${st.id}`,
+        category: "Escena e Iluminación" as const,
+        label: `Escenario Base: ${st.label}`,
+        icon: <Sparkles className="h-3.5 w-3.5 text-indigo-300" />,
+        run: () => updateActiveScene((s) => ({ ...s, stagePreset: st.id }))
+      }))
+    ];
+
+    const editCmds: PaletteCommand[] = [
+      {
+        id: "edit:undo",
+        category: "Edición y Proyecto",
+        label: undoLabel ? `Deshacer: ${undoLabel}` : "Deshacer",
+        hint: "Ctrl+Z",
+        disabled: !canUndo,
+        icon: <Undo2 className="h-3.5 w-3.5" />,
+        run: undo
+      },
+      {
+        id: "edit:redo",
+        category: "Edición y Proyecto",
+        label: redoLabel ? `Rehacer: ${redoLabel}` : "Rehacer",
+        hint: "Ctrl+Shift+Z",
+        disabled: !canRedo,
+        icon: <Redo2 className="h-3.5 w-3.5" />,
+        run: redo
+      },
+      {
+        id: "ui:sidebar",
+        category: "Edición y Proyecto",
+        label: sidebarCollapsed ? "Mostrar panel lateral" : "Ocultar panel lateral",
+        hint: "Ctrl+B",
+        icon: <PanelLeft className="h-3.5 w-3.5" />,
+        run: toggleSidebar
+      },
+      {
+        id: "proj:save",
+        category: "Edición y Proyecto",
+        label: "Guardar proyecto (.vrmproj.json)",
+        icon: <Save className="h-3.5 w-3.5" />,
+        run: () => {
+          void PlatformBridge.saveProjectJson(project).then((saved) =>
+            setStatusMessage(`Proyecto guardado: ${saved}`)
+          );
+        }
+      },
+      {
+        id: "proj:export",
+        category: "Edición y Proyecto",
+        label: "Exportar juego jugable",
+        icon: <Package className="h-3.5 w-3.5 text-sky-400" />,
+        run: onOpenExport
+      }
+    ];
+
+    const simCmds: PaletteCommand[] = [
+      {
+        id: "sim:play",
+        category: "Simulación",
+        label: isPlaying ? "Detener Novela Visual" : "Jugar Novela Visual (Playtest)",
+        icon: <Play className="h-3.5 w-3.5 text-sky-400" />,
+        run: togglePlay
+      },
+      {
+        id: "sim:3p",
+        category: "Simulación",
+        label: "Alternar modo 3ª Persona (WASD)",
+        icon: <Gamepad2 className="h-3.5 w-3.5 text-emerald-400" />,
+        run: toggleThirdPerson
+      },
+      {
+        id: "sim:ai",
+        category: "Simulación",
+        label: aiSimulationActive ? "Pausar simulación IA / FSM" : "Activar simulación IA / FSM en vivo",
+        icon: <BrainCircuit className="h-3.5 w-3.5 text-fuchsia-400" />,
+        run: toggleAiSimulation
+      }
+    ];
+
+    return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...editCmds, ...simCmds];
+  }, [
+    aiSimulationActive,
+    applyLightingPreset,
+    applyQuickCamera,
+    canRedo,
+    canUndo,
+    extraCommands,
+    isPlaying,
+    onOpenExport,
+    project,
+    redo,
+    redoLabel,
+    setActiveTab,
+    setStatusMessage,
+    sidebarCollapsed,
+    toggleAiSimulation,
+    togglePlay,
+    toggleSidebar,
+    toggleThirdPerson,
+    undo,
+    undoLabel,
+    updateActiveScene
+  ]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return commands;
+    return commands.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.category.toLowerCase().includes(q)
+    );
+  }, [commands, query]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setActiveIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 10);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex((idx) => Math.min(idx, Math.max(0, filtered.length - 1)));
+  }, [filtered.length]);
+
+  if (!open) return null;
+
+  const execute = (cmd: PaletteCommand | undefined) => {
+    if (!cmd || cmd.disabled) return;
+    cmd.run();
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/75 pt-20 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActiveIndex((i) => Math.min(filtered.length - 1, i + 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActiveIndex((i) => Math.max(0, i - 1));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            execute(filtered[activeIndex]);
+          }
+        }}
+      >
+        <div className="flex items-center gap-2 border-b border-slate-800 px-3.5 py-2.5">
+          <Search className="h-4 w-4 text-sky-400" />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+            }}
+            placeholder="Buscar comando, panel, preset o acción..."
+            className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 outline-none"
+          />
+          <kbd className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+            Esc
+          </kbd>
+        </div>
+
+        <div className="max-h-96 overflow-y-auto p-1.5">
+          {filtered.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500">
+              No se encontraron comandos para &quot;{query}&quot;.
+            </div>
+          ) : (
+            filtered.map((cmd, idx) => {
+              const selected = idx === activeIndex;
+              return (
+                <button
+                  key={cmd.id}
+                  type="button"
+                  disabled={cmd.disabled}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => execute(cmd)}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs transition ${
+                    cmd.disabled
+                      ? "cursor-not-allowed opacity-40"
+                      : selected
+                        ? "bg-sky-500/20 text-sky-100"
+                        : "text-slate-300 hover:bg-slate-800/70"
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="shrink-0 text-slate-400">{cmd.icon}</span>
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{cmd.label}</div>
+                      <div className="text-[10px] text-slate-500">{cmd.category}</div>
+                    </div>
+                  </div>
+                  {cmd.hint && (
+                    <kbd className="shrink-0 rounded border border-slate-700/80 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                      {cmd.hint}
+                    </kbd>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950/60 px-3.5 py-1.5 text-[10px] text-slate-500">
+          <span className="flex items-center gap-1">
+            <Command className="h-3 w-3" /> Paleta de Comandos VRMStage
+          </span>
+          <span>↑↓ navegar · Enter ejecutar · Esc cerrar</span>
+        </div>
+      </div>
+    </div>
+  );
+};

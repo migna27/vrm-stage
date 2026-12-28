@@ -1,12 +1,17 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   FolderOpen,
   Gamepad2,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
+  Redo2,
   Save,
+  Search,
   Sparkles,
-  Square
+  Square,
+  Undo2
 } from "lucide-react";
 import type {
   AspectRatioPreset,
@@ -22,6 +27,13 @@ import { EngineProvider, useEngine } from "./context/EngineContext";
 import { getPanelDescriptor, STUDIO_PANEL_REGISTRY } from "./patterns/PanelRegistry";
 import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
 import { ExportModal } from "./components/ExportModal";
+import { CommandPalette } from "./components/CommandPalette";
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
+}
 
 const StudioShell: React.FC = () => {
   const {
@@ -31,8 +43,16 @@ const StudioShell: React.FC = () => {
     isPlaying,
     fps,
     statusMessage,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    sidebarCollapsed,
     setActiveTab,
     setStatusMessage,
+    undo,
+    redo,
+    toggleSidebar,
     loadProject,
     updateMetaTitle,
     updateRenderSettings,
@@ -61,12 +81,43 @@ const StudioShell: React.FC = () => {
   const openProjectInputRef = useRef<HTMLInputElement>(null);
   const [dragHover, setDragHover] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
     activeScene?.characters.find((c) => c.id === selectedCharacterId) ?? activeScene?.characters[0];
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
   const activePanel = getPanelDescriptor(activeTab);
+
+  // Global keyboard shortcuts (Ctrl+K, Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Ctrl+B)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if (isTypingTarget(e.target)) return;
+
+      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if (mod && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y")) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [redo, toggleSidebar, undo]);
 
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -120,17 +171,49 @@ const StudioShell: React.FC = () => {
     >
       {/* TOP STUDIO BAR */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/95 px-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            className="studio-btn px-2 py-1"
+            title={sidebarCollapsed ? "Mostrar panel lateral (Ctrl+B)" : "Ocultar panel lateral (Ctrl+B)"}
+            onClick={toggleSidebar}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-3.5 w-3.5 text-sky-400" />
+            ) : (
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            )}
+          </button>
+
           <div className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500/20 to-indigo-500/20 px-2.5 py-1 ring-1 ring-sky-400/30">
             <Sparkles className="h-4 w-4 text-sky-400" />
             <span className="text-xs font-extrabold tracking-wide text-sky-200">VRMStage</span>
           </div>
+
           <input
             value={project.meta.title}
             onChange={(e) => updateMetaTitle(e.target.value)}
-            className="w-44 rounded bg-transparent px-1.5 py-1 text-xs font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800"
+            className="w-36 rounded bg-transparent px-1.5 py-1 text-xs font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800 xl:w-44"
             title="Título del proyecto"
           />
+
+          <div className="hidden items-center gap-1 sm:flex">
+            <button
+              className="studio-btn px-2 py-1 disabled:opacity-40"
+              disabled={!canUndo}
+              title={undoLabel ? `Deshacer: ${undoLabel} (Ctrl+Z)` : "Deshacer (Ctrl+Z)"}
+              onClick={undo}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              className="studio-btn px-2 py-1 disabled:opacity-40"
+              disabled={!canRedo}
+              title={redoLabel ? `Rehacer: ${redoLabel} (Ctrl+Shift+Z)` : "Rehacer (Ctrl+Shift+Z)"}
+              onClick={redo}
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Play / 3rd Person / Quick Camera Controls */}
@@ -155,9 +238,9 @@ const StudioShell: React.FC = () => {
             <Gamepad2 className="h-3.5 w-3.5" /> 3ª Persona
           </button>
 
-          <div className="mx-1 hidden h-5 w-px bg-slate-800 md:block" />
+          <div className="mx-1 hidden h-5 w-px bg-slate-800 xl:block" />
 
-          <div className="hidden items-center gap-1 md:flex">
+          <div className="hidden items-center gap-1 xl:flex">
             {(
               [
                 ["closeup", "Rostro"],
@@ -177,10 +260,22 @@ const StudioShell: React.FC = () => {
           </div>
         </div>
 
-        {/* GPU Resolution / Quality / Save / Export */}
+        {/* Palette / GPU Resolution / Quality / Save / Export */}
         <div className="flex items-center gap-1.5">
+          <button
+            className="studio-btn hidden items-center gap-1.5 py-1 text-[11px] text-slate-300 lg:flex"
+            title="Abrir Paleta de Comandos (Ctrl+K)"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Search className="h-3.5 w-3.5 text-sky-400" />
+            <span>Comandos</span>
+            <kbd className="rounded border border-slate-700 bg-slate-950 px-1 py-0.2 font-mono text-[9.5px] text-slate-400">
+              Ctrl+K
+            </kbd>
+          </button>
+
           <select
-            className="studio-input w-20 py-1 text-[11px]"
+            className="studio-input w-18 py-1 text-[11px]"
             title="Relación de aspecto"
             value={project.renderSettings.aspectRatio}
             onChange={(e) =>
@@ -194,7 +289,7 @@ const StudioShell: React.FC = () => {
           </select>
 
           <select
-            className="studio-input w-20 py-1 text-[11px]"
+            className="studio-input w-18 py-1 text-[11px]"
             title="Calidad GPU"
             value={project.renderSettings.quality}
             onChange={(e) => updateRenderSettings({ quality: e.target.value as QualityPreset })}
@@ -204,7 +299,7 @@ const StudioShell: React.FC = () => {
             <option value="low">Baja</option>
           </select>
 
-          <span className="hidden rounded bg-slate-950 px-2 py-1 font-mono text-[10px] text-emerald-400 lg:inline">
+          <span className="hidden rounded bg-slate-950 px-2 py-1 font-mono text-[10px] text-emerald-400 2xl:inline">
             {fps} FPS
           </span>
 
@@ -240,8 +335,8 @@ const StudioShell: React.FC = () => {
 
       {/* MAIN STUDIO WORKSPACE */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* LEFT STUDIO SIDEBAR (Hidden during Playtest for immersive preview) */}
-        {!isPlaying && (
+        {/* LEFT STUDIO SIDEBAR (Hidden during Playtest or when collapsed) */}
+        {!isPlaying && !sidebarCollapsed && (
           <aside className="flex w-[360px] shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/95">
             {/* Registry-driven Tabs */}
             <nav className="grid grid-cols-6 border-b border-slate-800 bg-slate-900/70 p-1">
@@ -317,6 +412,11 @@ const StudioShell: React.FC = () => {
       </div>
 
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenExport={() => setExportOpen(true)}
+      />
     </div>
   );
 };
