@@ -45,7 +45,7 @@ export const VRM_BONE_LIST: { id: VrmBoneName; label: string }[] = [
   { id: "leftFoot", label: "Pie Izq. (leftFoot)" }
 ];
 
-export type AssetKind = "vrm" | "glb" | "vrma" | "texture" | "video" | "shader" | "onnx";
+export type AssetKind = "vrm" | "glb" | "vrma" | "texture" | "video" | "shader" | "onnx" | "audio";
 
 export interface AssetEntry {
   id: string;
@@ -291,6 +291,39 @@ export interface CameraShot {
 
 export type ScreenFadeMode = "none" | "fade_black" | "fade_white" | "fade_in";
 
+export type BgmPresetId =
+  | "none"
+  | "anime_chill"
+  | "cyber_pulse"
+  | "shrine_breeze"
+  | "dramatic_tension";
+
+export type SfxPresetId =
+  | "chime"
+  | "confirm"
+  | "select"
+  | "quest_complete"
+  | "magic_sparkle"
+  | "whoosh"
+  | "footstep";
+
+export interface SceneAudioConfig {
+  bgmPreset: BgmPresetId;
+  bgmAssetId?: string;
+  bgmVolume: number;
+  sfxVolume: number;
+  voiceBlipEnabled: boolean;
+  muted?: boolean;
+}
+
+export const DEFAULT_SCENE_AUDIO: SceneAudioConfig = {
+  bgmPreset: "none",
+  bgmVolume: 0.45,
+  sfxVolume: 0.7,
+  voiceBlipEnabled: true,
+  muted: false
+};
+
 export interface CinematicStep {
   id: string;
   label: string;
@@ -315,6 +348,10 @@ export interface CinematicStep {
   text?: string;
   // video fields
   videoAssetId?: string;
+  // audio fields
+  sfx?: SfxPresetId;
+  bgm?: BgmPresetId;
+  audioAssetId?: string;
 }
 
 export interface CinematicChain {
@@ -384,6 +421,8 @@ export type GameAction =
   | { type: "set_particles"; sceneParticles: SceneParticlePreset }
   | { type: "set_anim"; characterId: string; animation: string; expression?: ExpressionPresetName }
   | { type: "set_fsm_state"; characterId: string; stateId: string }
+  | { type: "play_sfx"; sfx: SfxPresetId }
+  | { type: "set_bgm"; bgm: BgmPresetId }
   | { type: "notify"; message: string };
 
 export interface GameEventRule {
@@ -562,6 +601,13 @@ export type DialogueNode =
       action: "start" | "complete_objective" | "complete";
       questId: string;
       objectiveId?: string;
+    }
+  | {
+      id: string;
+      type: "audio";
+      bgm?: BgmPresetId;
+      sfx?: SfxPresetId;
+      audioAssetId?: string;
     };
 
 export interface DialogueGraph {
@@ -581,6 +627,7 @@ export interface SceneDefinition {
   postFx: PostFxConfig;
   sceneParticles: SceneParticlePreset;
   physics: PhysicsWorldConfig;
+  audio?: SceneAudioConfig;
   initialCamera: CameraShot;
   activeDialogueId: string;
 }
