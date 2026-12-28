@@ -3,3 +3,4 @@ export * from "./presets.js";
 export * from "./dsl.js";
 export * from "./sampleProject.js";
 export * from "./validate.js";
+export * from "./freePresets.js";
