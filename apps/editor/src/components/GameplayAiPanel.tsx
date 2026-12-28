@@ -38,6 +38,7 @@ import {
   StudioSegmentedControl,
   StudioSlider
 } from "./ui/StudioPrimitives";
+import { VisualNodeGraph } from "./VisualNodeGraph";
 
 function parseInputScalar(raw: string): GameVariableValue {
   if (raw === "true") return true;
@@ -69,7 +70,8 @@ export const GameplayAiPanel: React.FC = () => {
     neuralTelemetry,
     toggleAiSimulation,
     resetGameplayState,
-    triggerEvent
+    triggerEvent,
+    forceFsmState
   } = useEngine();
 
   const {
@@ -703,7 +705,56 @@ export const GameplayAiPanel: React.FC = () => {
             </div>
 
             {activeFsm && (
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-2 pt-1">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>Mapa Visual de Estados FSM</span>
+                    <span className="text-emerald-300">
+                      {aiSimulationActive ? "Clic en estado para forzar" : "Activa IA para ver pulso"}
+                    </span>
+                  </div>
+                  <VisualNodeGraph
+                    heightClass="h-44"
+                    nodes={activeFsm.states.map((st) => ({
+                      id: st.id,
+                      title: st.name,
+                      subtitle: `${st.behavior} · ${st.animation}`,
+                      badge: st.id === liveFsmState?.stateId ? "VIVO" : undefined,
+                      accent:
+                        st.behavior === "neural_decide"
+                          ? "fuchsia"
+                          : st.behavior === "patrol"
+                            ? "amber"
+                            : "sky",
+                      active: st.id === liveFsmState?.stateId
+                    }))}
+                    edges={activeFsm.transitions.map((tr) => {
+                      const label =
+                        tr.trigger.type === "player_distance"
+                          ? `Dist ${tr.trigger.op}${tr.trigger.distance}m`
+                          : tr.trigger.type === "timer"
+                            ? `Timer ${tr.trigger.seconds}s`
+                            : tr.trigger.type === "variable"
+                              ? `Var ${tr.trigger.condition.variable}`
+                              : `IA #${tr.trigger.actionIndex}`;
+                      return {
+                        id: tr.id,
+                        from: tr.fromStateId,
+                        to: tr.toStateId,
+                        label,
+                        highlight: tr.fromStateId === liveFsmState?.stateId
+                      };
+                    })}
+                    selectedNodeId={liveFsmState?.stateId ?? activeFsm.initialStateId}
+                    onSelectNode={(stateId) => {
+                      if (aiSimulationActive) {
+                        forceFsmState(targetCharId, stateId);
+                        setStatusMessage(`Estado FSM forzado a '${stateId}'.`);
+                      }
+                    }}
+                  />
+                </div>
+
                 <div className="flex items-center justify-between text-[10px] text-slate-400">
                   <span>Estados de {activeFsm.name}</span>
                   <label className="flex cursor-pointer items-center gap-1 text-slate-300">

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Code2, FileJson, LayoutList, Trash2 } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Code2, FileJson, GitBranch, LayoutList, Trash2 } from "lucide-react";
 import {
   parseStoryDSL,
   serializeStoryDSL,
@@ -10,10 +10,41 @@ import {
 } from "@vrmstage/project-schema";
 import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import { StudioCard, StudioSegmentedControl } from "./ui/StudioPrimitives";
+import {
+  VisualNodeGraph,
+  type GraphNodeAccent,
+  type VisualGraphEdge,
+  type VisualGraphNode
+} from "./VisualNodeGraph";
+
+function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
+  switch (type) {
+    case "say":
+      return "sky";
+    case "choice":
+      return "indigo";
+    case "camera":
+      return "purple";
+    case "effect":
+      return "amber";
+    case "set_var":
+      return "emerald";
+    case "branch":
+      return "fuchsia";
+    case "quest":
+      return "amber";
+    case "jump":
+      return "rose";
+    default:
+      return "sky";
+  }
+}
 
 export const DialogueHybridPanel: React.FC = () => {
   const { project, updateDialogueGraph, loadProject, setStatusMessage } = useProjectStore();
-  const [mode, setMode] = useState<"visual" | "dsl" | "json">("visual");
+  const [mode, setMode] = useState<"visual" | "graph" | "dsl" | "json">("visual");
+  const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const graph =
     project.dialogues.find((d) => d.id === activeScene?.activeDialogueId) ?? project.dialogues[0];
@@ -33,7 +64,114 @@ export const DialogueHybridPanel: React.FC = () => {
     }
   }, [mode, graph, project]);
 
+  const visualGraphData = useMemo<{ nodes: VisualGraphNode[]; edges: VisualGraphEdge[] }>(() => {
+    if (!graph) return { nodes: [], edges: [] };
+    const nodes: VisualGraphNode[] = graph.nodes.map((node) => {
+      let title = node.id;
+      let subtitle: string = node.type;
+      if (node.type === "say") {
+        title = node.speakerName;
+        subtitle = node.text;
+      } else if (node.type === "choice") {
+        title = "Decisión";
+        subtitle = `${node.choices.length} opciones`;
+      } else if (node.type === "camera") {
+        title = "Cámara";
+        subtitle = node.shot.preset;
+      } else if (node.type === "effect") {
+        title = "Luz / FX";
+        subtitle = node.lightPreset ?? node.sceneParticles ?? "Efecto";
+      } else if (node.type === "set_var") {
+        title = `Var ${node.variable}`;
+        subtitle = `${node.op} ${String(node.value)}`;
+      } else if (node.type === "branch") {
+        title = `Si ${node.condition.variable}`;
+        subtitle = `${node.condition.op} ${String(node.condition.value)}`;
+      } else if (node.type === "quest") {
+        title = `Misión`;
+        subtitle = `${node.action}: ${node.questId}`;
+      } else if (node.type === "jump") {
+        title = "Salto";
+        subtitle = `→ ${node.targetNodeId}`;
+      }
+      return {
+        id: node.id,
+        title,
+        subtitle,
+        badge: node.type,
+        accent: getDialogueNodeAccent(node.type)
+      };
+    });
+
+    const nodeIds = new Set(graph.nodes.map((n) => n.id));
+    const edges: VisualGraphEdge[] = [];
+    graph.nodes.forEach((node, idx) => {
+      const next = graph.nodes[idx + 1];
+      if (node.type === "choice") {
+        node.choices.forEach((ch, cIdx) => {
+          if (ch.targetNodeId && nodeIds.has(ch.targetNodeId)) {
+            edges.push({
+              id: `${node.id}_c_${cIdx}`,
+              from: node.id,
+              to: ch.targetNodeId,
+              label: ch.label.slice(0, 12),
+              highlight: true
+            });
+          } else if (next && !ch.targetCinematicId && !ch.switchMode) {
+            edges.push({
+              id: `${node.id}_cnext_${cIdx}`,
+              from: node.id,
+              to: next.id,
+              label: ch.label.slice(0, 10),
+              dashed: true
+            });
+          }
+        });
+      } else if (node.type === "branch") {
+        if (nodeIds.has(node.trueNodeId)) {
+          edges.push({
+            id: `${node.id}_true`,
+            from: node.id,
+            to: node.trueNodeId,
+            label: "Sí",
+            highlight: true
+          });
+        }
+        if (node.falseNodeId && nodeIds.has(node.falseNodeId)) {
+          edges.push({
+            id: `${node.id}_false`,
+            from: node.id,
+            to: node.falseNodeId,
+            label: "No",
+            dashed: true
+          });
+        }
+      } else if (node.type === "jump") {
+        if (nodeIds.has(node.targetNodeId)) {
+          edges.push({
+            id: `${node.id}_jmp`,
+            from: node.id,
+            to: node.targetNodeId,
+            label: "Salto"
+          });
+        }
+      } else if (next) {
+        edges.push({
+          id: `${node.id}_seq`,
+          from: node.id,
+          to: next.id
+        });
+      }
+    });
+
+    return { nodes, edges };
+  }, [graph]);
+
   if (!graph) return null;
+
+  const selectedGraphNode = selectedGraphNodeId
+    ? graph.nodes.find((n) => n.id === selectedGraphNodeId)
+    : undefined;
 
   const updateNodes = (nodes: DialogueNode[]) => {
     updateDialogueGraph({ ...graph, nodes });
@@ -135,38 +273,100 @@ export const DialogueHybridPanel: React.FC = () => {
   return (
     <div className="flex h-full flex-col gap-3 p-3">
       {/* Hybrid Mode Switcher */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/90 p-1">
-        <button
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
-            mode === "visual"
-              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-          onClick={() => setMode("visual")}
-        >
-          <LayoutList className="h-3.5 w-3.5" /> Visual
-        </button>
-        <button
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
-            mode === "dsl"
-              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-          onClick={() => setMode("dsl")}
-        >
-          <Code2 className="h-3.5 w-3.5" /> Script DSL
-        </button>
-        <button
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
-            mode === "json"
-              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-          onClick={() => setMode("json")}
-        >
-          <FileJson className="h-3.5 w-3.5" /> JSON
-        </button>
-      </div>
+      <StudioSegmentedControl
+        size="sm"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { id: "visual", label: "Visual", icon: <LayoutList className="h-3 w-3" /> },
+          { id: "graph", label: "Grafo", icon: <GitBranch className="h-3 w-3" /> },
+          { id: "dsl", label: "DSL", icon: <Code2 className="h-3 w-3" /> },
+          { id: "json", label: "JSON", icon: <FileJson className="h-3 w-3" /> }
+        ]}
+      />
+
+      {/* INTERACTIVE VISUAL NODE GRAPH */}
+      {mode === "graph" && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+          <div className="flex items-center justify-between text-[10.5px] text-slate-400">
+            <span>Arrastra para mover · Clic en nodo para inspeccionar</span>
+            <span className="font-mono text-sky-300">
+              {visualGraphData.nodes.length} nodos · {visualGraphData.edges.length} enlaces
+            </span>
+          </div>
+
+          <VisualNodeGraph
+            nodes={visualGraphData.nodes}
+            edges={visualGraphData.edges}
+            selectedNodeId={selectedGraphNodeId}
+            onSelectNode={setSelectedGraphNodeId}
+            heightClass="flex-1 min-h-[260px]"
+            emptyMessage="Añade nodos de diálogo o decisión en modo Visual para ver el flujo."
+          />
+
+          {selectedGraphNode && (
+            <StudioCard className="p-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase text-sky-300">
+                  {selectedGraphNode.type} · {selectedGraphNode.id}
+                </span>
+                <button
+                  type="button"
+                  className="studio-btn py-1 text-[10px]"
+                  onClick={() => setMode("visual")}
+                >
+                  Editar en Visual
+                </button>
+              </div>
+              {selectedGraphNode.type === "say" && (
+                <div className="text-slate-200">
+                  <strong>{selectedGraphNode.speakerName}:</strong> {selectedGraphNode.text}
+                </div>
+              )}
+              {selectedGraphNode.type === "choice" && (
+                <div className="space-y-1 text-[10.5px] text-slate-300">
+                  {selectedGraphNode.choices.map((ch) => (
+                    <div key={ch.id}>
+                      • {ch.label}{" "}
+                      <span className="text-sky-400">
+                        → {ch.targetNodeId ?? ch.targetCinematicId ?? ch.switchMode ?? "siguiente"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {selectedGraphNode.type === "branch" && (
+                <div className="text-slate-300">
+                  Si {selectedGraphNode.condition.variable} {selectedGraphNode.condition.op}{" "}
+                  {String(selectedGraphNode.condition.value)} →{" "}
+                  <strong className="text-emerald-300">{selectedGraphNode.trueNodeId}</strong>
+                </div>
+              )}
+              {selectedGraphNode.type === "quest" && (
+                <div className="text-slate-300">
+                  Misión: <strong>{selectedGraphNode.questId}</strong> ({selectedGraphNode.action})
+                </div>
+              )}
+              {selectedGraphNode.type === "set_var" && (
+                <div className="text-slate-300">
+                  {selectedGraphNode.variable} {selectedGraphNode.op} {String(selectedGraphNode.value)}
+                </div>
+              )}
+              {selectedGraphNode.type === "camera" && (
+                <div className="text-slate-300">
+                  Plano: {selectedGraphNode.shot.preset} ({selectedGraphNode.durationSec}s)
+                </div>
+              )}
+              {selectedGraphNode.type === "effect" && (
+                <div className="text-slate-300">
+                  Luz: {selectedGraphNode.lightPreset ?? "—"} · Partículas:{" "}
+                  {selectedGraphNode.sceneParticles ?? "—"}
+                </div>
+              )}
+            </StudioCard>
+          )}
+        </div>
+      )}
 
       {/* VISUAL BLOCK EDITOR */}
       {mode === "visual" && (
