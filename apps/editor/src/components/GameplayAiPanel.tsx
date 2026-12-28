@@ -25,25 +25,19 @@ import {
   type GameEventTrigger,
   type GameVariableValue,
   type LightingPresetId,
-  type QuestDefinition,
   type TinyMlpPresetId
 } from "@vrmstage/project-schema";
-import {
-  PROCEDURAL_ANIM_LIST,
-  type FsmStateChangeEvent,
-  type NeuralTelemetryEvent,
-  type VRMStageEngine
-} from "@vrmstage/engine-core";
+import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import { useEngine } from "../context/EngineContext";
 import { PlatformBridge } from "../platform/PlatformBridge";
-
-interface Props {
-  engineRef: React.RefObject<VRMStageEngine | null>;
-  runtimeVars: Record<string, GameVariableValue>;
-  runtimeQuests: QuestDefinition[];
-  fsmStates: Record<string, FsmStateChangeEvent>;
-  neuralTelemetry: Record<string, NeuralTelemetryEvent>;
-}
+import {
+  StudioBadge,
+  StudioCard,
+  StudioSectionTitle,
+  StudioSegmentedControl,
+  StudioSlider
+} from "./ui/StudioPrimitives";
 
 function parseInputScalar(raw: string): GameVariableValue {
   if (raw === "true") return true;
@@ -67,18 +61,21 @@ model = NpcBrain().eval()
 dummy = torch.zeros(1, 6)
 torch.onnx.export(model, dummy, "npc_brain.onnx", input_names=["input"], output_names=["logits"])`;
 
-export const GameplayAiPanel: React.FC<Props> = ({
-  engineRef,
-  runtimeVars,
-  runtimeQuests,
-  fsmStates,
-  neuralTelemetry
-}) => {
+export const GameplayAiPanel: React.FC = () => {
+  const {
+    runtimeVars,
+    runtimeQuests,
+    fsmStates,
+    neuralTelemetry,
+    toggleAiSimulation,
+    resetGameplayState,
+    triggerEvent
+  } = useEngine();
+
   const {
     project,
     selectedCharacterId,
     aiSimulationActive,
-    setAiSimulationActive,
     setProjectVariable,
     removeProjectVariable,
     addQuest,
@@ -118,16 +115,8 @@ export const GameplayAiPanel: React.FC<Props> = ({
   const liveFsmState = fsmStates[targetCharId];
   const liveTelemetry = activeNn ? neuralTelemetry[activeNn.id] : undefined;
 
-  const toggleAiSimulation = () => {
-    const next = !aiSimulationActive;
-    setAiSimulationActive(next);
-    engineRef.current?.setAiSimulationActive(next);
-    setStatusMessage(next ? "Simulación de FSM / IA activada en vivo." : "Simulación de IA pausada.");
-  };
-
   const handleResetPositions = () => {
-    engineRef.current?.resetGameplayState();
-    setStatusMessage("Escena, variables, misiones y estados FSM reiniciados.");
+    resetGameplayState();
   };
 
   const handleApplyFsmPreset = (preset: Exclude<FsmPresetId, "custom">) => {
@@ -140,8 +129,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
     const fsm = createFsmFromPreset(preset, targetCharId, nnId);
     upsertStateMachine(fsm);
     if (!aiSimulationActive) {
-      setAiSimulationActive(true);
-      engineRef.current?.setAiSimulationActive(true);
+      toggleAiSimulation();
     }
     setStatusMessage(`FSM '${fsm.name}' aplicada a ${targetCharId}.`);
   };
@@ -173,50 +161,26 @@ export const GameplayAiPanel: React.FC<Props> = ({
   return (
     <div className="flex h-full flex-col gap-3 p-3">
       {/* Sub-navigation */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/90 p-1">
-        <button
-          onClick={() => setSubTab("quests")}
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
-            subTab === "quests"
-              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          <ScrollText className="h-3.5 w-3.5" /> Misiones
-        </button>
-        <button
-          onClick={() => setSubTab("events")}
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
-            subTab === "events"
-              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          <Zap className="h-3.5 w-3.5" /> Eventos
-        </button>
-        <button
-          onClick={() => setSubTab("ai")}
-          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
-            subTab === "ai"
-              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          <BrainCircuit className="h-3.5 w-3.5" /> FSM / IA
-        </button>
-      </div>
+      <StudioSegmentedControl
+        value={subTab}
+        onChange={setSubTab}
+        options={[
+          { id: "quests", label: "Misiones", icon: <ScrollText className="h-3.5 w-3.5" /> },
+          { id: "events", label: "Eventos", icon: <Zap className="h-3.5 w-3.5" /> },
+          { id: "ai", label: "FSM / IA", icon: <BrainCircuit className="h-3.5 w-3.5" /> }
+        ]}
+      />
 
       {/* SUBTAB 1: QUESTS & VARIABLES */}
       {subTab === "quests" && (
         <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
           {/* Variables */}
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold uppercase tracking-wider text-sky-300">
-                Variables del Juego
-              </span>
-              <span className="text-[10px] text-slate-400">Inicial / Vivo</span>
-            </div>
+          <StudioCard className="text-[11px]">
+            <StudioSectionTitle
+              title="Variables del Juego"
+              accent="sky"
+              right={<span className="text-[10px] text-slate-400">Inicial / Vivo</span>}
+            />
 
             <div className="space-y-1.5">
               {Object.entries(variables).map(([key, val]) => (
@@ -271,13 +235,11 @@ export const GameplayAiPanel: React.FC<Props> = ({
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
-          </div>
+          </StudioCard>
 
           {/* Quests */}
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-[11px]">
-            <div className="font-semibold uppercase tracking-wider text-amber-300">
-              Misiones ({quests.length})
-            </div>
+          <StudioCard className="text-[11px]">
+            <StudioSectionTitle title={`Misiones (${quests.length})`} accent="amber" />
 
             {quests.map((q) => {
               const liveQ = runtimeQuests.find((rq) => rq.id === q.id);
@@ -293,17 +255,18 @@ export const GameplayAiPanel: React.FC<Props> = ({
                       value={q.title}
                       onChange={(e) => updateQuest(q.id, (prev) => ({ ...prev, title: e.target.value }))}
                     />
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                    <StudioBadge
+                      tone={
                         displayStatus === "completed"
-                          ? "bg-emerald-500/20 text-emerald-300"
+                          ? "emerald"
                           : displayStatus === "active"
-                            ? "bg-amber-500/20 text-amber-300"
-                            : "bg-slate-800 text-slate-400"
-                      }`}
+                            ? "amber"
+                            : "slate"
+                      }
+                      className="uppercase"
                     >
                       {displayStatus}
-                    </span>
+                    </StudioBadge>
                     <button
                       className="text-slate-500 hover:text-rose-400"
                       onClick={() => removeQuest(q.id)}
@@ -414,7 +377,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
                 <Plus className="h-3.5 w-3.5" /> Misión
               </button>
             </div>
-          </div>
+          </StudioCard>
         </div>
       )}
 
@@ -463,7 +426,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
                     className="studio-btn py-1 text-[10px]"
                     title="Ejecutar ahora para probar"
                     onClick={() => {
-                      engineRef.current?.triggerEvent(rule.id);
+                      triggerEvent(rule.id);
                       setStatusMessage(`Evento probado: ${rule.name}`);
                     }}
                   >
@@ -715,12 +678,12 @@ export const GameplayAiPanel: React.FC<Props> = ({
           </div>
 
           {/* Pre-made FSM Templates */}
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-sky-300">
-                <Sparkles className="h-3.5 w-3.5" /> Máquinas de Estado Pre-hechas
-              </span>
-            </div>
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              title="Máquinas de Estado Pre-hechas"
+              accent="sky"
+            />
 
             <div className="grid grid-cols-2 gap-1.5">
               {FSM_PRESET_META.map((preset) => (
@@ -728,7 +691,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
                   key={preset.id}
                   onClick={() => handleApplyFsmPreset(preset.id)}
                   title={preset.description}
-                  className={`rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium transition cursor-pointer ${
+                  className={`cursor-pointer rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium transition ${
                     activeFsm?.preset === preset.id
                       ? "border-sky-400 bg-sky-500/20 text-sky-100"
                       : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
@@ -800,54 +763,40 @@ export const GameplayAiPanel: React.FC<Props> = ({
                 ))}
               </div>
             )}
-          </div>
+          </StudioCard>
 
           {/* Small Neural Network (Tiny MLP / ONNX) */}
-          <div className="space-y-2.5 rounded-xl border border-fuchsia-500/25 bg-fuchsia-950/15 p-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-fuchsia-300">
-                <Cpu className="h-3.5 w-3.5" /> Red Neuronal (MLP / ONNX)
-              </span>
-              <input
-                type="checkbox"
-                checked={Boolean(activeNn?.enabled)}
-                onChange={(e) => {
-                  const base = ensureNeuralConfig();
-                  upsertNeuralBehavior({ ...base, enabled: e.target.checked });
-                }}
-                className="accent-fuchsia-400"
-              />
-            </div>
+          <StudioCard variant="fuchsia">
+            <StudioSectionTitle
+              icon={<Cpu className="h-3.5 w-3.5" />}
+              title="Red Neuronal (MLP / ONNX)"
+              accent="fuchsia"
+              right={
+                <input
+                  type="checkbox"
+                  checked={Boolean(activeNn?.enabled)}
+                  onChange={(e) => {
+                    const base = ensureNeuralConfig();
+                    upsertNeuralBehavior({ ...base, enabled: e.target.checked });
+                  }}
+                  className="accent-fuchsia-400"
+                />
+              }
+            />
 
             {/* Backend Switcher */}
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950/80 p-1 text-[10px]">
-              <button
-                onClick={() => {
-                  const base = ensureNeuralConfig();
-                  upsertNeuralBehavior({ ...base, backend: "builtin_mlp" });
-                }}
-                className={`rounded py-1 font-medium cursor-pointer ${
-                  (activeNn?.backend ?? "builtin_mlp") === "builtin_mlp"
-                    ? "bg-fuchsia-500/25 text-fuchsia-200"
-                    : "text-slate-400"
-                }`}
-              >
-                MLP Integrado
-              </button>
-              <button
-                onClick={() => {
-                  const base = ensureNeuralConfig();
-                  upsertNeuralBehavior({ ...base, backend: "onnx_asset" });
-                }}
-                className={`rounded py-1 font-medium cursor-pointer ${
-                  activeNn?.backend === "onnx_asset"
-                    ? "bg-fuchsia-500/25 text-fuchsia-200"
-                    : "text-slate-400"
-                }`}
-              >
-                Modelo .ONNX
-              </button>
-            </div>
+            <StudioSegmentedControl
+              size="sm"
+              value={activeNn?.backend ?? "builtin_mlp"}
+              onChange={(backend) => {
+                const base = ensureNeuralConfig();
+                upsertNeuralBehavior({ ...base, backend });
+              }}
+              options={[
+                { id: "builtin_mlp", label: "MLP Integrado" },
+                { id: "onnx_asset", label: "Modelo .ONNX" }
+              ]}
+            />
 
             {(activeNn?.backend ?? "builtin_mlp") === "builtin_mlp" ? (
               <div className="space-y-1.5">
@@ -921,7 +870,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
                 </div>
 
                 <button
-                  className="text-[10px] text-fuchsia-300 underline cursor-pointer"
+                  className="cursor-pointer text-[10px] text-fuchsia-300 underline"
                   onClick={() => setShowPytorchTip((v) => !v)}
                 >
                   {showPytorchTip ? "Ocultar" : "Ver"} ejemplo PyTorch → ONNX
@@ -935,41 +884,32 @@ export const GameplayAiPanel: React.FC<Props> = ({
             )}
 
             {/* Temperature & Interval */}
-            <div className="grid grid-cols-2 gap-2 text-[10px]">
-              <label>
-                <span className="text-slate-400">
-                  Temp: {(activeNn?.temperature ?? 0.9).toFixed(2)}
-                </span>
-                <input
-                  type="range"
-                  min={0.2}
-                  max={2.0}
-                  step={0.05}
-                  value={activeNn?.temperature ?? 0.9}
-                  onChange={(e) => {
-                    const base = ensureNeuralConfig();
-                    upsertNeuralBehavior({ ...base, temperature: Number(e.target.value) });
-                  }}
-                  className="w-full accent-fuchsia-400"
-                />
-              </label>
-              <label>
-                <span className="text-slate-400">
-                  Intervalo: {(activeNn?.decisionIntervalSec ?? 0.75).toFixed(2)}s
-                </span>
-                <input
-                  type="range"
-                  min={0.25}
-                  max={2.5}
-                  step={0.05}
-                  value={activeNn?.decisionIntervalSec ?? 0.75}
-                  onChange={(e) => {
-                    const base = ensureNeuralConfig();
-                    upsertNeuralBehavior({ ...base, decisionIntervalSec: Number(e.target.value) });
-                  }}
-                  className="w-full accent-fuchsia-400"
-                />
-              </label>
+            <div className="grid grid-cols-2 gap-2">
+              <StudioSlider
+                label="Temperatura"
+                value={activeNn?.temperature ?? 0.9}
+                min={0.2}
+                max={2.0}
+                step={0.05}
+                accent="fuchsia"
+                onChange={(temperature) => {
+                  const base = ensureNeuralConfig();
+                  upsertNeuralBehavior({ ...base, temperature });
+                }}
+              />
+              <StudioSlider
+                label="Intervalo"
+                value={activeNn?.decisionIntervalSec ?? 0.75}
+                min={0.25}
+                max={2.5}
+                step={0.05}
+                accent="fuchsia"
+                formatValue={(v) => `${v.toFixed(2)}s`}
+                onChange={(decisionIntervalSec) => {
+                  const base = ensureNeuralConfig();
+                  upsertNeuralBehavior({ ...base, decisionIntervalSec });
+                }}
+              />
             </div>
 
             {/* Live Neural Telemetry Visualizer */}
@@ -1013,7 +953,7 @@ export const GameplayAiPanel: React.FC<Props> = ({
                 </div>
               )}
             </div>
-          </div>
+          </StudioCard>
         </div>
       )}
     </div>

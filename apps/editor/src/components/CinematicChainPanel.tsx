@@ -16,15 +16,13 @@ import type {
   LightingPresetId,
   SceneParticlePreset
 } from "@vrmstage/project-schema";
-import { PROCEDURAL_ANIM_LIST, type VRMStageEngine } from "@vrmstage/engine-core";
+import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import { useEngine } from "../context/EngineContext";
 import { PlatformBridge } from "../platform/PlatformBridge";
 
-interface Props {
-  engineRef: React.RefObject<VRMStageEngine | null>;
-}
-
-export const CinematicChainPanel: React.FC<Props> = ({ engineRef }) => {
+export const CinematicChainPanel: React.FC = () => {
+  const { playCinematic, recordCinematicToWebM, captureCameraShot } = useEngine();
   const {
     project,
     selectedCinematicId,
@@ -133,17 +131,16 @@ export const CinematicChainPanel: React.FC<Props> = ({ engineRef }) => {
   };
 
   const handlePlay = () => {
-    engineRef.current?.playCinematic(chain.id);
+    playCinematic(chain.id);
     setStatusMessage(`Reproduciendo cinemática: ${chain.name}`);
   };
 
   const handleRecordWebM = async () => {
-    const engine = engineRef.current;
-    if (!engine || isRecording) return;
+    if (isRecording) return;
     try {
       setRecording(true);
       setStatusMessage("Grabando cinemática en GPU (.webm)...");
-      const blob = await engine.recordCinematicToWebM(chain.id);
+      const blob = await recordCinematicToWebM(chain.id);
       const saved = await PlatformBridge.saveBinaryBlob(
         blob,
         `${chain.name.toLowerCase().replace(/\s+/g, "-")}.webm`
@@ -284,7 +281,7 @@ export const CinematicChainPanel: React.FC<Props> = ({ engineRef }) => {
                     className="studio-btn shrink-0"
                     title="Capturar posición exacta actual de la cámara 3D"
                     onClick={() => {
-                      const shot = engineRef.current?.captureCameraShot();
+                      const shot = captureCameraShot();
                       if (shot) {
                         updateStep(step.id, { camera: shot });
                         setStatusMessage("Vista de cámara actual capturada en el paso.");

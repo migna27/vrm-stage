@@ -25,8 +25,52 @@ import {
   type StateMachineDefinition,
   type VRMStageProject
 } from "@vrmstage/project-schema";
+import { CommandHistoryStack, createSnapshotClone } from "../patterns/CommandHistory";
 
 export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
+export type EditorGizmoMode = "translate" | "rotate" | "scale" | "off";
+export type EditorGizmoTargetKind = "character" | "attachment";
+
+const projectHistory = new CommandHistoryStack<VRMStageProject>(50);
+
+function getHistoryMeta() {
+  return {
+    canUndo: projectHistory.canUndo(),
+    canRedo: projectHistory.canRedo(),
+    undoLabel: projectHistory.getUndoLabel(),
+    redoLabel: projectHistory.getRedoLabel()
+  };
+}
+
+function commitProjectChange(
+  state: EditorStore,
+  label: string,
+  nextProject: VRMStageProject,
+  extraState?: Partial<EditorStore>
+): Partial<EditorStore> {
+  projectHistory.record(
+    label,
+    createSnapshotClone(state.project),
+    createSnapshotClone(nextProject)
+  );
+  return {
+    project: nextProject,
+    ...getHistoryMeta(),
+    ...extraState
+  };
+}
+
+function resolveValidSelection(project: VRMStageProject, preferredCharId: string, preferredAttId: string | null) {
+  const scene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
+  const char =
+    scene?.characters.find((c) => c.id === preferredCharId) ?? scene?.characters[0];
+  const selectedCharacterId = char?.id ?? "";
+  const selectedAttachmentId =
+    preferredAttId && char?.attachments.some((a) => a.id === preferredAttId)
+      ? preferredAttId
+      : char?.attachments[0]?.id ?? null;
+  return { selectedCharacterId, selectedAttachmentId };
+}
 
 export interface EditorStore {
   project: VRMStageProject;
@@ -41,6 +85,15 @@ export interface EditorStore {
   fps: number;
   statusMessage: string | null;
 
+  // Command Pattern Undo/Redo & Workspace UI state
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  sidebarCollapsed: boolean;
+  gizmoMode: EditorGizmoMode;
+  gizmoTargetKind: EditorGizmoTargetKind;
+
   setActiveTab: (tab: StudioTab) => void;
   setSelectedCharacterId: (id: string) => void;
   setSelectedAttachmentId: (id: string | null) => void;
@@ -50,6 +103,12 @@ export interface EditorStore {
   setAiSimulationActive: (active: boolean) => void;
   setFps: (fps: number) => void;
   setStatusMessage: (msg: string | null) => void;
+  undo: () => void;
+  redo: () => void;
+  toggleSidebar: () => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
+  setGizmoMode: (mode: EditorGizmoMode) => void;
+  setGizmoTargetKind: (kind: EditorGizmoTargetKind) => void;
 
   loadProject: (project: VRMStageProject) => void;
   updateMetaTitle: (title: string) => void;
@@ -129,6 +188,14 @@ export const useProjectStore = create<EditorStore>((set) => ({
   fps: 60,
   statusMessage: null,
 
+  canUndo: false,
+  canRedo: false,
+  undoLabel: null,
+  redoLabel: null,
+  sidebarCollapsed: false,
+  gizmoMode: "off",
+  gizmoTargetKind: "character",
+
   setActiveTab: (activeTab) => set({ activeTab }),
   setSelectedCharacterId: (selectedCharacterId) =>
     set((state) => {
@@ -147,52 +214,101 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setFps: (fps) => set({ fps }),
   setStatusMessage: (statusMessage) => set({ statusMessage }),
 
-  loadProject: (project) =>
+  undo: () =>
+    set((state) => {
+      const res = projectHistory.undo();
+      if (!res) return state;
+      const sel = resolveValidSelection(
+        res.snapshot,
+        state.selectedCharacterId,
+        state.selectedAttachmentId
+      );
+      return {
+        project: res.snapshot,
+        ...sel,
+        ...getHistoryMeta(),
+        statusMessage: `Deshacer: ${res.label}`
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      const res = projectHistory.redo();
+      if (!res) return state;
+      const sel = resolveValidSelection(
+        res.snapshot,
+        state.selectedCharacterId,
+        state.selectedAttachmentId
+      );
+      return {
+        project: res.snapshot,
+        ...sel,
+        ...getHistoryMeta(),
+        statusMessage: `Rehacer: ${res.label}`
+      };
+    }),
+
+  toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
+  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+  setGizmoMode: (gizmoMode) => set({ gizmoMode }),
+  setGizmoTargetKind: (gizmoTargetKind) => set({ gizmoTargetKind }),
+
+  loadProject: (project) => {
+    projectHistory.clear();
     set({
       project,
       selectedCharacterId: project.scenes[0]?.characters[0]?.id ?? "",
       selectedAttachmentId: project.scenes[0]?.characters[0]?.attachments[0]?.id ?? null,
       selectedCinematicId: project.cinematics[0]?.id ?? "",
-      isPlaying: false
-    }),
+      isPlaying: false,
+      ...getHistoryMeta()
+    });
+  },
 
   updateMetaTitle: (title) =>
-    set((state) => ({
-      project: { ...state.project, meta: { ...state.project.meta, title } }
-    })),
+    set((state) =>
+      commitProjectChange(state, "Renombrar proyecto", {
+        ...state.project,
+        meta: { ...state.project.meta, title }
+      })
+    ),
 
   updateRenderSettings: (patch) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Ajustar render GPU", {
         ...state.project,
         renderSettings: { ...state.project.renderSettings, ...patch }
-      }
-    })),
+      })
+    ),
 
   addAsset: (entry, blob) =>
     set((state) => {
       const nextBlobs = new Map(state.assetBlobs);
       if (blob) nextBlobs.set(entry.id, blob);
-      return {
-        assetBlobs: nextBlobs,
-        project: {
+      return commitProjectChange(
+        state,
+        "Añadir recurso",
+        {
           ...state.project,
           assets: [entry, ...state.project.assets]
-        }
-      };
+        },
+        { assetBlobs: nextBlobs }
+      );
     }),
 
   removeAsset: (assetId) =>
     set((state) => {
       const nextBlobs = new Map(state.assetBlobs);
       nextBlobs.delete(assetId);
-      return {
-        assetBlobs: nextBlobs,
-        project: {
+      return commitProjectChange(
+        state,
+        "Eliminar recurso",
+        {
           ...state.project,
           assets: state.project.assets.filter((a) => a.id !== assetId)
-        }
-      };
+        },
+        { assetBlobs: nextBlobs }
+      );
     }),
 
   addCharacter: (name, assetId) =>
@@ -217,23 +333,24 @@ export const useProjectStore = create<EditorStore>((set) => ({
         springBoneWindScale: 1,
         lookAtCamera: true
       };
-      return {
+      const nextProject = updateSceneHelper(state.project, (s) => ({
+        ...s,
+        characters: [...s.characters, newChar]
+      }));
+      return commitProjectChange(state, "Añadir personaje", nextProject, {
         selectedCharacterId: newId,
-        selectedAttachmentId: null,
-        project: updateSceneHelper(state.project, (s) => ({
-          ...s,
-          characters: [...s.characters, newChar]
-        }))
-      };
+        selectedAttachmentId: null
+      });
     }),
 
   updateCharacter: (characterId, updater) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({
+    set((state) => {
+      const nextProject = updateSceneHelper(state.project, (s) => ({
         ...s,
         characters: s.characters.map((c) => (c.id === characterId ? updater(c) : c))
-      }))
-    })),
+      }));
+      return commitProjectChange(state, "Editar personaje", nextProject);
+    }),
 
   removeCharacter: (characterId) =>
     set((state) => {
@@ -242,11 +359,10 @@ export const useProjectStore = create<EditorStore>((set) => ({
         characters: s.characters.filter((c) => c.id !== characterId)
       }));
       const nextScene = nextProject.scenes.find((s) => s.id === nextProject.activeSceneId);
-      return {
-        project: nextProject,
+      return commitProjectChange(state, "Eliminar personaje", nextProject, {
         selectedCharacterId: nextScene?.characters[0]?.id ?? "",
         selectedAttachmentId: null
-      };
+      });
     }),
 
   setCharacterControllerMode: (characterId, mode) =>
@@ -260,19 +376,21 @@ export const useProjectStore = create<EditorStore>((set) => ({
     })),
 
   addAttachment: (characterId, attachment) =>
-    set((state) => ({
-      selectedAttachmentId: attachment.id,
-      project: updateSceneHelper(state.project, (s) => ({
+    set((state) => {
+      const nextProject = updateSceneHelper(state.project, (s) => ({
         ...s,
         characters: s.characters.map((c) =>
           c.id === characterId ? { ...c, attachments: [...c.attachments, attachment] } : c
         )
-      }))
-    })),
+      }));
+      return commitProjectChange(state, "Añadir accesorio", nextProject, {
+        selectedAttachmentId: attachment.id
+      });
+    }),
 
   updateAttachment: (characterId, attachmentId, updater) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({
+    set((state) => {
+      const nextProject = updateSceneHelper(state.project, (s) => ({
         ...s,
         characters: s.characters.map((c) =>
           c.id === characterId
@@ -282,156 +400,182 @@ export const useProjectStore = create<EditorStore>((set) => ({
               }
             : c
         )
-      }))
-    })),
+      }));
+      return commitProjectChange(state, "Editar accesorio", nextProject);
+    }),
 
   removeAttachment: (characterId, attachmentId) =>
-    set((state) => ({
-      selectedAttachmentId:
-        state.selectedAttachmentId === attachmentId ? null : state.selectedAttachmentId,
-      project: updateSceneHelper(state.project, (s) => ({
+    set((state) => {
+      const nextProject = updateSceneHelper(state.project, (s) => ({
         ...s,
         characters: s.characters.map((c) =>
           c.id === characterId
             ? { ...c, attachments: c.attachments.filter((a) => a.id !== attachmentId) }
             : c
         )
-      }))
-    })),
+      }));
+      return commitProjectChange(state, "Eliminar accesorio", nextProject, {
+        selectedAttachmentId:
+          state.selectedAttachmentId === attachmentId ? null : state.selectedAttachmentId
+      });
+    }),
 
   updateActiveScene: (updater) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, updater)
-    })),
+    set((state) =>
+      commitProjectChange(state, "Editar escena", updateSceneHelper(state.project, updater))
+    ),
 
   applyLightingPreset: (preset) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({
-        ...s,
-        lighting: {
-          ...LIGHTING_PRESETS[preset],
-          dynamicLights: s.lighting.dynamicLights
-        }
-      }))
-    })),
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Cambiar iluminación",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          lighting: {
+            ...LIGHTING_PRESETS[preset],
+            dynamicLights: s.lighting.dynamicLights
+          }
+        }))
+      )
+    ),
 
   updateLighting: (patch) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({
-        ...s,
-        lighting: { ...s.lighting, ...patch }
-      }))
-    })),
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Ajustar iluminación",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          lighting: { ...s.lighting, ...patch }
+        }))
+      )
+    ),
 
   updatePostFx: (patch) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({
-        ...s,
-        postFx: { ...s.postFx, ...patch }
-      }))
-    })),
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Ajustar post-procesado",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          postFx: { ...s.postFx, ...patch }
+        }))
+      )
+    ),
 
   setSceneParticles: (sceneParticles) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({ ...s, sceneParticles }))
-    })),
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Cambiar partículas",
+        updateSceneHelper(state.project, (s) => ({ ...s, sceneParticles }))
+      )
+    ),
 
   updatePhysics: (patch) =>
-    set((state) => ({
-      project: updateSceneHelper(state.project, (s) => ({
-        ...s,
-        physics: { ...s.physics, ...patch }
-      }))
-    })),
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Ajustar físicas",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          physics: { ...s.physics, ...patch }
+        }))
+      )
+    ),
 
   updateCinematic: (cinematicId, updater) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Editar cinemática", {
         ...state.project,
         cinematics: state.project.cinematics.map((c) => (c.id === cinematicId ? updater(c) : c))
-      }
-    })),
+      })
+    ),
 
   addCinematicStep: (cinematicId, step) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Añadir paso cinemática", {
         ...state.project,
         cinematics: state.project.cinematics.map((c) =>
           c.id === cinematicId ? { ...c, steps: [...c.steps, step] } : c
         )
-      }
-    })),
+      })
+    ),
 
   updateDialogueGraph: (graph) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Editar diálogo", {
         ...state.project,
         dialogues: state.project.dialogues.map((d) => (d.id === graph.id ? graph : d))
-      }
-    })),
+      })
+    ),
 
   setProjectVariable: (name, value) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Editar variable", {
         ...state.project,
         variables: { ...(state.project.variables ?? {}), [name]: value }
-      }
-    })),
+      })
+    ),
 
   removeProjectVariable: (name) =>
     set((state) => {
       const next = { ...(state.project.variables ?? {}) };
       delete next[name];
-      return { project: { ...state.project, variables: next } };
+      return commitProjectChange(state, "Eliminar variable", {
+        ...state.project,
+        variables: next
+      });
     }),
 
   addQuest: (quest) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Añadir misión", {
         ...state.project,
         quests: [...(state.project.quests ?? []), quest]
-      }
-    })),
+      })
+    ),
 
   updateQuest: (questId, updater) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Editar misión", {
         ...state.project,
         quests: (state.project.quests ?? []).map((q) => (q.id === questId ? updater(q) : q))
-      }
-    })),
+      })
+    ),
 
   removeQuest: (questId) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Eliminar misión", {
         ...state.project,
         quests: (state.project.quests ?? []).filter((q) => q.id !== questId)
-      }
-    })),
+      })
+    ),
 
   addEventRule: (rule) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Añadir evento", {
         ...state.project,
         events: [...(state.project.events ?? []), rule]
-      }
-    })),
+      })
+    ),
 
   updateEventRule: (ruleId, updater) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Editar evento", {
         ...state.project,
         events: (state.project.events ?? []).map((r) => (r.id === ruleId ? updater(r) : r))
-      }
-    })),
+      })
+    ),
 
   removeEventRule: (ruleId) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Eliminar evento", {
         ...state.project,
         events: (state.project.events ?? []).filter((r) => r.id !== ruleId)
-      }
-    })),
+      })
+    ),
 
   upsertStateMachine: (fsm) =>
     set((state) => {
@@ -440,16 +584,19 @@ export const useProjectStore = create<EditorStore>((set) => ({
       const next = exists
         ? list.map((m) => (m.id === fsm.id || m.characterId === fsm.characterId ? fsm : m))
         : [...list, fsm];
-      return { project: { ...state.project, stateMachines: next } };
+      return commitProjectChange(state, "Editar FSM", {
+        ...state.project,
+        stateMachines: next
+      });
     }),
 
   removeStateMachine: (fsmId) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Eliminar FSM", {
         ...state.project,
         stateMachines: (state.project.stateMachines ?? []).filter((m) => m.id !== fsmId)
-      }
-    })),
+      })
+    ),
 
   upsertNeuralBehavior: (nn) =>
     set((state) => {
@@ -458,16 +605,19 @@ export const useProjectStore = create<EditorStore>((set) => ({
       const next = exists
         ? list.map((m) => (m.id === nn.id || m.characterId === nn.characterId ? nn : m))
         : [...list, nn];
-      return { project: { ...state.project, neuralBehaviors: next } };
+      return commitProjectChange(state, "Editar IA neuronal", {
+        ...state.project,
+        neuralBehaviors: next
+      });
     }),
 
   removeNeuralBehavior: (nnId) =>
-    set((state) => ({
-      project: {
+    set((state) =>
+      commitProjectChange(state, "Eliminar IA neuronal", {
         ...state.project,
         neuralBehaviors: (state.project.neuralBehaviors ?? []).filter((m) => m.id !== nnId)
-      }
-    }))
+      })
+    )
 }));
 
 export function createDefaultBoneAttachment(

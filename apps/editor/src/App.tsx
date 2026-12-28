@@ -1,59 +1,41 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  BrainCircuit,
-  Clapperboard,
   FolderOpen,
   Gamepad2,
-  MessageSquare,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
+  Redo2,
   Save,
+  Search,
   Sparkles,
   Square,
-  Sun,
-  UserCog
+  Undo2
 } from "lucide-react";
 import type {
   AspectRatioPreset,
   CameraPresetName,
   ControllerMode,
-  DialogueChoice,
-  GameVariableValue,
   QualityPreset,
-  QuestDefinition,
-  ScreenFadeMode,
   VRMStageProject
 } from "@vrmstage/project-schema";
 import { validateProject } from "@vrmstage/project-schema";
-import {
-  VRMStageEngine,
-  type DialogueDisplayState,
-  type EnvironmentStats,
-  type FsmStateChangeEvent,
-  type GameNotification,
-  type NeuralTelemetryEvent
-} from "@vrmstage/engine-core";
-import { useProjectStore, type StudioTab } from "./store/useProjectStore";
+import { useProjectStore } from "./store/useProjectStore";
 import { PlatformBridge } from "./platform/PlatformBridge";
-import { CharacterStudioPanel } from "./components/CharacterStudioPanel";
-import { AssetLibraryPanel } from "./components/AssetLibraryPanel";
-import { LightingPhysicsPanel } from "./components/LightingPhysicsPanel";
-import { CinematicChainPanel } from "./components/CinematicChainPanel";
-import { DialogueHybridPanel } from "./components/DialogueHybridPanel";
-import { GameplayAiPanel } from "./components/GameplayAiPanel";
+import { EngineProvider, useEngine } from "./context/EngineContext";
+import { getPanelDescriptor, STUDIO_PANEL_REGISTRY } from "./patterns/PanelRegistry";
 import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
 import { ExportModal } from "./components/ExportModal";
+import { CommandPalette } from "./components/CommandPalette";
 
-const STUDIO_TABS: { id: StudioTab; label: string; icon: React.ReactNode }[] = [
-  { id: "character", label: "Avatar", icon: <UserCog className="h-3.5 w-3.5" /> },
-  { id: "assets", label: "Recursos", icon: <FolderOpen className="h-3.5 w-3.5" /> },
-  { id: "lighting", label: "Escena/FX", icon: <Sun className="h-3.5 w-3.5" /> },
-  { id: "cinematics", label: "Cinemát.", icon: <Clapperboard className="h-3.5 w-3.5" /> },
-  { id: "dialogue", label: "Diálogos", icon: <MessageSquare className="h-3.5 w-3.5" /> },
-  { id: "gameplay", label: "Lógica/IA", icon: <BrainCircuit className="h-3.5 w-3.5" /> }
-];
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
+}
 
-export const App: React.FC = () => {
+const StudioShell: React.FC = () => {
   const {
     project,
     activeTab,
@@ -61,143 +43,81 @@ export const App: React.FC = () => {
     isPlaying,
     fps,
     statusMessage,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    sidebarCollapsed,
     setActiveTab,
-    setPlaying,
-    setFps,
     setStatusMessage,
+    undo,
+    redo,
+    toggleSidebar,
     loadProject,
     updateMetaTitle,
     updateRenderSettings,
     addAsset,
-    updateCharacter,
-    setCharacterControllerMode
+    updateCharacter
   } = useProjectStore();
 
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const engineRef = useRef<VRMStageEngine | null>(null);
-  const openProjectInputRef = useRef<HTMLInputElement>(null);
+  const {
+    viewportRef,
+    dialogueState,
+    screenFade,
+    videoOverlay,
+    cinematicBanner,
+    runtimeQuests,
+    notifications,
+    togglePlay,
+    toggleThirdPerson,
+    applyQuickCamera,
+    setTalking,
+    advanceDialogue,
+    chooseDialogue,
+    getDialogueBacklog,
+    syncResetCamera
+  } = useEngine();
 
-  const [dialogueState, setDialogueState] = useState<DialogueDisplayState>({
-    active: false,
-    speakerName: "",
-    text: "",
-    choices: []
-  });
-  const [screenFade, setScreenFade] = useState<ScreenFadeMode>("none");
-  const [videoOverlay, setVideoOverlay] = useState<{ active: boolean; url?: string }>({
-    active: false
-  });
-  const [cinematicBanner, setCinematicBanner] = useState<string | null>(null);
+  const openProjectInputRef = useRef<HTMLInputElement>(null);
   const [dragHover, setDragHover] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-
-  // Phase 2 live telemetry & gameplay state
-  const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
-  const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
-  const [notifications, setNotifications] = useState<GameNotification[]>([]);
-  const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
-  const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
-  const [environmentStats, setEnvironmentStats] = useState<EnvironmentStats | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
     activeScene?.characters.find((c) => c.id === selectedCharacterId) ?? activeScene?.characters[0];
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
+  const activePanel = getPanelDescriptor(activeTab);
 
-  // Boot GPU Engine once
+  // Global keyboard shortcuts (Ctrl+K, Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Ctrl+B)
   useEffect(() => {
-    const container = viewportRef.current;
-    if (!container) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if (isTypingTarget(e.target)) return;
 
-    const engine = new VRMStageEngine(container);
-    engineRef.current = engine;
-
-    const unsubs = [
-      engine.events.on("fps", (value) => setFps(value)),
-      engine.events.on("dialogueState", (state) => setDialogueState(state)),
-      engine.events.on("screenFade", (fade) => setScreenFade(fade)),
-      engine.events.on("videoOverlay", (v) => setVideoOverlay(v)),
-      engine.events.on("cinematicProgress", (p) => {
-        setCinematicBanner(
-          p.active ? `Cinemática (${p.stepIndex + 1}/${p.totalSteps}): ${p.stepLabel ?? ""}` : null
-        );
-      }),
-      engine.events.on("controllerModeChanged", ({ characterId, mode }) => {
-        setCharacterControllerMode(characterId, mode);
-      }),
-      engine.events.on("variablesChanged", (vars) => setRuntimeVars(vars)),
-      engine.events.on("questsChanged", (quests) => setRuntimeQuests(quests)),
-      engine.events.on("gameNotification", (notif) => {
-        setNotifications((prev) => [...prev.slice(-2), notif]);
-        setTimeout(() => {
-          setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
-        }, 3200);
-      }),
-      engine.events.on("fsmStateChanged", (evt) => {
-        setFsmStates((prev) => ({ ...prev, [evt.characterId]: evt }));
-      }),
-      engine.events.on("neuralTelemetry", (evt) => {
-        setNeuralTelemetry((prev) => ({ ...prev, [evt.behaviorId]: evt }));
-      }),
-      engine.events.on("environmentStats", (stats) => setEnvironmentStats(stats)),
-      engine.events.on("error", ({ scope, message }) => {
-        setStatusMessage(`[${scope}] ${message}`);
-      })
-    ];
-
-    engine.syncProject(useProjectStore.getState().project, true);
-
-    return () => {
-      unsubs.forEach((u) => u());
-      engine.dispose();
-      engineRef.current = null;
+      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if (mod && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y")) {
+        e.preventDefault();
+        redo();
+      }
     };
-  }, [setCharacterControllerMode, setFps, setStatusMessage]);
-
-  // Keep Engine synchronized whenever store project changes
-  useEffect(() => {
-    engineRef.current?.syncProject(project, false);
-  }, [project]);
-
-  const handleTogglePlay = () => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    if (isPlaying) {
-      engine.stopPlayback();
-      if (activeChar) {
-        engine.setControllerMode("vn_stage", activeChar.id);
-      }
-      setPlaying(false);
-    } else {
-      setPlaying(true);
-      if (activeChar) {
-        engine.setControllerMode("vn_stage", activeChar.id);
-      }
-      engine.resetGameplayState();
-      engine.startDialogue();
-    }
-  };
-
-  const handleToggleThirdPerson = () => {
-    const engine = engineRef.current;
-    if (!engine || !activeChar) return;
-    const nextMode: ControllerMode = currentMode === "third_person" ? "vn_stage" : "third_person";
-    engine.stopPlayback();
-    setPlaying(false);
-    engine.setControllerMode(nextMode, activeChar.id);
-    setStatusMessage(
-      nextMode === "third_person"
-        ? "Modo Exploración 3ª Persona activo (WASD + Shift + Espacio)"
-        : "Modo Escenario VN restaurado."
-    );
-  };
-
-  const handleQuickCamera = (preset: CameraPresetName) => {
-    engineRef.current?.applyCameraShot({
-      preset,
-      targetCharacterId: activeChar?.id
-    });
-  };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [redo, toggleSidebar, undo]);
 
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -228,6 +148,7 @@ export const App: React.FC = () => {
         setStatusMessage(`Proyecto inválido: ${errors[0].message}`);
       } else {
         loadProject(parsed);
+        syncResetCamera(parsed);
         setStatusMessage(`Proyecto abierto: ${parsed.meta.title}`);
       }
     } catch (err) {
@@ -235,18 +156,6 @@ export const App: React.FC = () => {
     }
     e.target.value = "";
   };
-
-  const handleTalkingChange = useCallback((speakerId: string | undefined, talking: boolean) => {
-    engineRef.current?.setTalking(speakerId, talking);
-  }, []);
-
-  const handleAdvanceDialogue = useCallback(() => {
-    engineRef.current?.advanceDialogue();
-  }, []);
-
-  const handleChooseDialogue = useCallback((choice: DialogueChoice) => {
-    engineRef.current?.chooseDialogue(choice);
-  }, []);
 
   return (
     <div
@@ -262,24 +171,56 @@ export const App: React.FC = () => {
     >
       {/* TOP STUDIO BAR */}
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/95 px-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            className="studio-btn px-2 py-1"
+            title={sidebarCollapsed ? "Mostrar panel lateral (Ctrl+B)" : "Ocultar panel lateral (Ctrl+B)"}
+            onClick={toggleSidebar}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-3.5 w-3.5 text-sky-400" />
+            ) : (
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            )}
+          </button>
+
           <div className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500/20 to-indigo-500/20 px-2.5 py-1 ring-1 ring-sky-400/30">
             <Sparkles className="h-4 w-4 text-sky-400" />
             <span className="text-xs font-extrabold tracking-wide text-sky-200">VRMStage</span>
           </div>
+
           <input
             value={project.meta.title}
             onChange={(e) => updateMetaTitle(e.target.value)}
-            className="w-44 rounded bg-transparent px-1.5 py-1 text-xs font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800"
+            className="w-36 rounded bg-transparent px-1.5 py-1 text-xs font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800 xl:w-44"
             title="Título del proyecto"
           />
+
+          <div className="hidden items-center gap-1 sm:flex">
+            <button
+              className="studio-btn px-2 py-1 disabled:opacity-40"
+              disabled={!canUndo}
+              title={undoLabel ? `Deshacer: ${undoLabel} (Ctrl+Z)` : "Deshacer (Ctrl+Z)"}
+              onClick={undo}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              className="studio-btn px-2 py-1 disabled:opacity-40"
+              disabled={!canRedo}
+              title={redoLabel ? `Rehacer: ${redoLabel} (Ctrl+Shift+Z)` : "Rehacer (Ctrl+Shift+Z)"}
+              onClick={redo}
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Play / 3rd Person / Quick Camera Controls */}
         <div className="flex items-center gap-1.5">
           <button
             className={isPlaying ? "studio-btn border-rose-500/60 bg-rose-500/20 text-rose-200" : "studio-btn-primary"}
-            onClick={handleTogglePlay}
+            onClick={togglePlay}
           >
             {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             {isPlaying ? "Detener" : "Jugar VN"}
@@ -291,15 +232,15 @@ export const App: React.FC = () => {
                 ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-200"
                 : ""
             }`}
-            onClick={handleToggleThirdPerson}
+            onClick={toggleThirdPerson}
             title="Alternar controlador 3ª persona WASD"
           >
             <Gamepad2 className="h-3.5 w-3.5" /> 3ª Persona
           </button>
 
-          <div className="mx-1 hidden h-5 w-px bg-slate-800 md:block" />
+          <div className="mx-1 hidden h-5 w-px bg-slate-800 xl:block" />
 
-          <div className="hidden items-center gap-1 md:flex">
+          <div className="hidden items-center gap-1 xl:flex">
             {(
               [
                 ["closeup", "Rostro"],
@@ -311,7 +252,7 @@ export const App: React.FC = () => {
               <button
                 key={preset}
                 className="studio-btn py-1 text-[11px]"
-                onClick={() => handleQuickCamera(preset)}
+                onClick={() => applyQuickCamera(preset)}
               >
                 {label}
               </button>
@@ -319,10 +260,22 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* GPU Resolution / Quality / Save / Export */}
+        {/* Palette / GPU Resolution / Quality / Save / Export */}
         <div className="flex items-center gap-1.5">
+          <button
+            className="studio-btn hidden items-center gap-1.5 py-1 text-[11px] text-slate-300 lg:flex"
+            title="Abrir Paleta de Comandos (Ctrl+K)"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Search className="h-3.5 w-3.5 text-sky-400" />
+            <span>Comandos</span>
+            <kbd className="rounded border border-slate-700 bg-slate-950 px-1 py-0.2 font-mono text-[9.5px] text-slate-400">
+              Ctrl+K
+            </kbd>
+          </button>
+
           <select
-            className="studio-input w-20 py-1 text-[11px]"
+            className="studio-input w-18 py-1 text-[11px]"
             title="Relación de aspecto"
             value={project.renderSettings.aspectRatio}
             onChange={(e) =>
@@ -336,7 +289,7 @@ export const App: React.FC = () => {
           </select>
 
           <select
-            className="studio-input w-20 py-1 text-[11px]"
+            className="studio-input w-18 py-1 text-[11px]"
             title="Calidad GPU"
             value={project.renderSettings.quality}
             onChange={(e) => updateRenderSettings({ quality: e.target.value as QualityPreset })}
@@ -346,7 +299,7 @@ export const App: React.FC = () => {
             <option value="low">Baja</option>
           </select>
 
-          <span className="hidden rounded bg-slate-950 px-2 py-1 font-mono text-[10px] text-emerald-400 lg:inline">
+          <span className="hidden rounded bg-slate-950 px-2 py-1 font-mono text-[10px] text-emerald-400 2xl:inline">
             {fps} FPS
           </span>
 
@@ -382,46 +335,30 @@ export const App: React.FC = () => {
 
       {/* MAIN STUDIO WORKSPACE */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* LEFT STUDIO SIDEBAR (Hidden during Playtest for immersive preview) */}
-        {!isPlaying && (
+        {/* LEFT STUDIO SIDEBAR (Hidden during Playtest or when collapsed) */}
+        {!isPlaying && !sidebarCollapsed && (
           <aside className="flex w-[360px] shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/95">
-            {/* Tabs */}
+            {/* Registry-driven Tabs */}
             <nav className="grid grid-cols-6 border-b border-slate-800 bg-slate-900/70 p-1">
-              {STUDIO_TABS.map((t) => (
+              {STUDIO_PANEL_REGISTRY.map((panel) => (
                 <button
-                  key={t.id}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9.5px] font-medium transition cursor-pointer ${
-                    activeTab === t.id
+                  key={panel.id}
+                  onClick={() => setActiveTab(panel.id)}
+                  title={`${panel.label} (${panel.shortcut})`}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9.5px] font-medium transition ${
+                    activeTab === panel.id
                       ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
                       : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
                   }`}
                 >
-                  {t.icon}
-                  <span className="truncate">{t.label}</span>
+                  {panel.icon}
+                  <span className="truncate">{panel.shortLabel}</span>
                 </button>
               ))}
             </nav>
 
             {/* Active Studio Panel */}
-            <div className="min-h-0 flex-1 overflow-hidden">
-              {activeTab === "character" && <CharacterStudioPanel />}
-              {activeTab === "assets" && <AssetLibraryPanel />}
-              {activeTab === "lighting" && (
-                <LightingPhysicsPanel environmentStats={environmentStats} />
-              )}
-              {activeTab === "cinematics" && <CinematicChainPanel engineRef={engineRef} />}
-              {activeTab === "dialogue" && <DialogueHybridPanel />}
-              {activeTab === "gameplay" && (
-                <GameplayAiPanel
-                  engineRef={engineRef}
-                  runtimeVars={runtimeVars}
-                  runtimeQuests={runtimeQuests}
-                  fsmStates={fsmStates}
-                  neuralTelemetry={neuralTelemetry}
-                />
-              )}
-            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">{activePanel.render()}</div>
           </aside>
         )}
 
@@ -441,7 +378,7 @@ export const App: React.FC = () => {
             <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
               <span>{statusMessage}</span>
               <button
-                className="text-slate-400 hover:text-white cursor-pointer"
+                className="cursor-pointer text-slate-400 hover:text-white"
                 onClick={() => setStatusMessage(null)}
               >
                 ×
@@ -459,22 +396,33 @@ export const App: React.FC = () => {
           {/* Playable Visual Novel + 3rd Person Overlay */}
           <VisualNovelOverlay
             dialogue={dialogueState}
-            backlog={engineRef.current?.dialogueRunner.getBacklog() ?? []}
+            backlog={getDialogueBacklog()}
             screenFade={screenFade}
             videoOverlay={videoOverlay}
             controllerMode={currentMode}
             quests={runtimeQuests}
             notifications={notifications}
             showHud={isPlaying}
-            onAdvance={handleAdvanceDialogue}
-            onChoose={handleChooseDialogue}
-            onTalkingChange={handleTalkingChange}
-            onReturnToStage={handleToggleThirdPerson}
+            onAdvance={advanceDialogue}
+            onChoose={chooseDialogue}
+            onTalkingChange={setTalking}
+            onReturnToStage={toggleThirdPerson}
           />
         </main>
       </div>
 
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onOpenExport={() => setExportOpen(true)}
+      />
     </div>
   );
 };
+
+export const App: React.FC = () => (
+  <EngineProvider>
+    <StudioShell />
+  </EngineProvider>
+);
