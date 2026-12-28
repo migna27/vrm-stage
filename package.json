@@ -11,7 +11,7 @@
     "build:editor": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/editor build",
     "build:player": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/player build && node scripts/prepare-player-runtime.mjs",
     "prepare:runtime": "node scripts/prepare-player-runtime.mjs",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri:dev": "pnpm --filter @vrmstage/editor tauri dev",
