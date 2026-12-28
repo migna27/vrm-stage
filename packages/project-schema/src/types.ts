@@ -170,6 +170,12 @@ export interface CustomExpressionPreset {
   weights: Record<string, number>;
 }
 
+export interface CustomPosePreset {
+  id: string;
+  name: string;
+  bones: Partial<Record<VrmBoneName, Vec3>>;
+}
+
 export type ControllerMode = "vn_stage" | "third_person";
 
 export interface CharacterInstance {
@@ -183,6 +189,10 @@ export interface CharacterInstance {
   expression: ExpressionPresetName;
   expressionWeights: Record<string, number>;
   customExpressions: CustomExpressionPreset[];
+  /** Additive per-bone pose offsets in degrees [degX, degY, degZ] */
+  poseOverrides?: Partial<Record<VrmBoneName, Vec3>>;
+  /** User-saved custom pose presets */
+  customPoses?: CustomPosePreset[];
   /** ProceduralAnimName or `vrma:<assetId>` */
   animation: string;
   controllerMode: ControllerMode;
