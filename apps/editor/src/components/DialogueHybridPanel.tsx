@@ -7,6 +7,7 @@ import {
   type BgmPresetId,
   type DialogueNode,
   type ExpressionPresetName,
+  type ScreenFadeMode,
   type SfxPresetId,
   type VRMStageProject
 } from "@vrmstage/project-schema";
@@ -38,6 +39,8 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
       return "amber";
     case "audio":
       return "sky";
+    case "scene":
+      return "emerald";
     case "jump":
       return "rose";
     default:
@@ -97,6 +100,9 @@ export const DialogueHybridPanel: React.FC = () => {
       } else if (node.type === "audio") {
         title = "Audio";
         subtitle = node.bgm ? `BGM: ${node.bgm}` : node.sfx ? `SFX: ${node.sfx}` : "Audio";
+      } else if (node.type === "scene") {
+        title = "Escena";
+        subtitle = `→ ${node.sceneId}`;
       } else if (node.type === "jump") {
         title = "Salto";
         subtitle = `→ ${node.targetNodeId}`;
@@ -184,7 +190,9 @@ export const DialogueHybridPanel: React.FC = () => {
     updateDialogueGraph({ ...graph, nodes });
   };
 
-  const addNode = (kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest" | "audio") => {
+  const addNode = (
+    kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest" | "audio" | "scene"
+  ) => {
     const id = `${kind}_${Date.now().toString(36)}`;
     const defaultChar = activeScene?.characters[0];
     let node: DialogueNode;
@@ -237,6 +245,15 @@ export const DialogueHybridPanel: React.FC = () => {
         id,
         type: "audio",
         sfx: "chime"
+      };
+    } else if (kind === "scene") {
+      const target =
+        project.scenes.find((s) => s.id !== project.activeSceneId) ?? project.scenes[0];
+      node = {
+        id,
+        type: "scene",
+        sceneId: target?.id ?? "scene_1",
+        fade: "fade_black"
       };
     } else {
       node = {
@@ -382,6 +399,12 @@ export const DialogueHybridPanel: React.FC = () => {
                   {selectedGraphNode.audioAssetId ? ` · Pista: ${selectedGraphNode.audioAssetId}` : ""}
                 </div>
               )}
+              {selectedGraphNode.type === "scene" && (
+                <div className="text-slate-300">
+                  Escena destino: <strong className="text-emerald-300">{selectedGraphNode.sceneId}</strong>
+                  {selectedGraphNode.fade ? ` · ${selectedGraphNode.fade}` : ""}
+                </div>
+              )}
             </StudioCard>
           )}
         </div>
@@ -411,6 +434,9 @@ export const DialogueHybridPanel: React.FC = () => {
             </button>
             <button className="studio-btn" onClick={() => addNode("audio")}>
               + Audio
+            </button>
+            <button className="studio-btn" onClick={() => addNode("scene")}>
+              + Escena
             </button>
           </div>
 
@@ -647,6 +673,52 @@ export const DialogueHybridPanel: React.FC = () => {
                     </label>
                   </div>
                 )}
+                {node.type === "scene" && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="text-[10px] text-slate-400">
+                      Escena destino
+                      <select
+                        className="studio-input mt-0.5"
+                        value={node.sceneId}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "scene"
+                                ? { ...n, sceneId: e.target.value }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        {project.scenes.map((sc) => (
+                          <option key={sc.id} value={sc.id}>
+                            {sc.name} ({sc.id})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-[10px] text-slate-400">
+                      Transición (Fade)
+                      <select
+                        className="studio-input mt-0.5"
+                        value={node.fade ?? "fade_black"}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "scene"
+                                ? { ...n, fade: e.target.value as ScreenFadeMode }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        <option value="none">Corte directo</option>
+                        <option value="fade_black">Fundido a negro</option>
+                        <option value="fade_white">Fundido a blanco</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -659,8 +731,8 @@ export const DialogueHybridPanel: React.FC = () => {
           <div className="text-[10px] text-slate-400">
             Sintaxis: <code>Hana [happy] (wave): &quot;Texto&quot;</code>, <code>@camera preset=closeup</code>,{" "}
             <code>@light preset=neon_night</code>, <code>@bgm anime_chill</code>, <code>@sfx chime</code>,{" "}
-            <code>@set var = true</code>, <code>@if var == true goto id</code>,{" "}
-            <code>@quest objective id obj</code>
+            <code>@scene scene_2 fade=fade_black</code>, <code>@set var = true</code>,{" "}
+            <code>@if var == true goto id</code>, <code>@quest objective id obj</code>
           </div>
           <textarea
             className="studio-input flex-1 resize-none font-mono text-[11px] leading-relaxed"
