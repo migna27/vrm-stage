@@ -3,6 +3,7 @@ import { createSampleProject } from "./sampleProject.js";
 import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
 import { createFsmFromPreset } from "./presets.js";
+import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
 
 describe("@vrmstage/project-schema", () => {
   it("validates the built-in Phase 2 sample project with zero errors", () => {
@@ -137,5 +138,37 @@ linea sin formato
       expect(errors).toHaveLength(0);
       expect(fsm.states.length).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  it("exposes a valid open-license FREE_ASSET_CATALOG covering all asset roles", () => {
+    expect(FREE_ASSET_CATALOG.length).toBeGreaterThanOrEqual(12);
+    const roles = new Set(FREE_ASSET_CATALOG.map((p) => p.role));
+    expect(roles.has("avatar")).toBe(true);
+    expect(roles.has("animation")).toBe(true);
+    expect(roles.has("accessory")).toBe(true);
+    expect(roles.has("environment")).toBe(true);
+
+    const ids = new Set<string>();
+    const project = createSampleProject();
+
+    for (const preset of FREE_ASSET_CATALOG) {
+      expect(ids.has(preset.id)).toBe(false);
+      ids.add(preset.id);
+      expect(preset.license.trim().length).toBeGreaterThan(0);
+      expect(preset.author.trim().length).toBeGreaterThan(0);
+      expect(preset.sourceUrl.startsWith("https://")).toBe(true);
+      expect(
+        preset.url.startsWith("https://") || preset.url.startsWith("./presets/")
+      ).toBe(true);
+
+      const entry = freePresetToAssetEntry(preset);
+      expect(entry.id).toBe(preset.id);
+      expect(entry.kind).toBe(preset.kind);
+      expect(entry.url).toBe(preset.url);
+      project.assets.push(entry);
+    }
+
+    const errors = validateProject(project).filter((i) => i.severity === "error");
+    expect(errors).toHaveLength(0);
   });
 });
