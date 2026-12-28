@@ -4,6 +4,7 @@ import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
 import { createFsmFromPreset } from "./presets.js";
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
+import { createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
 
 describe("@vrmstage/project-schema", () => {
   it("validates the built-in Phase 2 sample project with zero errors", () => {
@@ -170,5 +171,15 @@ linea sin formato
 
     const errors = validateProject(project).filter((i) => i.severity === "error");
     expect(errors).toHaveLength(0);
+  });
+
+  it("creates valid starter projects from all 4 genre templates", () => {
+    expect(PROJECT_TEMPLATES).toHaveLength(4);
+    for (const tpl of PROJECT_TEMPLATES) {
+      const proj = createProjectFromTemplate(tpl.id);
+      const errors = validateProject(proj).filter((i) => i.severity === "error");
+      expect(errors).toHaveLength(0);
+      expect(proj.scenes[0].characters.length).toBeGreaterThanOrEqual(1);
+    }
   });
 });

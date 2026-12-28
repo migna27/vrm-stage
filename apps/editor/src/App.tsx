@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   FolderOpen,
   Gamepad2,
+  LayoutTemplate,
   Maximize2,
   Move,
   Package,
@@ -32,6 +33,7 @@ import { getPanelDescriptor, STUDIO_PANEL_REGISTRY } from "./patterns/PanelRegis
 import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
 import { ExportModal } from "./components/ExportModal";
 import { CommandPalette } from "./components/CommandPalette";
+import { TemplatePickerModal } from "./components/TemplatePickerModal";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -91,6 +93,7 @@ const StudioShell: React.FC = () => {
   const [dragHover, setDragHover] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
@@ -125,7 +128,7 @@ const StudioShell: React.FC = () => {
         return;
       }
 
-      if (!mod && !paletteOpen && !exportOpen && !isPlaying && currentMode !== "third_person") {
+      if (!mod && !paletteOpen && !exportOpen && !templatesOpen && !isPlaying && currentMode !== "third_person") {
         const key = e.key.toLowerCase();
         if (key === "w") {
           setGizmoMode("translate");
@@ -140,7 +143,7 @@ const StudioShell: React.FC = () => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [currentMode, exportOpen, isPlaying, paletteOpen, redo, setGizmoMode, toggleSidebar, undo]);
+  }, [currentMode, exportOpen, isPlaying, paletteOpen, redo, setGizmoMode, templatesOpen, toggleSidebar, undo]);
 
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -325,6 +328,14 @@ const StudioShell: React.FC = () => {
           <span className="hidden rounded bg-slate-950 px-2 py-1 font-mono text-[10px] text-emerald-400 2xl:inline">
             {fps} FPS
           </span>
+
+          <button
+            className="studio-btn hidden items-center gap-1 py-1 text-[11px] sm:flex"
+            title="Cargar Plantilla de Proyecto"
+            onClick={() => setTemplatesOpen(true)}
+          >
+            <LayoutTemplate className="h-3.5 w-3.5 text-indigo-400" /> Plantillas
+          </button>
 
           <input
             ref={openProjectInputRef}
@@ -513,10 +524,12 @@ const StudioShell: React.FC = () => {
       </div>
 
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+      <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenTemplates={() => setTemplatesOpen(true)}
       />
     </div>
   );

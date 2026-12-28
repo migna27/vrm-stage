@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BrainCircuit,
   Camera,
   Command,
+  Gamepad2,
+  LayoutTemplate,
   Package,
   PanelLeft,
   Play,
@@ -10,11 +13,14 @@ import {
   Search,
   Sparkles,
   Sun,
-  Undo2,
-  Gamepad2,
-  BrainCircuit
+  Undo2
 } from "lucide-react";
-import type { LightingPresetId, StagePresetId } from "@vrmstage/project-schema";
+import {
+  createProjectFromTemplate,
+  PROJECT_TEMPLATES,
+  type LightingPresetId,
+  type StagePresetId
+} from "@vrmstage/project-schema";
 import { useProjectStore } from "../store/useProjectStore";
 import { useEngine } from "../context/EngineContext";
 import { STUDIO_PANEL_REGISTRY } from "../patterns/PanelRegistry";
@@ -34,6 +40,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onOpenExport: () => void;
+  onOpenTemplates?: () => void;
   extraCommands?: PaletteCommand[];
 }
 
@@ -52,7 +59,13 @@ const STAGE_ITEMS: { id: StagePresetId; label: string }[] = [
   { id: "minimal_grid", label: "Grilla Mínima" }
 ];
 
-export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, extraCommands = [] }) => {
+export const CommandPalette: React.FC<Props> = ({
+  open,
+  onClose,
+  onOpenExport,
+  onOpenTemplates,
+  extraCommands = []
+}) => {
   const {
     project,
     canUndo,
@@ -64,6 +77,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     sidebarCollapsed,
     setActiveTab,
     setStatusMessage,
+    loadProject,
     undo,
     redo,
     toggleSidebar,
@@ -71,7 +85,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     applyLightingPreset,
     updateActiveScene
   } = useProjectStore();
-  const { togglePlay, toggleThirdPerson, toggleAiSimulation, applyQuickCamera } = useEngine();
+  const { togglePlay, toggleThirdPerson, toggleAiSimulation, applyQuickCamera, syncResetCamera } = useEngine();
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -108,6 +122,32 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
         label: `Escenario Base: ${st.label}`,
         icon: <Sparkles className="h-3.5 w-3.5 text-indigo-300" />,
         run: () => updateActiveScene((s) => ({ ...s, stagePreset: st.id }))
+      }))
+    ];
+
+    const templateCmds: PaletteCommand[] = [
+      ...(onOpenTemplates
+        ? [
+            {
+              id: "tpl:open",
+              category: "Edición y Proyecto" as const,
+              label: "Abrir selector de Plantillas de Proyecto",
+              icon: <LayoutTemplate className="h-3.5 w-3.5 text-sky-400" />,
+              run: onOpenTemplates
+            }
+          ]
+        : []),
+      ...PROJECT_TEMPLATES.map((tpl) => ({
+        id: `tpl:${tpl.id}`,
+        category: "Edición y Proyecto" as const,
+        label: `Plantilla: ${tpl.name}`,
+        icon: <LayoutTemplate className="h-3.5 w-3.5 text-indigo-300" />,
+        run: () => {
+          const next = createProjectFromTemplate(tpl.id);
+          loadProject(next);
+          syncResetCamera(next);
+          setStatusMessage(`Plantilla cargada: ${tpl.name}`);
+        }
       }))
     ];
 
@@ -214,7 +254,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
       }
     ];
 
-    return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...editCmds, ...simCmds];
+    return [...extraCommands, ...navCmds, ...cameraCmds, ...sceneCmds, ...templateCmds, ...editCmds, ...simCmds];
   }, [
     aiSimulationActive,
     applyLightingPreset,
@@ -223,7 +263,9 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     canUndo,
     extraCommands,
     isPlaying,
+    loadProject,
     onOpenExport,
+    onOpenTemplates,
     project,
     redo,
     redoLabel,
@@ -231,6 +273,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onClose, onOpenExport, e
     setGizmoMode,
     setStatusMessage,
     sidebarCollapsed,
+    syncResetCamera,
     toggleAiSimulation,
     togglePlay,
     toggleSidebar,
