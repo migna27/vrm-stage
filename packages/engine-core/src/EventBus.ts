@@ -73,6 +73,8 @@ export interface EngineEventMap {
   environmentStats: EnvironmentStats;
   // Phase 3 events
   transformCommitted: GizmoTransformCommit;
+  // Phase 4 events
+  activeSceneChanged: { sceneId: string; sceneName: string };
 }
 
 type Listener<T> = (payload: T) => void;

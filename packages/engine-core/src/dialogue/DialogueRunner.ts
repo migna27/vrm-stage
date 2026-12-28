@@ -18,6 +18,7 @@ export interface DialogueActionHandler {
   onMutateVariable?: (mutation: VariableMutation) => void;
   onQuestAction?: (node: Extract<DialogueNode, { type: "quest" }>) => void;
   onAudio?: (node: Extract<DialogueNode, { type: "audio" }>) => void;
+  onChangeScene?: (node: Extract<DialogueNode, { type: "scene" }>) => void;
   onEnd?: (dialogueId?: string) => void;
 }
 
@@ -48,6 +49,24 @@ export class DialogueRunner {
 
   isActive(): boolean {
     return this.active;
+  }
+
+  getPosition(): { dialogueId?: string; nodeIndex: number } {
+    return {
+      dialogueId: this.graph?.id,
+      nodeIndex: Math.max(0, this.index)
+    };
+  }
+
+  startAtIndex(graph: DialogueGraph, nodeIndex: number): void {
+    this.graph = graph;
+    this.active = true;
+    this.waitingForChoice = false;
+    this.waitingForCinematic = false;
+    this.backlog = [];
+    const clamped = Math.max(0, Math.min(Math.max(0, graph.nodes.length - 1), nodeIndex));
+    this.index = clamped - 1;
+    this.next();
   }
 
   start(graph: DialogueGraph, startNodeId?: string): void {
@@ -175,6 +194,14 @@ export class DialogueRunner {
         case "audio":
           this.handler.onAudio?.(node);
           break;
+
+        case "scene":
+          this.active = false;
+          this.waitingForChoice = false;
+          this.waitingForCinematic = false;
+          this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
+          this.handler.onChangeScene?.(node);
+          return;
 
         case "switch_mode":
           this.handler.onSwitchMode(node);

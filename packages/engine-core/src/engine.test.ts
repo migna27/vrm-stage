@@ -11,6 +11,7 @@ import { AudioManager } from "./audio/AudioManager.js";
 import { CinematicPlayer } from "./cinematics/CinematicPlayer.js";
 import { AccessorySpringSolver, SimplePhysicsWorld } from "./physics/PhysicsWorld.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
+import { SaveGameManager } from "./gameplay/SaveGameManager.js";
 import {
   buildSensoryInputVector,
   NeuralBehaviorRuntime,
@@ -340,5 +341,115 @@ describe("@vrmstage/engine-core", () => {
       ]
     });
     expect(audioNodes).toEqual(["bgm:cyber_pulse", "sfx:confirm"]);
+  });
+
+  it("supports SaveGameManager CRUD with headless memory fallback", () => {
+    const store = new Map<string, string>();
+    const saves = new SaveGameManager({
+      projectKey: "Mi Proyecto!",
+      storage: {
+        getItem: (k) => store.get(k) ?? null,
+        setItem: (k, v) => {
+          store.set(k, v);
+        },
+        removeItem: (k) => {
+          store.delete(k);
+        }
+      }
+    });
+
+    expect(saves.hasAnySave()).toBe(false);
+    saves.save("slot_1", {
+      slotId: "slot_1",
+      projectTitle: "Mi Proyecto!",
+      savedAt: "2026-12-28T00:00:00.000Z",
+      sceneId: "scene_1",
+      sceneName: "Escena 1",
+      dialogueId: "main_story",
+      dialogueNodeIndex: 2,
+      variables: { afinidad: 5 },
+      quests: [],
+      characterStates: []
+    });
+
+    expect(saves.hasAnySave()).toBe(true);
+    expect(saves.load("slot_1")?.variables.afinidad).toBe(5);
+    expect(saves.listSlots()).toHaveLength(4);
+    expect(saves.listSlots()[0].data?.sceneId).toBe("scene_1");
+    expect(saves.listSlots()[1].data).toBeNull();
+
+    saves.delete("slot_1");
+    expect(saves.load("slot_1")).toBeNull();
+    expect(saves.hasAnySave()).toBe(false);
+  });
+
+  it("supports DialogueRunner.startAtIndex, scene transition nodes, and QuestEventSystem state serialization", () => {
+    const seen: string[] = [];
+    const sceneCalls: string[] = [];
+
+    const runner = new DialogueRunner({
+      onDisplay: (s) => {
+        if (s.active) seen.push(s.text);
+      },
+      onCamera: vi.fn(),
+      onAnim: vi.fn(),
+      onEffect: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSwitchMode: vi.fn(),
+      onChangeScene: (node) => sceneCalls.push(`${node.sceneId}:${node.fade ?? "none"}`)
+    });
+
+    runner.startAtIndex(
+      {
+        id: "resume_dlg",
+        name: "Resume",
+        nodes: [
+          { id: "n0", type: "say", speakerName: "Hana", text: "Uno" },
+          { id: "n1", type: "say", speakerName: "Hana", text: "Dos" },
+          { id: "n2", type: "scene", sceneId: "scene_2", fade: "fade_black" }
+        ]
+      },
+      1
+    );
+    expect(seen).toEqual(["Dos"]);
+    expect(runner.getPosition()).toEqual({ dialogueId: "resume_dlg", nodeIndex: 1 });
+    runner.next();
+    expect(sceneCalls).toEqual(["scene_2:fade_black"]);
+    expect(runner.isActive()).toBe(false);
+
+    const questSceneCalls: string[] = [];
+    const sys = new QuestEventSystem({
+      onVariablesChanged: vi.fn(),
+      onQuestsChanged: vi.fn(),
+      onNotify: vi.fn(),
+      onStartDialogue: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSetLight: vi.fn(),
+      onSetParticles: vi.fn(),
+      onSetAnim: vi.fn(),
+      onSetFsmState: vi.fn(),
+      onChangeScene: (sid, fade) => questSceneCalls.push(`${sid}:${fade ?? "none"}`)
+    });
+
+    const project = createSampleProject();
+    project.events?.push({
+      id: "ev_switch",
+      name: "Switch",
+      enabled: true,
+      trigger: { type: "manual" },
+      conditions: [],
+      actions: [{ type: "change_scene", sceneId: "scene_alt", fade: "fade_white" }]
+    });
+    sys.resetRuntime(project);
+    sys.mutateVariable({ variable: "afinidad", op: "set", value: 9 });
+    const exported = sys.exportState();
+
+    sys.triggerEventById("ev_switch");
+    expect(questSceneCalls).toEqual(["scene_alt:fade_white"]);
+
+    sys.mutateVariable({ variable: "afinidad", op: "set", value: 0 });
+    expect(sys.getVariables().afinidad).toBe(0);
+    sys.importState(exported);
+    expect(sys.getVariables().afinidad).toBe(9);
   });
 });
