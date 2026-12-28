@@ -30,6 +30,14 @@ import {
 } from "../store/useProjectStore";
 import { PlatformBridge } from "../platform/PlatformBridge";
 import { ShaderEditorBlock } from "./ShaderEditorBlock";
+import {
+  StudioCard,
+  StudioColorPicker,
+  StudioSectionTitle,
+  StudioSegmentedControl,
+  StudioSlider,
+  Vec3ControlGroup
+} from "./ui/StudioPrimitives";
 
 const EXPRESSIONS: { id: ExpressionPresetName; label: string }[] = [
   { id: "neutral", label: "Neutral" },
@@ -251,48 +259,28 @@ export const CharacterStudioPanel: React.FC = () => {
         </div>
 
         {/* Character Studio Sub-navigation */}
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950/80 p-1">
-          <button
-            className={`rounded-md py-1 text-[11px] font-medium transition cursor-pointer ${
-              subSection === "attachments"
-                ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-            onClick={() => setSubSection("attachments")}
-          >
-            Huesos ({character.attachments.length})
-          </button>
-          <button
-            className={`rounded-md py-1 text-[11px] font-medium transition cursor-pointer ${
-              subSection === "avatar"
-                ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-            onClick={() => setSubSection("avatar")}
-          >
-            Avatar / Shader
-          </button>
-          <button
-            className={`rounded-md py-1 text-[11px] font-medium transition cursor-pointer ${
-              subSection === "expressions"
-                ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-            onClick={() => setSubSection("expressions")}
-          >
-            Caras / Anim
-          </button>
-        </div>
+        <StudioSegmentedControl
+          size="sm"
+          value={subSection}
+          onChange={setSubSection}
+          options={[
+            { id: "attachments", label: `Huesos (${character.attachments.length})` },
+            { id: "avatar", label: "Avatar / Shader" },
+            { id: "expressions", label: "Caras / Anim" }
+          ]}
+        />
       </div>
 
       {/* SUBSECTION 1: BONE ATTACHMENTS (Priority feature!) */}
       {subSection === "attachments" && (
         <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
           {/* Quick Add Bar */}
-          <div className="space-y-2 rounded-xl border border-sky-500/25 bg-sky-950/15 p-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
-              <Bone className="h-3.5 w-3.5" /> Acoplar Recurso a un Hueso VRM
-            </div>
+          <StudioCard variant="sky" className="p-2.5">
+            <StudioSectionTitle
+              icon={<Bone className="h-3.5 w-3.5" />}
+              title="Acoplar Recurso a un Hueso VRM"
+              accent="sky"
+            />
 
             <div className="flex gap-1.5">
               <select
@@ -329,7 +317,7 @@ export const CharacterStudioPanel: React.FC = () => {
                 <Lightbulb className="h-3.5 w-3.5 text-cyan-300" /> + Luz
               </button>
             </div>
-          </div>
+          </StudioCard>
 
           {/* Attachments List */}
           <div className="space-y-1.5">
@@ -459,77 +447,41 @@ export const CharacterStudioPanel: React.FC = () => {
 
               {/* Position / Rotation / Scale */}
               <div className="space-y-2 rounded-lg bg-slate-950/70 p-2 text-[11px]">
-                <div className="font-medium text-slate-300">Posición local (X / Y / Z)</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(["X", "Y", "Z"] as const).map((axis, idx) => (
-                    <label key={axis} className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">
-                        {axis}: {selectedAttachment.position[idx].toFixed(2)}
-                      </span>
-                      <input
-                        type="range"
-                        min={-1.0}
-                        max={1.0}
-                        step={0.01}
-                        value={selectedAttachment.position[idx]}
-                        onChange={(e) =>
-                          updateVec3(selectedAttachment, "position", idx as 0 | 1 | 2, Number(e.target.value))
-                        }
-                        className="w-full accent-sky-400"
-                      />
-                    </label>
-                  ))}
-                </div>
+                <Vec3ControlGroup
+                  label="Posición local (X / Y / Z)"
+                  value={selectedAttachment.position}
+                  step={0.02}
+                  onChange={(axis, val) => updateVec3(selectedAttachment, "position", axis, val)}
+                />
 
-                <div className="font-medium text-slate-300">Rotación (°)</div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(["RX", "RY", "RZ"] as const).map((axis, idx) => (
-                    <label key={axis} className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">
-                        {axis}: {Math.round(selectedAttachment.rotationDeg[idx])}°
-                      </span>
-                      <input
-                        type="range"
-                        min={-180}
-                        max={180}
-                        step={1}
-                        value={selectedAttachment.rotationDeg[idx]}
-                        onChange={(e) =>
-                          updateVec3(selectedAttachment, "rotationDeg", idx as 0 | 1 | 2, Number(e.target.value))
-                        }
-                        className="w-full accent-indigo-400"
-                      />
-                    </label>
-                  ))}
-                </div>
+                <Vec3ControlGroup
+                  label="Rotación (°)"
+                  value={selectedAttachment.rotationDeg}
+                  step={2}
+                  onChange={(axis, val) => updateVec3(selectedAttachment, "rotationDeg", axis, val)}
+                />
 
-                <label className="block space-y-0.5">
-                  <div className="flex justify-between text-slate-300">
-                    <span>Escala uniforme</span>
-                    <span>{selectedAttachment.scale[0].toFixed(2)}x</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={3.0}
-                    step={0.05}
-                    value={selectedAttachment.scale[0]}
-                    onChange={(e) => {
-                      const s = Number(e.target.value);
-                      updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                        ...p,
-                        scale: [s, s, s]
-                      }));
-                    }}
-                    className="w-full accent-emerald-400"
-                  />
-                </label>
+                <StudioSlider
+                  label="Escala uniforme"
+                  value={selectedAttachment.scale[0]}
+                  min={0.1}
+                  max={3.0}
+                  step={0.05}
+                  accent="emerald"
+                  formatValue={(v) => `${v.toFixed(2)}x`}
+                  onChange={(s) =>
+                    updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                      ...p,
+                      scale: [s, s, s]
+                    }))
+                  }
+                />
               </div>
 
               {/* Spring Secondary Physics for Attachment */}
               {(selectedAttachment.kind === "builtin_prop" || selectedAttachment.kind === "glb_asset") && (
                 <>
-                  <div className="space-y-2 rounded-lg border border-emerald-500/25 bg-emerald-950/15 p-2.5 text-[11px]">
+                  <StudioCard variant="emerald" className="p-2.5 text-[11px]">
                     <label className="flex cursor-pointer items-center justify-between font-semibold text-emerald-300">
                       <span className="flex items-center gap-1.5">
                         <Wind className="h-3.5 w-3.5" /> Física de Resorte (Spring/Jiggle)
@@ -551,53 +503,45 @@ export const CharacterStudioPanel: React.FC = () => {
                     </label>
                     {selectedAttachment.physics?.enabled && (
                       <div className="grid grid-cols-2 gap-2 pt-1">
-                        <label className="space-y-0.5">
-                          <span className="text-slate-400">
-                            Rigidez: {selectedAttachment.physics.stiffness}
-                          </span>
-                          <input
-                            type="range"
-                            min={2}
-                            max={40}
-                            step={1}
-                            value={selectedAttachment.physics.stiffness}
-                            onChange={(e) =>
-                              updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                                ...p,
-                                physics: {
-                                  ...(p.physics ?? DEFAULT_SPRING_PHYSICS),
-                                  stiffness: Number(e.target.value)
-                                }
-                              }))
-                            }
-                            className="w-full accent-emerald-400"
-                          />
-                        </label>
-                        <label className="space-y-0.5">
-                          <span className="text-slate-400">
-                            Viento: {selectedAttachment.physics.windScale.toFixed(1)}
-                          </span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={2.5}
-                            step={0.1}
-                            value={selectedAttachment.physics.windScale}
-                            onChange={(e) =>
-                              updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                                ...p,
-                                physics: {
-                                  ...(p.physics ?? DEFAULT_SPRING_PHYSICS),
-                                  windScale: Number(e.target.value)
-                                }
-                              }))
-                            }
-                            className="w-full accent-emerald-400"
-                          />
-                        </label>
+                        <StudioSlider
+                          label="Rigidez"
+                          value={selectedAttachment.physics.stiffness}
+                          min={2}
+                          max={40}
+                          step={1}
+                          accent="emerald"
+                          formatValue={(v) => `${Math.round(v)}`}
+                          onChange={(stiffness) =>
+                            updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                              ...p,
+                              physics: {
+                                ...(p.physics ?? DEFAULT_SPRING_PHYSICS),
+                                stiffness
+                              }
+                            }))
+                          }
+                        />
+                        <StudioSlider
+                          label="Viento"
+                          value={selectedAttachment.physics.windScale}
+                          min={0}
+                          max={2.5}
+                          step={0.1}
+                          accent="emerald"
+                          formatValue={(v) => v.toFixed(1)}
+                          onChange={(windScale) =>
+                            updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                              ...p,
+                              physics: {
+                                ...(p.physics ?? DEFAULT_SPRING_PHYSICS),
+                                windScale
+                              }
+                            }))
+                          }
+                        />
                       </div>
                     )}
-                  </div>
+                  </StudioCard>
 
                   <ShaderEditorBlock
                     title="Shader del Accesorio"
@@ -614,8 +558,12 @@ export const CharacterStudioPanel: React.FC = () => {
 
               {/* Bone Particle Emitter Controls */}
               {selectedAttachment.kind === "particles" && selectedAttachment.particles && (
-                <div className="space-y-2 rounded-lg border border-amber-500/25 bg-amber-950/15 p-2.5 text-[11px]">
-                  <div className="font-semibold text-amber-300">Emisor de Partículas en Hueso</div>
+                <StudioCard variant="amber" className="p-2.5 text-[11px]">
+                  <StudioSectionTitle
+                    icon={<Flame className="h-3.5 w-3.5" />}
+                    title="Emisor de Partículas en Hueso"
+                    accent="amber"
+                  />
                   <select
                     className="studio-input"
                     value={selectedAttachment.particles.preset}
@@ -635,109 +583,99 @@ export const CharacterStudioPanel: React.FC = () => {
                     <option value="sakura">Pétalos (Sakura)</option>
                   </select>
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center justify-between rounded bg-slate-950/70 px-2 py-1">
-                      <span>Color 1</span>
-                      <input
-                        type="color"
+                    <div className="rounded bg-slate-950/70 px-2 py-1">
+                      <StudioColorPicker
+                        label="Color 1"
                         value={selectedAttachment.particles.color}
-                        onChange={(e) =>
+                        onChange={(color) =>
                           updateAttachment(character.id, selectedAttachment.id, (p) => ({
                             ...p,
-                            particles: { ...p.particles!, color: e.target.value }
+                            particles: { ...p.particles!, color }
                           }))
                         }
-                        className="h-5 w-7 bg-transparent"
                       />
-                    </label>
-                    <label className="flex items-center justify-between rounded bg-slate-950/70 px-2 py-1">
-                      <span>Color 2</span>
-                      <input
-                        type="color"
+                    </div>
+                    <div className="rounded bg-slate-950/70 px-2 py-1">
+                      <StudioColorPicker
+                        label="Color 2"
                         value={selectedAttachment.particles.secondaryColor}
-                        onChange={(e) =>
+                        onChange={(secondaryColor) =>
                           updateAttachment(character.id, selectedAttachment.id, (p) => ({
                             ...p,
-                            particles: { ...p.particles!, secondaryColor: e.target.value }
+                            particles: { ...p.particles!, secondaryColor }
                           }))
                         }
-                        className="h-5 w-7 bg-transparent"
                       />
-                    </label>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <label>
-                      <span className="text-slate-400">Cantidad: {selectedAttachment.particles.count}</span>
-                      <input
-                        type="range"
-                        min={10}
-                        max={160}
-                        value={selectedAttachment.particles.count}
-                        onChange={(e) =>
-                          updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                            ...p,
-                            particles: { ...p.particles!, count: Number(e.target.value) }
-                          }))
-                        }
-                        className="w-full accent-amber-400"
-                      />
-                    </label>
-                    <label>
-                      <span className="text-slate-400">Tamaño: {selectedAttachment.particles.size.toFixed(3)}</span>
-                      <input
-                        type="range"
-                        min={0.02}
-                        max={0.2}
-                        step={0.005}
-                        value={selectedAttachment.particles.size}
-                        onChange={(e) =>
-                          updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                            ...p,
-                            particles: { ...p.particles!, size: Number(e.target.value) }
-                          }))
-                        }
-                        className="w-full accent-amber-400"
-                      />
-                    </label>
+                    <StudioSlider
+                      label="Cantidad"
+                      value={selectedAttachment.particles.count}
+                      min={10}
+                      max={160}
+                      step={1}
+                      accent="amber"
+                      formatValue={(v) => `${Math.round(v)}`}
+                      onChange={(count) =>
+                        updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                          ...p,
+                          particles: { ...p.particles!, count }
+                        }))
+                      }
+                    />
+                    <StudioSlider
+                      label="Tamaño"
+                      value={selectedAttachment.particles.size}
+                      min={0.02}
+                      max={0.2}
+                      step={0.005}
+                      accent="amber"
+                      formatValue={(v) => v.toFixed(3)}
+                      onChange={(size) =>
+                        updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                          ...p,
+                          particles: { ...p.particles!, size }
+                        }))
+                      }
+                    />
                   </div>
-                </div>
+                </StudioCard>
               )}
 
               {/* Bone Light Controls */}
               {selectedAttachment.kind === "light" && selectedAttachment.light && (
-                <div className="space-y-2 rounded-lg border border-cyan-500/25 bg-cyan-950/15 p-2.5 text-[11px]">
-                  <div className="font-semibold text-cyan-300">Luz Dinámica Acoplada</div>
-                  <div className="flex items-center justify-between">
-                    <span>Color de Luz</span>
-                    <input
-                      type="color"
-                      value={selectedAttachment.light.color}
-                      onChange={(e) =>
-                        updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                          ...p,
-                          light: { ...p.light!, color: e.target.value }
-                        }))
-                      }
-                      className="h-6 w-10 bg-transparent"
-                    />
-                  </div>
-                  <label className="block">
-                    <span className="text-slate-400">Intensidad: {selectedAttachment.light.intensity.toFixed(1)}</span>
-                    <input
-                      type="range"
-                      min={0.2}
-                      max={8}
-                      step={0.1}
-                      value={selectedAttachment.light.intensity}
-                      onChange={(e) =>
-                        updateAttachment(character.id, selectedAttachment.id, (p) => ({
-                          ...p,
-                          light: { ...p.light!, intensity: Number(e.target.value) }
-                        }))
-                      }
-                      className="w-full accent-cyan-400"
-                    />
-                  </label>
-                </div>
+                <StudioCard variant="sky" className="p-2.5 text-[11px]">
+                  <StudioSectionTitle
+                    icon={<Lightbulb className="h-3.5 w-3.5" />}
+                    title="Luz Dinámica Acoplada"
+                    accent="sky"
+                  />
+                  <StudioColorPicker
+                    label="Color de Luz"
+                    value={selectedAttachment.light.color}
+                    onChange={(color) =>
+                      updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                        ...p,
+                        light: { ...p.light!, color }
+                      }))
+                    }
+                  />
+                  <StudioSlider
+                    label="Intensidad"
+                    value={selectedAttachment.light.intensity}
+                    min={0.2}
+                    max={8}
+                    step={0.1}
+                    formatValue={(v) => v.toFixed(1)}
+                    onChange={(intensity) =>
+                      updateAttachment(character.id, selectedAttachment.id, (p) => ({
+                        ...p,
+                        light: { ...p.light!, intensity }
+                      }))
+                    }
+                  />
+                </StudioCard>
               )}
             </div>
           )}
@@ -747,7 +685,7 @@ export const CharacterStudioPanel: React.FC = () => {
       {/* SUBSECTION 2: AVATAR TRANSFORM, SPRINGBONES & CHARACTER SHADER */}
       {subSection === "avatar" && (
         <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs">
+          <StudioCard className="text-xs">
             <label className="block space-y-1">
               <span className="text-[11px] text-slate-400">Nombre del Personaje</span>
               <input
@@ -759,72 +697,40 @@ export const CharacterStudioPanel: React.FC = () => {
               />
             </label>
 
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <label>
-                <span className="text-slate-400">Pos X: {character.position[0].toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={-5}
-                  max={5}
-                  step={0.05}
-                  value={character.position[0]}
-                  onChange={(e) =>
-                    updateCharacter(character.id, (c) => ({
-                      ...c,
-                      position: [Number(e.target.value), c.position[1], c.position[2]]
-                    }))
-                  }
-                  className="w-full accent-sky-400"
-                />
-              </label>
-              <label>
-                <span className="text-slate-400">Pos Z: {character.position[2].toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={-5}
-                  max={5}
-                  step={0.05}
-                  value={character.position[2]}
-                  onChange={(e) =>
-                    updateCharacter(character.id, (c) => ({
-                      ...c,
-                      position: [c.position[0], c.position[1], Number(e.target.value)]
-                    }))
-                  }
-                  className="w-full accent-sky-400"
-                />
-              </label>
-              <label>
-                <span className="text-slate-400">Rotación Y: {Math.round(character.rotationYDeg)}°</span>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={1}
-                  value={character.rotationYDeg}
-                  onChange={(e) =>
-                    updateCharacter(character.id, (c) => ({
-                      ...c,
-                      rotationYDeg: Number(e.target.value)
-                    }))
-                  }
-                  className="w-full accent-sky-400"
-                />
-              </label>
-              <label>
-                <span className="text-slate-400">Escala: {character.scale.toFixed(2)}x</span>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={2.2}
-                  step={0.05}
-                  value={character.scale}
-                  onChange={(e) =>
-                    updateCharacter(character.id, (c) => ({ ...c, scale: Number(e.target.value) }))
-                  }
-                  className="w-full accent-sky-400"
-                />
-              </label>
+            <Vec3ControlGroup
+              label="Posición en escena (X / Y / Z)"
+              value={character.position}
+              step={0.1}
+              onChange={(axis, val) =>
+                updateCharacter(character.id, (c) => {
+                  const pos: [number, number, number] = [...c.position];
+                  pos[axis] = val;
+                  return { ...c, position: pos };
+                })
+              }
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <StudioSlider
+                label="Rotación Y"
+                value={character.rotationYDeg}
+                min={-180}
+                max={180}
+                step={1}
+                formatValue={(v) => `${Math.round(v)}°`}
+                onChange={(rotationYDeg) =>
+                  updateCharacter(character.id, (c) => ({ ...c, rotationYDeg }))
+                }
+              />
+              <StudioSlider
+                label="Escala"
+                value={character.scale}
+                min={0.4}
+                max={2.2}
+                step={0.05}
+                formatValue={(v) => `${v.toFixed(2)}x`}
+                onChange={(scale) => updateCharacter(character.id, (c) => ({ ...c, scale }))}
+              />
             </div>
 
             <div className="space-y-1.5 pt-1 text-[11px]">
@@ -839,28 +745,20 @@ export const CharacterStudioPanel: React.FC = () => {
                   className="accent-sky-400"
                 />
               </label>
-              <label className="block">
-                <div className="flex justify-between text-slate-400">
-                  <span>Fuerza de viento en SpringBones (pelo/ropa)</span>
-                  <span>{character.springBoneWindScale.toFixed(1)}x</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={3}
-                  step={0.1}
-                  value={character.springBoneWindScale}
-                  onChange={(e) =>
-                    updateCharacter(character.id, (c) => ({
-                      ...c,
-                      springBoneWindScale: Number(e.target.value)
-                    }))
-                  }
-                  className="w-full accent-emerald-400"
-                />
-              </label>
+              <StudioSlider
+                label="Viento en SpringBones (pelo/ropa)"
+                value={character.springBoneWindScale}
+                min={0}
+                max={3}
+                step={0.1}
+                accent="emerald"
+                formatValue={(v) => `${v.toFixed(1)}x`}
+                onChange={(springBoneWindScale) =>
+                  updateCharacter(character.id, (c) => ({ ...c, springBoneWindScale }))
+                }
+              />
             </div>
-          </div>
+          </StudioCard>
 
           <ShaderEditorBlock
             title="Shader Global del Personaje"
@@ -875,10 +773,12 @@ export const CharacterStudioPanel: React.FC = () => {
       {/* SUBSECTION 3: EXPRESSIONS & ANIMATIONS */}
       {subSection === "expressions" && (
         <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-              <Smile className="h-3.5 w-3.5" /> Expresiones VRM
-            </div>
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<Smile className="h-3.5 w-3.5" />}
+              title="Expresiones VRM"
+              accent="sky"
+            />
             <div className="grid grid-cols-3 gap-1.5">
               {EXPRESSIONS.map((ex) => (
                 <button
@@ -890,7 +790,7 @@ export const CharacterStudioPanel: React.FC = () => {
                       expressionWeights: ex.id === "neutral" ? {} : { [ex.id]: 0.9 }
                     }))
                   }
-                  className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition cursor-pointer ${
+                  className={`cursor-pointer rounded-md border px-2 py-1.5 text-[11px] font-medium transition ${
                     character.expression === ex.id
                       ? "border-sky-400 bg-sky-500/20 text-sky-200"
                       : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
@@ -907,29 +807,25 @@ export const CharacterStudioPanel: React.FC = () => {
               {(["happy", "angry", "sad", "relaxed", "surprised"] as const).map((key) => {
                 const val = character.expressionWeights[key] ?? 0;
                 return (
-                  <label key={key} className="block">
-                    <div className="flex justify-between text-slate-400">
-                      <span className="capitalize">{key}</span>
-                      <span>{Math.round(val * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={val}
-                      onChange={(e) =>
-                        updateCharacter(character.id, (c) => ({
-                          ...c,
-                          expressionWeights: {
-                            ...c.expressionWeights,
-                            [key]: Number(e.target.value)
-                          }
-                        }))
-                      }
-                      className="w-full accent-pink-400"
-                    />
-                  </label>
+                  <StudioSlider
+                    key={key}
+                    label={key.charAt(0).toUpperCase() + key.slice(1)}
+                    value={val}
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    accent="fuchsia"
+                    formatValue={(v) => `${Math.round(v * 100)}%`}
+                    onChange={(nextVal) =>
+                      updateCharacter(character.id, (c) => ({
+                        ...c,
+                        expressionWeights: {
+                          ...c.expressionWeights,
+                          [key]: nextVal
+                        }
+                      }))
+                    }
+                  />
                 );
               })}
 
@@ -967,7 +863,7 @@ export const CharacterStudioPanel: React.FC = () => {
                   {character.customExpressions.map((preset) => (
                     <button
                       key={preset.id}
-                      className="rounded-full border border-pink-500/40 bg-pink-500/10 px-2.5 py-0.5 text-[10px] text-pink-200 hover:bg-pink-500/20 cursor-pointer"
+                      className="cursor-pointer rounded-full border border-pink-500/40 bg-pink-500/10 px-2.5 py-0.5 text-[10px] text-pink-200 hover:bg-pink-500/20"
                       onClick={() =>
                         updateCharacter(character.id, (c) => ({
                           ...c,
@@ -981,19 +877,21 @@ export const CharacterStudioPanel: React.FC = () => {
                 </div>
               )}
             </div>
-          </div>
+          </StudioCard>
 
           {/* Animations */}
-          <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-              <Sparkles className="h-3.5 w-3.5" /> Animación Activa
-            </div>
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<Sparkles className="h-3.5 w-3.5" />}
+              title="Animación Activa"
+              accent="sky"
+            />
             <div className="grid grid-cols-2 gap-1.5">
               {PROCEDURAL_ANIM_LIST.map((a) => (
                 <button
                   key={a.id}
                   onClick={() => updateCharacter(character.id, (c) => ({ ...c, animation: a.id }))}
-                  className={`rounded-md border px-2 py-1.5 text-left text-[11px] transition cursor-pointer ${
+                  className={`cursor-pointer rounded-md border px-2 py-1.5 text-left text-[11px] transition ${
                     character.animation === a.id
                       ? "border-sky-400 bg-sky-500/20 text-sky-200"
                       : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
@@ -1012,7 +910,7 @@ export const CharacterStudioPanel: React.FC = () => {
                     onClick={() =>
                       updateCharacter(character.id, (c) => ({ ...c, animation: `vrma:${a.id}` }))
                     }
-                    className={`w-full rounded-md border px-2.5 py-1.5 text-left text-[11px] cursor-pointer ${
+                    className={`w-full cursor-pointer rounded-md border px-2.5 py-1.5 text-left text-[11px] ${
                       character.animation === `vrma:${a.id}`
                         ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
                         : "border-slate-800 bg-slate-950/60 text-slate-300"
@@ -1023,7 +921,7 @@ export const CharacterStudioPanel: React.FC = () => {
                 ))}
               </div>
             )}
-          </div>
+          </StudioCard>
         </div>
       )}
     </div>

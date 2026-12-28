@@ -7,6 +7,12 @@ import type {
 } from "@vrmstage/project-schema";
 import type { EnvironmentStats } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import {
+  StudioCard,
+  StudioColorPicker,
+  StudioSectionTitle,
+  StudioSlider
+} from "./ui/StudioPrimitives";
 
 const STAGE_PRESET_CARDS: { id: StagePresetId; label: string }[] = [
   { id: "cyber_plaza", label: "Plaza Cyber" },
@@ -73,16 +79,18 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
   return (
     <div className="flex h-full flex-col gap-3 overflow-y-auto p-3">
       {/* 3D Base Stage Presets & Auto-Optimization */}
-      <div className="space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-950/15 p-3">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-          <Layers className="h-3.5 w-3.5" /> Escenario Base 3D
-        </div>
+      <StudioCard variant="indigo">
+        <StudioSectionTitle
+          icon={<Layers className="h-3.5 w-3.5" />}
+          title="Escenario Base 3D"
+          accent="indigo"
+        />
         <div className="grid grid-cols-2 gap-1.5">
           {STAGE_PRESET_CARDS.map((st) => (
             <button
               key={st.id}
               onClick={() => updateActiveScene((s) => ({ ...s, stagePreset: st.id }))}
-              className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition cursor-pointer ${
+              className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                 activeStage === st.id
                   ? "border-indigo-400 bg-indigo-500/20 text-indigo-100"
                   : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
@@ -110,19 +118,21 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
             {environmentStats.optimized ? "Optimizado" : "Sin optimizar"}
           </div>
         )}
-      </div>
+      </StudioCard>
 
       {/* 1-Click Lighting Presets */}
-      <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-          <Sun className="h-3.5 w-3.5" /> Presets de Iluminación (1 Clic)
-        </div>
+      <StudioCard>
+        <StudioSectionTitle
+          icon={<Sun className="h-3.5 w-3.5" />}
+          title="Presets de Iluminación (1 Clic)"
+          accent="sky"
+        />
         <div className="grid grid-cols-2 gap-1.5">
           {LIGHT_PRESET_CARDS.map((p) => (
             <button
               key={p.id}
               onClick={() => applyLightingPreset(p.id)}
-              className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
                 lighting.preset === p.id
                   ? "border-sky-400 bg-sky-500/15 text-sky-100"
                   : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
@@ -135,92 +145,72 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
         </div>
 
         {/* 3-Point Fine Tuning */}
-        <div className="space-y-2 pt-2 text-[11px]">
+        <div className="space-y-2 pt-2">
           <div className="grid grid-cols-3 gap-1.5">
-            <label className="flex flex-col items-center gap-1 rounded bg-slate-950/70 p-1.5">
-              <span className="text-[10px] text-slate-400">Key</span>
-              <input
-                type="color"
+            <div className="rounded bg-slate-950/70 p-1.5">
+              <StudioColorPicker
+                label="Key"
                 value={lighting.keyColor}
-                onChange={(e) => updateLighting({ keyColor: e.target.value })}
-                className="h-5 w-8 bg-transparent"
+                onChange={(keyColor) => updateLighting({ keyColor })}
               />
-            </label>
-            <label className="flex flex-col items-center gap-1 rounded bg-slate-950/70 p-1.5">
-              <span className="text-[10px] text-slate-400">Fill</span>
-              <input
-                type="color"
+            </div>
+            <div className="rounded bg-slate-950/70 p-1.5">
+              <StudioColorPicker
+                label="Fill"
                 value={lighting.fillColor}
-                onChange={(e) => updateLighting({ fillColor: e.target.value })}
-                className="h-5 w-8 bg-transparent"
+                onChange={(fillColor) => updateLighting({ fillColor })}
               />
-            </label>
-            <label className="flex flex-col items-center gap-1 rounded bg-slate-950/70 p-1.5">
-              <span className="text-[10px] text-slate-400">Rim</span>
-              <input
-                type="color"
+            </div>
+            <div className="rounded bg-slate-950/70 p-1.5">
+              <StudioColorPicker
+                label="Rim"
                 value={lighting.rimColor}
-                onChange={(e) => updateLighting({ rimColor: e.target.value })}
-                className="h-5 w-8 bg-transparent"
+                onChange={(rimColor) => updateLighting({ rimColor })}
               />
-            </label>
+            </div>
           </div>
 
-          <label className="block">
-            <div className="flex justify-between text-slate-400">
-              <span>Luz Principal (Key)</span>
-              <span>{lighting.keyIntensity.toFixed(1)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={5}
-              step={0.1}
-              value={lighting.keyIntensity}
-              onChange={(e) => updateLighting({ keyIntensity: Number(e.target.value) })}
-              className="w-full accent-amber-400"
-            />
-          </label>
-          <label className="block">
-            <div className="flex justify-between text-slate-400">
-              <span>Luz de Contorno (Rim Anime)</span>
-              <span>{lighting.rimIntensity.toFixed(1)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={5}
-              step={0.1}
-              value={lighting.rimIntensity}
-              onChange={(e) => updateLighting({ rimIntensity: Number(e.target.value) })}
-              className="w-full accent-pink-400"
-            />
-          </label>
+          <StudioSlider
+            label="Luz Principal (Key)"
+            value={lighting.keyIntensity}
+            min={0}
+            max={5}
+            step={0.1}
+            accent="amber"
+            formatValue={(v) => v.toFixed(1)}
+            onChange={(keyIntensity) => updateLighting({ keyIntensity })}
+          />
+          <StudioSlider
+            label="Luz de Contorno (Rim Anime)"
+            value={lighting.rimIntensity}
+            min={0}
+            max={5}
+            step={0.1}
+            accent="fuchsia"
+            formatValue={(v) => v.toFixed(1)}
+            onChange={(rimIntensity) => updateLighting({ rimIntensity })}
+          />
           <div className="grid grid-cols-2 gap-2">
-            <label>
-              <span className="text-slate-400">Ángulo Sol: {Math.round(lighting.keyAzimuthDeg)}°</span>
-              <input
-                type="range"
-                min={-180}
-                max={180}
-                value={lighting.keyAzimuthDeg}
-                onChange={(e) => updateLighting({ keyAzimuthDeg: Number(e.target.value) })}
-                className="w-full accent-sky-400"
-              />
-            </label>
-            <label>
-              <span className="text-slate-400">Altura Sol: {Math.round(lighting.keyElevationDeg)}°</span>
-              <input
-                type="range"
-                min={10}
-                max={85}
-                value={lighting.keyElevationDeg}
-                onChange={(e) => updateLighting({ keyElevationDeg: Number(e.target.value) })}
-                className="w-full accent-sky-400"
-              />
-            </label>
+            <StudioSlider
+              label="Ángulo Sol"
+              value={lighting.keyAzimuthDeg}
+              min={-180}
+              max={180}
+              step={1}
+              formatValue={(v) => `${Math.round(v)}°`}
+              onChange={(keyAzimuthDeg) => updateLighting({ keyAzimuthDeg })}
+            />
+            <StudioSlider
+              label="Altura Sol"
+              value={lighting.keyElevationDeg}
+              min={10}
+              max={85}
+              step={1}
+              formatValue={(v) => `${Math.round(v)}°`}
+              onChange={(keyElevationDeg) => updateLighting({ keyElevationDeg })}
+            />
           </div>
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between pt-1 text-[11px]">
             <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
               <input
                 type="checkbox"
@@ -241,20 +231,22 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
             </label>
           </div>
         </div>
-      </div>
+      </StudioCard>
 
       {/* Dynamic Scene Lights */}
-      <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-[11px]">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-cyan-300">
-            <Lightbulb className="h-3.5 w-3.5" /> Luces Dinámicas ({lighting.dynamicLights.length})
-          </span>
-          <button className="studio-btn py-1 text-[10px]" onClick={addDynamicLight}>
-            <Plus className="h-3 w-3" /> Añadir
-          </button>
-        </div>
+      <StudioCard>
+        <StudioSectionTitle
+          icon={<Lightbulb className="h-3.5 w-3.5" />}
+          title={`Luces Dinámicas (${lighting.dynamicLights.length})`}
+          accent="sky"
+          right={
+            <button className="studio-btn py-1 text-[10px]" onClick={addDynamicLight}>
+              <Plus className="h-3 w-3" /> Añadir
+            </button>
+          }
+        />
         {lighting.dynamicLights.map((dl) => (
-          <div key={dl.id} className="space-y-1.5 rounded-lg bg-slate-950/70 p-2">
+          <div key={dl.id} className="space-y-1.5 rounded-lg bg-slate-950/70 p-2 text-[11px]">
             <div className="flex items-center justify-between gap-2">
               <input
                 type="color"
@@ -266,7 +258,7 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
                     )
                   })
                 }
-                className="h-5 w-6 bg-transparent"
+                className="h-5 w-6 cursor-pointer bg-transparent"
               />
               <span className="flex-1 truncate font-medium text-slate-200">{dl.name}</span>
               <input
@@ -282,10 +274,10 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
                     )
                   })
                 }
-                className="w-20 accent-cyan-400"
+                className="w-20 cursor-pointer accent-cyan-400"
               />
               <button
-                className="text-slate-500 hover:text-rose-400"
+                className="cursor-pointer text-slate-500 hover:text-rose-400"
                 onClick={() =>
                   updateLighting({
                     dynamicLights: lighting.dynamicLights.filter((item) => item.id !== dl.id)
@@ -297,14 +289,16 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
             </div>
           </div>
         ))}
-      </div>
+      </StudioCard>
 
       {/* Post-FX & Scene Particles */}
-      <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-[11px]">
-        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-purple-300">
-          <Sparkles className="h-3.5 w-3.5" /> Post-Procesado y Partículas
-        </div>
-        <label className="flex cursor-pointer items-center justify-between text-slate-300">
+      <StudioCard>
+        <StudioSectionTitle
+          icon={<Sparkles className="h-3.5 w-3.5" />}
+          title="Post-Procesado y Partículas"
+          accent="purple"
+        />
+        <label className="flex cursor-pointer items-center justify-between text-[11px] text-slate-300">
           <span>Bloom GPU (Brillo Anime/Neón)</span>
           <input
             type="checkbox"
@@ -315,56 +309,44 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
         </label>
         {postFx.bloomEnabled && (
           <div className="grid grid-cols-2 gap-2">
-            <label>
-              <span className="text-slate-400">Fuerza: {postFx.bloomStrength.toFixed(2)}</span>
-              <input
-                type="range"
-                min={0}
-                max={2}
-                step={0.05}
-                value={postFx.bloomStrength}
-                onChange={(e) => updatePostFx({ bloomStrength: Number(e.target.value) })}
-                className="w-full accent-purple-400"
-              />
-            </label>
-            <label>
-              <span className="text-slate-400">Umbral: {postFx.bloomThreshold.toFixed(2)}</span>
-              <input
-                type="range"
-                min={0.1}
-                max={1.2}
-                step={0.02}
-                value={postFx.bloomThreshold}
-                onChange={(e) => updatePostFx({ bloomThreshold: Number(e.target.value) })}
-                className="w-full accent-purple-400"
-              />
-            </label>
+            <StudioSlider
+              label="Fuerza"
+              value={postFx.bloomStrength}
+              min={0}
+              max={2}
+              step={0.05}
+              accent="fuchsia"
+              onChange={(bloomStrength) => updatePostFx({ bloomStrength })}
+            />
+            <StudioSlider
+              label="Umbral"
+              value={postFx.bloomThreshold}
+              min={0.1}
+              max={1.2}
+              step={0.02}
+              accent="fuchsia"
+              onChange={(bloomThreshold) => updatePostFx({ bloomThreshold })}
+            />
           </div>
         )}
-        <label className="block">
-          <div className="flex justify-between text-slate-400">
-            <span>Exposición</span>
-            <span>{postFx.exposure.toFixed(2)}</span>
-          </div>
-          <input
-            type="range"
-            min={0.5}
-            max={2.0}
-            step={0.05}
-            value={postFx.exposure}
-            onChange={(e) => updatePostFx({ exposure: Number(e.target.value) })}
-            className="w-full accent-purple-400"
-          />
-        </label>
+        <StudioSlider
+          label="Exposición"
+          value={postFx.exposure}
+          min={0.5}
+          max={2.0}
+          step={0.05}
+          accent="fuchsia"
+          onChange={(exposure) => updatePostFx({ exposure })}
+        />
 
-        <div className="pt-1">
+        <div className="pt-1 text-[11px]">
           <div className="mb-1 text-slate-400">Partículas Globales de Escena</div>
           <div className="grid grid-cols-3 gap-1">
             {PARTICLE_PRESETS.map((pp) => (
               <button
                 key={pp.id}
                 onClick={() => setSceneParticles(pp.id)}
-                className={`rounded-md border px-2 py-1 text-[11px] cursor-pointer ${
+                className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] ${
                   scene.sceneParticles === pp.id
                     ? "border-purple-400 bg-purple-500/20 text-purple-200"
                     : "border-slate-800 bg-slate-950/60 text-slate-300"
@@ -375,68 +357,55 @@ export const LightingPhysicsPanel: React.FC<Props> = ({ environmentStats }) => {
             ))}
           </div>
         </div>
-      </div>
+      </StudioCard>
 
       {/* Physics World Controls */}
-      <div className="space-y-2 rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-3 text-[11px]">
-        <div className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-emerald-300">
-          <Wind className="h-3.5 w-3.5" /> Físicas y Viento Global
-        </div>
+      <StudioCard variant="emerald">
+        <StudioSectionTitle
+          icon={<Wind className="h-3.5 w-3.5" />}
+          title="Físicas y Viento Global"
+          accent="emerald"
+        />
         <div className="grid grid-cols-2 gap-2">
-          <label>
-            <span className="text-slate-400">Viento X: {physics.wind[0].toFixed(2)}</span>
-            <input
-              type="range"
-              min={-2.5}
-              max={2.5}
-              step={0.05}
-              value={physics.wind[0]}
-              onChange={(e) =>
-                updatePhysics({ wind: [Number(e.target.value), physics.wind[1], physics.wind[2]] })
-              }
-              className="w-full accent-emerald-400"
-            />
-          </label>
-          <label>
-            <span className="text-slate-400">Viento Z: {physics.wind[2].toFixed(2)}</span>
-            <input
-              type="range"
-              min={-2.5}
-              max={2.5}
-              step={0.05}
-              value={physics.wind[2]}
-              onChange={(e) =>
-                updatePhysics({ wind: [physics.wind[0], physics.wind[1], Number(e.target.value)] })
-              }
-              className="w-full accent-emerald-400"
-            />
-          </label>
-          <label>
-            <span className="text-slate-400">Turbulencia: {physics.windTurbulence.toFixed(2)}</span>
-            <input
-              type="range"
-              min={0}
-              max={2}
-              step={0.05}
-              value={physics.windTurbulence}
-              onChange={(e) => updatePhysics({ windTurbulence: Number(e.target.value) })}
-              className="w-full accent-emerald-400"
-            />
-          </label>
-          <label>
-            <span className="text-slate-400">Gravedad: {physics.gravity.toFixed(1)}</span>
-            <input
-              type="range"
-              min={-20}
-              max={-2}
-              step={0.5}
-              value={physics.gravity}
-              onChange={(e) => updatePhysics({ gravity: Number(e.target.value) })}
-              className="w-full accent-emerald-400"
-            />
-          </label>
+          <StudioSlider
+            label="Viento X"
+            value={physics.wind[0]}
+            min={-2.5}
+            max={2.5}
+            step={0.05}
+            accent="emerald"
+            onChange={(val) => updatePhysics({ wind: [val, physics.wind[1], physics.wind[2]] })}
+          />
+          <StudioSlider
+            label="Viento Z"
+            value={physics.wind[2]}
+            min={-2.5}
+            max={2.5}
+            step={0.05}
+            accent="emerald"
+            onChange={(val) => updatePhysics({ wind: [physics.wind[0], physics.wind[1], val] })}
+          />
+          <StudioSlider
+            label="Turbulencia"
+            value={physics.windTurbulence}
+            min={0}
+            max={2}
+            step={0.05}
+            accent="emerald"
+            onChange={(windTurbulence) => updatePhysics({ windTurbulence })}
+          />
+          <StudioSlider
+            label="Gravedad"
+            value={physics.gravity}
+            min={-20}
+            max={-2}
+            step={0.5}
+            accent="emerald"
+            formatValue={(v) => v.toFixed(1)}
+            onChange={(gravity) => updatePhysics({ gravity })}
+          />
         </div>
-      </div>
+      </StudioCard>
     </div>
   );
 };
