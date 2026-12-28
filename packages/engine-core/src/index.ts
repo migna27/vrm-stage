@@ -16,3 +16,4 @@ export * from "./dialogue/DialogueRunner.js";
 export * from "./gameplay/QuestEventSystem.js";
 export * from "./behavior/NeuralBehaviorRuntime.js";
 export * from "./behavior/FsmRuntime.js";
+export * from "./audio/AudioManager.js";

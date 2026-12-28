@@ -1,4 +1,5 @@
 import type {
+  BgmPresetId,
   ConditionExpr,
   ExpressionPresetName,
   GameAction,
@@ -7,6 +8,7 @@ import type {
   LightingPresetId,
   QuestDefinition,
   SceneParticlePreset,
+  SfxPresetId,
   VariableMutation,
   VRMStageProject
 } from "@vrmstage/project-schema";
@@ -64,6 +66,9 @@ export interface QuestEventCallbacks {
   onSetParticles: (preset: SceneParticlePreset) => void;
   onSetAnim: (characterId: string, animation: string, expression?: ExpressionPresetName) => void;
   onSetFsmState: (characterId: string, stateId: string) => void;
+  onPlaySfx?: (sfx: SfxPresetId) => void;
+  onSetBgm?: (bgm: BgmPresetId) => void;
+  onQuestCompleted?: (questId: string) => void;
 }
 
 function cloneQuest(q: QuestDefinition): QuestDefinition {
@@ -325,6 +330,7 @@ export class QuestEventSystem {
 
     quest.status = "completed";
     this.callbacks.onNotify(`¡Misión completada: ${quest.title}!`, "quest");
+    this.callbacks.onQuestCompleted?.(quest.id);
 
     if (quest.rewardVars) {
       for (const mut of quest.rewardVars) {
@@ -387,6 +393,12 @@ export class QuestEventSystem {
           break;
         case "set_fsm_state":
           this.callbacks.onSetFsmState(action.characterId, action.stateId);
+          break;
+        case "play_sfx":
+          this.callbacks.onPlaySfx?.(action.sfx);
+          break;
+        case "set_bgm":
+          this.callbacks.onSetBgm?.(action.bgm);
           break;
         case "notify":
           this.callbacks.onNotify(action.message, "event");

@@ -17,6 +17,7 @@ export interface DialogueActionHandler {
   onCheckCondition?: (condition: ConditionExpr) => boolean;
   onMutateVariable?: (mutation: VariableMutation) => void;
   onQuestAction?: (node: Extract<DialogueNode, { type: "quest" }>) => void;
+  onAudio?: (node: Extract<DialogueNode, { type: "audio" }>) => void;
   onEnd?: (dialogueId?: string) => void;
 }
 
@@ -169,6 +170,10 @@ export class DialogueRunner {
 
         case "quest":
           this.handler.onQuestAction?.(node);
+          break;
+
+        case "audio":
+          this.handler.onAudio?.(node);
           break;
 
         case "switch_mode":
