@@ -22,7 +22,7 @@
 - **Controladores, Cinemáticas Encadenadas y Diálogos Híbridos**:
   - Modo *Escenario VN* y modo *Exploración 3ª Persona* (WASD + Shift + Espacio).
   - Secuenciador de cinemáticas por pasos (animación/expresión + cámara + efecto + diálogo + video + grabación `.webm`).
-  - Editor híbrido: **Bloques Visuales ↔ Script DSL ↔ JSON**.
+  - Editor híbrido: **Bloques Visuales ↔ Grafo Visual ↔ Script DSL ↔ JSON**.
 
 ### Fase 2 — Lógica de Juego, Misiones, Eventos, FSM e IA Neuronal
 - **Variables, Condiciones, Misiones y Eventos (`QuestEventSystem`)**:
@@ -39,8 +39,29 @@
   - **Soporte `.onnx` real** vía `onnxruntime-web` (WebGPU con fallback WASM, carga diferida/lazy) con ejemplo PyTorch → ONNX incluido.
   - **Telemetría en vivo** con vector sensorial (6 entradas), barras de probabilidad de acciones y latencia en `ms`.
 
-### Escritorio y Exportación
-- **Tauri v2 (`apps/editor/src-tauri`)** + runtime jugable independiente (**`apps/player`**).
+### Arquitectura de UI y Patrones de Diseño
+- **Command / Memento Pattern (`CommandHistory.ts`)**: Historial Undo/Redo (`Ctrl+Z`, `Ctrl+Shift+Z` / `Ctrl+Y`) con agrupación temporal de sliders para revertir cambios con precisión.
+- **Paleta de Comandos (`CommandPalette.tsx`, `Ctrl+K`)**: Acceso rápido por teclado a paneles, cámara, iluminación, escenarios, plantillas, gizmos 3D, Undo/Redo y simulación.
+- **Facade / Provider (`EngineContext.tsx`)**: Encapsula el ciclo de vida y suscripciones de `VRMStageEngine` eliminando *prop-drilling* entre `App.tsx` y los paneles del estudio.
+- **Registry / Strategy (`PanelRegistry.tsx`)**: Registro declarativo de los 6 paneles del estudio (`Avatar`, `Recursos`, `Escena/FX`, `Cinemát.`, `Diálogos`, `Lógica/IA`).
+- **Primitivas Reutilizables (`StudioPrimitives.tsx`)**: Componentes `StudioCard`, `StudioSectionTitle`, `StudioSlider`, `StudioColorPicker`, `StudioSegmentedControl`, `StudioBadge` y `Vec3ControlGroup`, más barra lateral colapsable (`Ctrl+B`).
+
+### Catálogo Integrado de Presets Reales de Uso Libre (15 recursos)
+Disponible en `Recursos → Presets Libres` con filtro por categoría, búsqueda, badges de licencia y botón **Aplicar** en 1 clic (solo el clip ligero `test.vrma` de 12 KB se empaqueta localmente en `public/presets/`; los modelos grandes se cargan vía CDN CORS-friendly):
+
+| Categoría | Recursos | Licencias | Créditos / Fuente |
+|---|---|---|---|
+| **Avatares `.VRM` (3)** | *Seed-san (VRM 1.0)*, *VRM 1.0 Sample*, *Sendagaya Shibu (Ligero)* | `VRM Public License 1.0`, `MIT`, `CC0-1.0` | VirtualCast, pixiv Inc., VRoid CC0 |
+| **Animaciones `.VRMA` (6)** | *Demo Oficial (Offline)*, *Relax*, *Goodbye*, *Clapping*, *Jump*, *Thinking* | `MIT` | pixiv Inc., tk256ailab |
+| **Props / Escenarios `.GLB` (6)** | *Lantern*, *SciFiHelmet*, *BoomBox*, *WaterBottle*, *ChairDamaskPurplegold*, *Fox* | `CC0-1.0`, `CC-BY-4.0` | Khronos `glTF-Sample-Assets` (Microsoft, Wayfair, tomkranis, AsoboStudio) |
+
+### Fase 3 — Gizmos 3D, Grafo Visual de Nodos y Plantillas por Género
+- **Gizmos 3D Interactivos (`TransformGizmo.ts`)**: `TransformControls` directamente en el viewport sobre el **Avatar** o el **Accesorio acoplado** (`W` Mover, `E` Rotar, `R` Escalar, `Esc` Ocultar), sincronizados con Undo/Redo y desactivando `OrbitControls` al arrastrar.
+- **Grafo Visual Interactivo (`VisualNodeGraph.tsx`)**: Lienzo SVG+HTML con pan/zoom, layout por capas BFS y flechas etiquetadas para:
+  - **Diálogos** (`Diálogos → Grafo`): inspección visual de líneas, decisiones, saltos, ramas y misiones.
+  - **FSM en vivo** (`Lógica/IA → FSM / IA`): resalta en verde pulsante el estado activo y permite forzar transiciones con clic durante la simulación IA.
+- **4 Plantillas de Proyecto en 1 Clic (`TemplatePickerModal.tsx`)**: *Novela Visual 3D Anime*, *Exploración 3ª Persona*, *Estudio Showcase VRM* y *Laboratorio IA Neuronal*.
+- **Escritorio Tauri v2 (`apps/editor/src-tauri`)**: comandos nativos `load_project_json`, `save_project_json`, `save_binary_file` y `export_playable_project` + runtime jugable independiente (`apps/player`).
 
 ## Desarrollo rápido
 

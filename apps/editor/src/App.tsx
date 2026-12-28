@@ -163,11 +163,8 @@ const StudioShell: React.FC = () => {
     }
   };
 
-  const handleOpenProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadProjectFromJsonText = (text: string) => {
     try {
-      const text = await file.text();
       const parsed = JSON.parse(text) as VRMStageProject;
       const errors = validateProject(parsed).filter((i) => i.severity === "error");
       if (errors.length > 0) {
@@ -180,6 +177,25 @@ const StudioShell: React.FC = () => {
     } catch (err) {
       setStatusMessage(`Error al abrir JSON: ${String(err)}`);
     }
+  };
+
+  const handleOpenProjectClick = async () => {
+    if (PlatformBridge.isDesktop()) {
+      try {
+        const text = await PlatformBridge.openProjectJson();
+        if (text) loadProjectFromJsonText(text);
+      } catch (err) {
+        setStatusMessage(String(err));
+      }
+      return;
+    }
+    openProjectInputRef.current?.click();
+  };
+
+  const handleOpenProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    loadProjectFromJsonText(await file.text());
     e.target.value = "";
   };
 
@@ -347,7 +363,7 @@ const StudioShell: React.FC = () => {
           <button
             className="studio-btn"
             title="Abrir proyecto JSON"
-            onClick={() => openProjectInputRef.current?.click()}
+            onClick={() => void handleOpenProjectClick()}
           >
             <FolderOpen className="h-3.5 w-3.5" />
           </button>

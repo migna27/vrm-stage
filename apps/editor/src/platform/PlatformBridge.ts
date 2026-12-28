@@ -59,6 +59,13 @@ export const PlatformBridge = {
     return a.download;
   },
 
+  async openProjectJson(): Promise<string | null> {
+    if (isTauriDesktop()) {
+      return invokeTauri<string>("load_project_json");
+    }
+    return null;
+  },
+
   async saveBinaryBlob(blob: Blob, fileName: string): Promise<string> {
     if (isTauriDesktop()) {
       const buffer = await blob.arrayBuffer();
