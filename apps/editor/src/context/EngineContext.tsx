@@ -7,6 +7,7 @@ import type {
   GameVariableValue,
   QuestDefinition,
   ScreenFadeMode,
+  SfxPresetId,
   VRMStageProject
 } from "@vrmstage/project-schema";
 import {
@@ -32,6 +33,7 @@ export interface EngineContextValue {
   fsmStates: Record<string, FsmStateChangeEvent>;
   neuralTelemetry: Record<string, NeuralTelemetryEvent>;
   environmentStats: EnvironmentStats | null;
+  audioMuted: boolean;
 
   togglePlay: () => void;
   toggleThirdPerson: () => void;
@@ -49,6 +51,9 @@ export interface EngineContextValue {
   triggerEvent: (eventId: string) => boolean;
   forceFsmState: (charId: string, stateId: string) => void;
   syncResetCamera: (project: VRMStageProject) => void;
+  toggleAudioMute: () => void;
+  playSfx: (sfx: SfxPresetId) => void;
+  playVoiceBlip: (speakerName?: string) => void;
 }
 
 const EngineContext = createContext<EngineContextValue | null>(null);
@@ -88,6 +93,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
   const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
+  const [audioMuted, setAudioMuted] = useState(false);
   const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
   const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
   const [environmentStats, setEnvironmentStats] = useState<EnvironmentStats | null>(null);
@@ -329,6 +335,22 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     engineRef.current?.syncProject(nextProject, true);
   }, []);
 
+  const toggleAudioMute = useCallback(() => {
+    setAudioMuted((prev) => {
+      const next = !prev;
+      engineRef.current?.setAudioMuted(next);
+      return next;
+    });
+  }, []);
+
+  const playSfx = useCallback((sfx: SfxPresetId) => {
+    engineRef.current?.playSfx(sfx);
+  }, []);
+
+  const playVoiceBlip = useCallback((speakerName?: string) => {
+    engineRef.current?.playVoiceBlip(speakerName);
+  }, []);
+
   const value = useMemo<EngineContextValue>(
     () => ({
       viewportRef,
@@ -343,6 +365,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       fsmStates,
       neuralTelemetry,
       environmentStats,
+      audioMuted,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
@@ -358,7 +381,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       getDialogueBacklog,
       triggerEvent,
       forceFsmState,
-      syncResetCamera
+      syncResetCamera,
+      toggleAudioMute,
+      playSfx,
+      playVoiceBlip
     }),
     [
       dialogueState,
@@ -371,6 +397,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       fsmStates,
       neuralTelemetry,
       environmentStats,
+      audioMuted,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
@@ -386,7 +413,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       getDialogueBacklog,
       triggerEvent,
       forceFsmState,
-      syncResetCamera
+      syncResetCamera,
+      toggleAudioMute,
+      playSfx,
+      playVoiceBlip
     ]
   );
 

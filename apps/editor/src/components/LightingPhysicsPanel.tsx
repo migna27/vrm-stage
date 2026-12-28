@@ -1,9 +1,12 @@
 import React from "react";
-import { Layers, Lightbulb, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
-import type {
-  LightingPresetId,
-  SceneParticlePreset,
-  StagePresetId
+import { Layers, Lightbulb, Music, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
+import {
+  DEFAULT_SCENE_AUDIO,
+  type BgmPresetId,
+  type LightingPresetId,
+  type SceneParticlePreset,
+  type SfxPresetId,
+  type StagePresetId
 } from "@vrmstage/project-schema";
 import { useProjectStore } from "../store/useProjectStore";
 import { useEngine } from "../context/EngineContext";
@@ -13,6 +16,21 @@ import {
   StudioSectionTitle,
   StudioSlider
 } from "./ui/StudioPrimitives";
+
+const BGM_PRESETS: { id: BgmPresetId; label: string }[] = [
+  { id: "none", label: "Ninguna" },
+  { id: "anime_chill", label: "Anime Chill" },
+  { id: "cyber_pulse", label: "Pulso Cyber" },
+  { id: "shrine_breeze", label: "Brisa Santuario" },
+  { id: "dramatic_tension", label: "Tensión Dramática" }
+];
+
+const SFX_QUICK_BUTTONS: { id: SfxPresetId; label: string }[] = [
+  { id: "chime", label: "Chime" },
+  { id: "confirm", label: "Confirm" },
+  { id: "quest_complete", label: "Misión" },
+  { id: "magic_sparkle", label: "Magia" }
+];
 
 const STAGE_PRESET_CARDS: { id: StagePresetId; label: string }[] = [
   { id: "cyber_plaza", label: "Plaza Cyber" },
@@ -38,7 +56,7 @@ const PARTICLE_PRESETS: { id: SceneParticlePreset; label: string }[] = [
 ];
 
 export const LightingPhysicsPanel: React.FC = () => {
-  const { environmentStats } = useEngine();
+  const { environmentStats, playSfx } = useEngine();
   const {
     project,
     updateActiveScene,
@@ -46,13 +64,16 @@ export const LightingPhysicsPanel: React.FC = () => {
     updateLighting,
     updatePostFx,
     setSceneParticles,
-    updatePhysics
+    updatePhysics,
+    updateSceneAudio
   } = useProjectStore();
 
   const scene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   if (!scene) return null;
 
   const { lighting, postFx, physics } = scene;
+  const audio = scene.audio ?? DEFAULT_SCENE_AUDIO;
+  const audioAssets = project.assets.filter((a) => a.kind === "audio");
   const activeStage: StagePresetId = scene.stagePreset ?? "cyber_plaza";
 
   const addDynamicLight = () => {
@@ -401,6 +422,98 @@ export const LightingPhysicsPanel: React.FC = () => {
             formatValue={(v) => v.toFixed(1)}
             onChange={(gravity) => updatePhysics({ gravity })}
           />
+        </div>
+      </StudioCard>
+
+      {/* Audio, BGM & SFX Controls */}
+      <StudioCard variant="sky">
+        <StudioSectionTitle
+          icon={<Music className="h-3.5 w-3.5" />}
+          title="Audio, Música y SFX"
+          accent="sky"
+        />
+        <label className="block space-y-1 text-[11px]">
+          <span className="text-slate-400">Música de fondo (Sintetizador WebAudio)</span>
+          <select
+            className="studio-input"
+            value={audio.bgmPreset}
+            onChange={(e) =>
+              updateSceneAudio({ bgmPreset: e.target.value as BgmPresetId, bgmAssetId: undefined })
+            }
+          >
+            {BGM_PRESETS.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {audioAssets.length > 0 && (
+          <label className="block space-y-1 text-[11px]">
+            <span className="text-slate-400">Pista de audio importada (opcional)</span>
+            <select
+              className="studio-input"
+              value={audio.bgmAssetId ?? ""}
+              onChange={(e) =>
+                updateSceneAudio({ bgmAssetId: e.target.value || undefined })
+              }
+            >
+              <option value="">(Usar preset de sintetizador)</option>
+              {audioAssets.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <StudioSlider
+            label="Volumen BGM"
+            value={audio.bgmVolume}
+            min={0}
+            max={1}
+            step={0.05}
+            formatValue={(v) => `${Math.round(v * 100)}%`}
+            onChange={(bgmVolume) => updateSceneAudio({ bgmVolume })}
+          />
+          <StudioSlider
+            label="Volumen SFX"
+            value={audio.sfxVolume}
+            min={0}
+            max={1}
+            step={0.05}
+            formatValue={(v) => `${Math.round(v * 100)}%`}
+            onChange={(sfxVolume) => updateSceneAudio({ sfxVolume })}
+          />
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between text-[11px] text-slate-300">
+          <span>Voces Typewriter (Voice Blips)</span>
+          <input
+            type="checkbox"
+            checked={audio.voiceBlipEnabled}
+            onChange={(e) => updateSceneAudio({ voiceBlipEnabled: e.target.checked })}
+            className="accent-sky-400"
+          />
+        </label>
+
+        <div className="space-y-1 pt-0.5 text-[10px]">
+          <div className="text-slate-400">Probar SFX rápidos</div>
+          <div className="grid grid-cols-4 gap-1">
+            {SFX_QUICK_BUTTONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="studio-btn justify-center px-1.5 py-1 text-[10px]"
+                onClick={() => playSfx(s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
         </div>
       </StudioCard>
     </div>

@@ -16,6 +16,8 @@ import {
   Sparkles,
   Square,
   Undo2,
+  Volume2,
+  VolumeX,
   X
 } from "lucide-react";
 import type {
@@ -79,6 +81,7 @@ const StudioShell: React.FC = () => {
     cinematicBanner,
     runtimeQuests,
     notifications,
+    audioMuted,
     togglePlay,
     toggleThirdPerson,
     applyQuickCamera,
@@ -86,7 +89,10 @@ const StudioShell: React.FC = () => {
     advanceDialogue,
     chooseDialogue,
     getDialogueBacklog,
-    syncResetCamera
+    syncResetCamera,
+    toggleAudioMute,
+    playSfx,
+    playVoiceBlip
   } = useEngine();
 
   const openProjectInputRef = useRef<HTMLInputElement>(null);
@@ -346,6 +352,14 @@ const StudioShell: React.FC = () => {
           </span>
 
           <button
+            className={`studio-btn px-2 py-1 ${audioMuted ? "border-rose-500/40 text-rose-300" : "text-slate-300"}`}
+            title={audioMuted ? "Activar audio (Silenciado)" : "Silenciar audio"}
+            onClick={toggleAudioMute}
+          >
+            {audioMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
+
+          <button
             className="studio-btn hidden items-center gap-1 py-1 text-[11px] sm:flex"
             title="Cargar Plantilla de Proyecto"
             onClick={() => setTemplatesOpen(true)}
@@ -535,6 +549,8 @@ const StudioShell: React.FC = () => {
             onChoose={chooseDialogue}
             onTalkingChange={setTalking}
             onReturnToStage={toggleThirdPerson}
+            onVoiceBlip={playVoiceBlip}
+            onChoiceSfx={() => playSfx("select")}
           />
         </main>
       </div>

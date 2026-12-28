@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   createSampleProject,
+  DEFAULT_SCENE_AUDIO,
   DEFAULT_SHADER_OVERRIDE,
   DEFAULT_SPRING_PHYSICS,
   LIGHTING_PRESETS,
@@ -20,6 +21,7 @@ import {
   type PostFxConfig,
   type QuestDefinition,
   type RenderSettings,
+  type SceneAudioConfig,
   type SceneDefinition,
   type SceneParticlePreset,
   type StateMachineDefinition,
@@ -140,6 +142,7 @@ export interface EditorStore {
   updatePostFx: (patch: Partial<PostFxConfig>) => void;
   setSceneParticles: (preset: SceneParticlePreset) => void;
   updatePhysics: (patch: Partial<PhysicsWorldConfig>) => void;
+  updateSceneAudio: (patch: Partial<SceneAudioConfig>) => void;
 
   // Cinematics
   updateCinematic: (cinematicId: string, updater: (chain: CinematicChain) => CinematicChain) => void;
@@ -485,6 +488,18 @@ export const useProjectStore = create<EditorStore>((set) => ({
         updateSceneHelper(state.project, (s) => ({
           ...s,
           physics: { ...s.physics, ...patch }
+        }))
+      )
+    ),
+
+  updateSceneAudio: (patch) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Ajustar audio",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          audio: { ...(s.audio ?? DEFAULT_SCENE_AUDIO), ...patch }
         }))
       )
     ),

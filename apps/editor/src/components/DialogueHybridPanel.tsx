@@ -4,8 +4,10 @@ import {
   parseStoryDSL,
   serializeStoryDSL,
   validateProject,
+  type BgmPresetId,
   type DialogueNode,
   type ExpressionPresetName,
+  type SfxPresetId,
   type VRMStageProject
 } from "@vrmstage/project-schema";
 import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
@@ -34,6 +36,8 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
       return "fuchsia";
     case "quest":
       return "amber";
+    case "audio":
+      return "sky";
     case "jump":
       return "rose";
     default:
@@ -90,6 +94,9 @@ export const DialogueHybridPanel: React.FC = () => {
       } else if (node.type === "quest") {
         title = `Misión`;
         subtitle = `${node.action}: ${node.questId}`;
+      } else if (node.type === "audio") {
+        title = "Audio";
+        subtitle = node.bgm ? `BGM: ${node.bgm}` : node.sfx ? `SFX: ${node.sfx}` : "Audio";
       } else if (node.type === "jump") {
         title = "Salto";
         subtitle = `→ ${node.targetNodeId}`;
@@ -177,7 +184,7 @@ export const DialogueHybridPanel: React.FC = () => {
     updateDialogueGraph({ ...graph, nodes });
   };
 
-  const addNode = (kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest") => {
+  const addNode = (kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest" | "audio") => {
     const id = `${kind}_${Date.now().toString(36)}`;
     const defaultChar = activeScene?.characters[0];
     let node: DialogueNode;
@@ -224,6 +231,12 @@ export const DialogueHybridPanel: React.FC = () => {
         action: q?.objectives?.[0] ? "complete_objective" : "start",
         questId: q?.id ?? "quest_explore",
         objectiveId: q?.objectives?.[0]?.id
+      };
+    } else if (kind === "audio") {
+      node = {
+        id,
+        type: "audio",
+        sfx: "chime"
       };
     } else {
       node = {
@@ -363,6 +376,12 @@ export const DialogueHybridPanel: React.FC = () => {
                   {selectedGraphNode.sceneParticles ?? "—"}
                 </div>
               )}
+              {selectedGraphNode.type === "audio" && (
+                <div className="text-slate-300">
+                  BGM: {selectedGraphNode.bgm ?? "—"} · SFX: {selectedGraphNode.sfx ?? "—"}
+                  {selectedGraphNode.audioAssetId ? ` · Pista: ${selectedGraphNode.audioAssetId}` : ""}
+                </div>
+              )}
             </StudioCard>
           )}
         </div>
@@ -371,7 +390,7 @@ export const DialogueHybridPanel: React.FC = () => {
       {/* VISUAL BLOCK EDITOR */}
       {mode === "visual" && (
         <>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <button className="studio-btn-primary" onClick={() => addNode("say")}>
               + Diálogo
             </button>
@@ -389,6 +408,9 @@ export const DialogueHybridPanel: React.FC = () => {
             </button>
             <button className="studio-btn" onClick={() => addNode("quest")}>
               + Misión
+            </button>
+            <button className="studio-btn" onClick={() => addNode("audio")}>
+              + Audio
             </button>
           </div>
 
@@ -567,6 +589,64 @@ export const DialogueHybridPanel: React.FC = () => {
                     )}
                   </div>
                 )}
+                {node.type === "audio" && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label className="text-[10px] text-slate-400">
+                      BGM
+                      <select
+                        className="studio-input mt-0.5"
+                        value={node.bgm ?? ""}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "audio"
+                                ? {
+                                    ...n,
+                                    bgm: (e.target.value || undefined) as BgmPresetId | undefined
+                                  }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        <option value="">(sin cambio)</option>
+                        <option value="none">Silencio (none)</option>
+                        <option value="anime_chill">Anime Chill</option>
+                        <option value="cyber_pulse">Cyber Pulse</option>
+                        <option value="shrine_breeze">Shrine Breeze</option>
+                        <option value="dramatic_tension">Dramatic Tension</option>
+                      </select>
+                    </label>
+                    <label className="text-[10px] text-slate-400">
+                      SFX
+                      <select
+                        className="studio-input mt-0.5"
+                        value={node.sfx ?? ""}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "audio"
+                                ? {
+                                    ...n,
+                                    sfx: (e.target.value || undefined) as SfxPresetId | undefined
+                                  }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        <option value="">(ninguno)</option>
+                        <option value="chime">chime</option>
+                        <option value="confirm">confirm</option>
+                        <option value="select">select</option>
+                        <option value="quest_complete">quest_complete</option>
+                        <option value="magic_sparkle">magic_sparkle</option>
+                        <option value="whoosh">whoosh</option>
+                        <option value="footstep">footstep</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -578,7 +658,8 @@ export const DialogueHybridPanel: React.FC = () => {
         <div className="flex flex-1 flex-col gap-2">
           <div className="text-[10px] text-slate-400">
             Sintaxis: <code>Hana [happy] (wave): &quot;Texto&quot;</code>, <code>@camera preset=closeup</code>,{" "}
-            <code>@light preset=neon_night</code>, <code>@set var = true</code>, <code>@if var == true goto id</code>,{" "}
+            <code>@light preset=neon_night</code>, <code>@bgm anime_chill</code>, <code>@sfx chime</code>,{" "}
+            <code>@set var = true</code>, <code>@if var == true goto id</code>,{" "}
             <code>@quest objective id obj</code>
           </div>
           <textarea

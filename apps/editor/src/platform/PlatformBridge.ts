@@ -12,6 +12,9 @@ export function inferAssetKind(fileName: string): AssetKind {
   if (lower.endsWith(".webm") || lower.endsWith(".mp4")) return "video";
   if (lower.endsWith(".glsl") || lower.endsWith(".frag") || lower.endsWith(".vert")) return "shader";
   if (lower.endsWith(".onnx")) return "onnx";
+  if (lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".ogg") || lower.endsWith(".m4a")) {
+    return "audio";
+  }
   return "texture";
 }
 

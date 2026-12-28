@@ -25,6 +25,8 @@ interface Props {
   onChoose: (choice: DialogueChoice) => void;
   onTalkingChange: (speakerId: string | undefined, talking: boolean) => void;
   onReturnToStage?: () => void;
+  onVoiceBlip?: (speakerName?: string) => void;
+  onChoiceSfx?: () => void;
 }
 
 export const VisualNovelOverlay: React.FC<Props> = ({
@@ -39,7 +41,9 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   onAdvance,
   onChoose,
   onTalkingChange,
-  onReturnToStage
+  onReturnToStage,
+  onVoiceBlip,
+  onChoiceSfx
 }) => {
   const [visibleChars, setVisibleChars] = useState(0);
   const [autoMode, setAutoMode] = useState(false);
@@ -66,6 +70,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     }
     onTalkingChange(dialogue.speakerId, true);
     const timer = setTimeout(() => {
+      onVoiceBlip?.(dialogue.speakerName);
       setVisibleChars((c) => Math.min(dialogue.text.length, c + 2));
     }, 24);
     return () => clearTimeout(timer);
@@ -73,12 +78,14 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     dialogue.active,
     dialogue.text,
     dialogue.speakerId,
+    dialogue.speakerName,
     dialogue.choices.length,
     dialogue.isCinematicLine,
     visibleChars,
     autoMode,
     onAdvance,
-    onTalkingChange
+    onTalkingChange,
+    onVoiceBlip
   ]);
 
   const handleBoxClick = () => {
@@ -191,7 +198,10 @@ export const VisualNovelOverlay: React.FC<Props> = ({
           {dialogue.choices.map((ch) => (
             <button
               key={ch.id}
-              onClick={() => onChoose(ch)}
+              onClick={() => {
+                onChoiceSfx?.();
+                onChoose(ch);
+              }}
               className="rounded-xl border border-sky-400/50 bg-slate-950/85 px-5 py-3 text-left text-sm font-medium text-slate-100 shadow-lg backdrop-blur-md transition hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer"
             >
               ▸ {ch.label}

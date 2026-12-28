@@ -13,7 +13,8 @@ import {
   Search,
   Sparkles,
   Sun,
-  Undo2
+  Undo2,
+  Volume2
 } from "lucide-react";
 import {
   createProjectFromTemplate,
@@ -85,7 +86,15 @@ export const CommandPalette: React.FC<Props> = ({
     applyLightingPreset,
     updateActiveScene
   } = useProjectStore();
-  const { togglePlay, toggleThirdPerson, toggleAiSimulation, applyQuickCamera, syncResetCamera } = useEngine();
+  const {
+    togglePlay,
+    toggleThirdPerson,
+    toggleAiSimulation,
+    applyQuickCamera,
+    syncResetCamera,
+    audioMuted,
+    toggleAudioMute
+  } = useEngine();
 
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -251,6 +260,13 @@ export const CommandPalette: React.FC<Props> = ({
         label: aiSimulationActive ? "Pausar simulación IA / FSM" : "Activar simulación IA / FSM en vivo",
         icon: <BrainCircuit className="h-3.5 w-3.5 text-fuchsia-400" />,
         run: toggleAiSimulation
+      },
+      {
+        id: "sim:audio_mute",
+        category: "Simulación",
+        label: audioMuted ? "Audio: Activar sonido (Quitar silencio)" : "Audio: Silenciar motor",
+        icon: <Volume2 className={`h-3.5 w-3.5 ${audioMuted ? "text-rose-400" : "text-cyan-400"}`} />,
+        run: toggleAudioMute
       }
     ];
 
@@ -259,6 +275,7 @@ export const CommandPalette: React.FC<Props> = ({
     aiSimulationActive,
     applyLightingPreset,
     applyQuickCamera,
+    audioMuted,
     canRedo,
     canUndo,
     extraCommands,
@@ -275,6 +292,7 @@ export const CommandPalette: React.FC<Props> = ({
     sidebarCollapsed,
     syncResetCamera,
     toggleAiSimulation,
+    toggleAudioMute,
     togglePlay,
     toggleSidebar,
     toggleThirdPerson,

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { Box, BrainCircuit, Film, FolderOpen, Layers, Sparkles, Trash2, Upload, User, Wand2 } from "lucide-react";
+import { Box, BrainCircuit, Film, FolderOpen, Layers, Music, Sparkles, Trash2, Upload, User, Wand2 } from "lucide-react";
 import {
   createDefaultNeuralBehavior,
   FREE_ASSET_CATALOG,
@@ -19,6 +19,7 @@ export const AssetLibraryPanel: React.FC = () => {
     updateCharacter,
     addAttachment,
     updateActiveScene,
+    updateSceneAudio,
     upsertNeuralBehavior,
     setActiveTab,
     setStatusMessage
@@ -41,7 +42,7 @@ export const AssetLibraryPanel: React.FC = () => {
 
   const applyAssetQuickAction = (
     asset: AssetEntry,
-    action: "avatar" | "attach" | "env" | "vrma" | "onnx"
+    action: "avatar" | "attach" | "env" | "vrma" | "onnx" | "audio"
   ) => {
     if (action === "avatar" && selectedCharacterId) {
       updateCharacter(selectedCharacterId, (c) => ({ ...c, assetId: asset.id }));
@@ -64,6 +65,10 @@ export const AssetLibraryPanel: React.FC = () => {
     } else if (action === "vrma" && selectedCharacterId) {
       updateCharacter(selectedCharacterId, (c) => ({ ...c, animation: `vrma:${asset.id}` }));
       setStatusMessage(`Animación VRMA activada: ${asset.name}`);
+    } else if (action === "audio") {
+      updateSceneAudio({ bgmAssetId: asset.id });
+      setActiveTab("lighting");
+      setStatusMessage(`Música BGM asignada: ${asset.name}`);
     } else if (action === "onnx" && selectedCharacterId) {
       const existing = (project.neuralBehaviors ?? []).find(
         (n) => n.characterId === selectedCharacterId
@@ -93,6 +98,8 @@ export const AssetLibraryPanel: React.FC = () => {
         return "bg-amber-500/20 text-amber-300";
       case "onnx":
         return "bg-fuchsia-500/20 text-fuchsia-300";
+      case "audio":
+        return "bg-cyan-500/20 text-cyan-300";
       default:
         return "bg-slate-700 text-slate-200";
     }
@@ -136,13 +143,13 @@ export const AssetLibraryPanel: React.FC = () => {
               Arrastra archivos aquí o haz clic para importar
             </div>
             <div className="text-[10px] text-slate-400">
-              Soporta .vrm, .glb/.gltf (accesorios/escenarios), .vrma, .webm/.mp4 y .onnx (redes neuronales)
+              Soporta .vrm, .glb/.gltf, .vrma, .mp3/.wav/.ogg, .webm/.mp4 y .onnx
             </div>
             <input
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".vrm,.glb,.gltf,.vrma,.webm,.mp4,.png,.jpg,.jpeg,.glsl,.onnx"
+              accept=".vrm,.glb,.gltf,.vrma,.webm,.mp4,.png,.jpg,.jpeg,.glsl,.onnx,.mp3,.wav,.ogg,.m4a"
               className="hidden"
               onChange={(e) => {
                 importFiles(e.target.files);
@@ -155,7 +162,7 @@ export const AssetLibraryPanel: React.FC = () => {
           <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
             {project.assets.length === 0 ? (
               <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 text-center text-[11px] text-slate-400">
-                Tu biblioteca de recursos está vacía. Arrastra cualquier archivo 3D o modelo .onnx desde tu computadora, o importa modelos reales desde &quot;Presets Libres&quot;.
+                Tu biblioteca de recursos está vacía. Arrastra cualquier archivo 3D, audio o modelo .onnx desde tu computadora, o importa modelos reales desde &quot;Presets Libres&quot;.
               </div>
             ) : (
               project.assets.map((asset) => (
@@ -217,6 +224,14 @@ export const AssetLibraryPanel: React.FC = () => {
                         onClick={() => applyAssetQuickAction(asset, "vrma")}
                       >
                         <Wand2 className="h-3 w-3 text-purple-400" /> Reproducir Animación
+                      </button>
+                    )}
+                    {asset.kind === "audio" && (
+                      <button
+                        className="studio-btn text-[11px]"
+                        onClick={() => applyAssetQuickAction(asset, "audio")}
+                      >
+                        <Music className="h-3 w-3 text-cyan-400" /> Usar como Música (BGM)
                       </button>
                     )}
                     {asset.kind === "onnx" && (
