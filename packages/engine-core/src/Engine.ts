@@ -1,0 +1,424 @@
+import * as THREE from "three";
+import {
+  LIGHTING_PRESETS,
+  type CameraShot,
+  type ControllerMode,
+  type DialogueChoice,
+  type RenderSettings,
+  type SceneDefinition,
+  type VRMStageProject
+} from "@vrmstage/project-schema";
+import { EngineEventBus } from "./EventBus.js";
+import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
+import { SimplePhysicsWorld, type IPhysicsWorld } from "./physics/PhysicsWorld.js";
+import { VrmCharacterManager } from "./vrm/VrmCharacterManager.js";
+import { LightingAndEffects } from "./scene/LightingAndEffects.js";
+import { CharacterController } from "./controllers/CharacterController.js";
+import { CameraDirector } from "./camera/CameraDirector.js";
+import { CinematicPlayer, CinematicRecorder } from "./cinematics/CinematicPlayer.js";
+import { DialogueRunner } from "./dialogue/DialogueRunner.js";
+
+const RESOLUTION_HEIGHT: Record<RenderSettings["resolution"], number | null> = {
+  "720p": 720,
+  "1080p": 1080,
+  "1440p": 1440,
+  native: null
+};
+
+const ASPECT_RATIO_VALUE: Record<RenderSettings["aspectRatio"], number | null> = {
+  free: null,
+  "16:9": 16 / 9,
+  "16:10": 16 / 10,
+  "21:9": 21 / 9,
+  "4:3": 4 / 3
+};
+
+/**
+ * Main GPU-accelerated VRMStage Engine runtime.
+ * Decoupled from React so it runs identically inside the Desktop Editor and the Standalone Player.
+ */
+export class VRMStageEngine {
+  readonly events = new EngineEventBus();
+  readonly physics: IPhysicsWorld = new SimplePhysicsWorld();
+  readonly shaderRegistry = new ShaderRegistry();
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  readonly cameraDirector: CameraDirector;
+  readonly characters: VrmCharacterManager;
+  readonly lightingAndEffects: LightingAndEffects;
+  readonly controller: CharacterController;
+  readonly cinematicPlayer: CinematicPlayer;
+  readonly cinematicRecorder = new CinematicRecorder();
+  readonly dialogueRunner: DialogueRunner;
+
+  private container: HTMLElement;
+  private resizeObserver: ResizeObserver;
+  private project: VRMStageProject | null = null;
+  private activeScene: SceneDefinition | null = null;
+  private rafId = 0;
+  private lastTime = 0;
+  private elapsedSec = 0;
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private windScratch = new THREE.Vector3();
+  private disposed = false;
+  private onCinematicCompleteCallback: (() => void) | null = null;
+
+  constructor(container: HTMLElement) {
+    this.container = container;
+    this.scene = new THREE.Scene();
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+      preserveDrawingBuffer: true
+    });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.style.display = "block";
+    this.renderer.domElement.style.margin = "auto";
+    container.innerHTML = "";
+    container.appendChild(this.renderer.domElement);
+
+    this.cameraDirector = new CameraDirector(this.renderer.domElement);
+    this.characters = new VrmCharacterManager(this.scene, this.shaderRegistry, (message) => {
+      this.events.emit("error", { scope: "VRM", message });
+    });
+    this.lightingAndEffects = new LightingAndEffects(
+      this.scene,
+      this.renderer,
+      this.cameraDirector.camera,
+      (message) => this.events.emit("error", { scope: "Environment", message })
+    );
+    this.controller = new CharacterController();
+    this.controller.attachInput();
+
+    this.cinematicPlayer = new CinematicPlayer({
+      onStepExecute: (step, index, total) => {
+        this.events.emit("cinematicProgress", {
+          active: true,
+          stepIndex: index,
+          totalSteps: total,
+          stepLabel: step.label
+        });
+
+        if (step.type === "animation" && step.characterId) {
+          this.characters.setCharacterAnimation(
+            step.characterId,
+            step.animation ?? "idle",
+            step.expression
+          );
+        } else if (step.type === "camera" && step.camera) {
+          const targetChar = step.camera.targetCharacterId
+            ? this.characters.getCharacter(step.camera.targetCharacterId)
+            : this.characters.getAllCharacters()[0];
+          this.cameraDirector.transitionTo(
+            step.camera,
+            targetChar,
+            step.durationSec,
+            step.easing ?? "easeInOut"
+          );
+        } else if (step.type === "effect") {
+          if (step.lightPreset && this.activeScene) {
+            const preset = LIGHTING_PRESETS[step.lightPreset];
+            if (preset) {
+              this.lightingAndEffects.applyLighting({
+                ...preset,
+                dynamicLights: this.activeScene.lighting.dynamicLights
+              });
+            }
+          }
+          if (step.sceneParticles) {
+            this.lightingAndEffects.setSceneParticles(step.sceneParticles);
+          }
+          if (step.bloomStrength !== undefined && this.activeScene && this.project) {
+            this.lightingAndEffects.applyPostFx(
+              { ...this.activeScene.postFx, bloomStrength: step.bloomStrength },
+              this.project.renderSettings.quality
+            );
+          }
+          if (step.screenFade) {
+            this.events.emit("screenFade", step.screenFade);
+          }
+          if (step.cameraShake && step.cameraShake > 0) {
+            this.cameraDirector.triggerShake(step.cameraShake);
+          }
+        } else if (step.type === "dialogue") {
+          this.events.emit("dialogueState", {
+            active: true,
+            speakerName: step.speaker ?? "",
+            text: step.text ?? "",
+            choices: [],
+            isCinematicLine: true
+          });
+        } else if (step.type === "video" && step.videoAssetId && this.project) {
+          const videoAsset = this.project.assets.find((a) => a.id === step.videoAssetId);
+          if (videoAsset) {
+            this.events.emit("videoOverlay", { active: true, url: videoAsset.url });
+          }
+        }
+      },
+      onComplete: (cinematicId) => {
+        this.events.emit("videoOverlay", { active: false });
+        this.events.emit("cinematicProgress", {
+          active: false,
+          cinematicId,
+          stepIndex: 0,
+          totalSteps: 0
+        });
+        if (!this.dialogueRunner.isActive()) {
+          this.events.emit("dialogueState", {
+            active: false,
+            speakerName: "",
+            text: "",
+            choices: []
+          });
+        }
+        const cb = this.onCinematicCompleteCallback;
+        this.onCinematicCompleteCallback = null;
+        cb?.();
+      },
+      onStop: () => {
+        this.events.emit("videoOverlay", { active: false });
+        this.events.emit("cinematicProgress", {
+          active: false,
+          stepIndex: 0,
+          totalSteps: 0
+        });
+      }
+    });
+
+    this.dialogueRunner = new DialogueRunner({
+      onDisplay: (state) => {
+        this.events.emit("dialogueState", state);
+      },
+      onCamera: (node) => {
+        const targetChar = node.shot.targetCharacterId
+          ? this.characters.getCharacter(node.shot.targetCharacterId)
+          : this.characters.getAllCharacters()[0];
+        this.cameraDirector.transitionTo(node.shot, targetChar, node.durationSec, node.easing);
+      },
+      onAnim: (node) => {
+        this.characters.setCharacterAnimation(node.characterId, node.animation, node.expression);
+      },
+      onEffect: (node) => {
+        if (node.lightPreset && this.activeScene) {
+          const preset = LIGHTING_PRESETS[node.lightPreset];
+          if (preset) {
+            this.lightingAndEffects.applyLighting({
+              ...preset,
+              dynamicLights: this.activeScene.lighting.dynamicLights
+            });
+          }
+        }
+        if (node.sceneParticles) {
+          this.lightingAndEffects.setSceneParticles(node.sceneParticles);
+        }
+        if (node.screenFade) {
+          this.events.emit("screenFade", node.screenFade);
+        }
+        if (node.cameraShake) {
+          this.cameraDirector.triggerShake(node.cameraShake);
+        }
+      },
+      onPlayCinematic: (cinematicId, onDone) => {
+        this.playCinematic(cinematicId, onDone);
+      },
+      onSwitchMode: (node) => {
+        const target = node.characterId
+          ? this.characters.getCharacter(node.characterId)
+          : this.characters.getAllCharacters()[0];
+        if (target) {
+          target.config.controllerMode = node.mode;
+          this.events.emit("controllerModeChanged", {
+            characterId: target.id,
+            mode: node.mode
+          });
+        }
+      }
+    });
+
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
+    this.handleResize();
+
+    this.lastTime = performance.now();
+    this.loop(this.lastTime);
+  }
+
+  syncProject(project: VRMStageProject, resetCamera = false): void {
+    this.project = project;
+    const scene =
+      project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0] ?? null;
+    this.activeScene = scene;
+    if (!scene) return;
+
+    this.physics.configure(scene.physics);
+    this.characters.syncCharacters(scene.characters, project.assets);
+    this.lightingAndEffects.applyLighting(scene.lighting);
+    this.lightingAndEffects.applyPostFx(scene.postFx, project.renderSettings.quality);
+    this.lightingAndEffects.setSceneParticles(scene.sceneParticles);
+    this.lightingAndEffects.syncEnvironment(scene.environmentAssetId, project.assets);
+    this.handleResize();
+
+    if (resetCamera) {
+      const targetChar = scene.initialCamera.targetCharacterId
+        ? this.characters.getCharacter(scene.initialCamera.targetCharacterId)
+        : this.characters.getAllCharacters()[0];
+      this.cameraDirector.transitionTo(scene.initialCamera, targetChar, 0);
+    }
+  }
+
+  applyCameraShot(shot: CameraShot, durationSec = 0.7): void {
+    const targetChar = shot.targetCharacterId
+      ? this.characters.getCharacter(shot.targetCharacterId)
+      : this.characters.getAllCharacters()[0];
+    this.cameraDirector.transitionTo(shot, targetChar, durationSec, "easeInOut");
+  }
+
+  captureCameraShot(): CameraShot {
+    return this.cameraDirector.captureCurrentShot();
+  }
+
+  setControllerMode(mode: ControllerMode, characterId?: string): void {
+    const rt = characterId
+      ? this.characters.getCharacter(characterId)
+      : this.characters.getAllCharacters()[0];
+    if (!rt) return;
+    rt.config.controllerMode = mode;
+    this.events.emit("controllerModeChanged", { characterId: rt.id, mode });
+  }
+
+  setTalking(speakerId: string | undefined, active: boolean): void {
+    this.characters.setTalkingIntensity(speakerId, active ? 1 : 0);
+  }
+
+  startDialogue(dialogueId?: string): void {
+    if (!this.project || !this.activeScene) return;
+    const id = dialogueId ?? this.activeScene.activeDialogueId;
+    const graph = this.project.dialogues.find((d) => d.id === id) ?? this.project.dialogues[0];
+    if (!graph) return;
+    this.dialogueRunner.start(graph);
+  }
+
+  advanceDialogue(): void {
+    this.dialogueRunner.next();
+  }
+
+  chooseDialogue(choice: DialogueChoice): void {
+    this.dialogueRunner.choose(choice);
+  }
+
+  stopPlayback(): void {
+    this.dialogueRunner.stop();
+    this.cinematicPlayer.stop();
+    this.setTalking(undefined, false);
+    this.events.emit("screenFade", "none");
+  }
+
+  playCinematic(cinematicId: string, onComplete?: () => void): void {
+    if (!this.project) return;
+    const chain = this.project.cinematics.find((c) => c.id === cinematicId);
+    if (!chain) {
+      this.events.emit("error", {
+        scope: "Cinematic",
+        message: `Cinemática '${cinematicId}' no encontrada.`
+      });
+      onComplete?.();
+      return;
+    }
+    this.onCinematicCompleteCallback = onComplete ?? null;
+    this.cinematicPlayer.play(chain);
+  }
+
+  async recordCinematicToWebM(cinematicId: string): Promise<Blob> {
+    this.cinematicRecorder.start(this.renderer.domElement, 60);
+    return new Promise<Blob>((resolve, reject) => {
+      this.playCinematic(cinematicId, () => {
+        this.cinematicRecorder.stop().then(resolve).catch(reject);
+      });
+    });
+  }
+
+  private handleResize(): void {
+    const availW = Math.max(320, this.container.clientWidth || 1280);
+    const availH = Math.max(200, this.container.clientHeight || 720);
+
+    const settings = this.project?.renderSettings;
+    const targetAspect = settings ? ASPECT_RATIO_VALUE[settings.aspectRatio] : null;
+
+    let cssW = availW;
+    let cssH = availH;
+    if (targetAspect) {
+      if (availW / availH > targetAspect) {
+        cssH = availH;
+        cssW = Math.round(availH * targetAspect);
+      } else {
+        cssW = availW;
+        cssH = Math.round(availW / targetAspect);
+      }
+    }
+
+    const resHeightCap = settings ? RESOLUTION_HEIGHT[settings.resolution] : null;
+    const qualityRatio =
+      settings?.quality === "low" ? 0.85 : settings?.quality === "medium" ? 1.25 : 2;
+    const maxDpr = Math.min(window.devicePixelRatio || 1, settings?.maxPixelRatio ?? 2, qualityRatio);
+    let pixelRatio = maxDpr;
+    if (resHeightCap && cssH * pixelRatio > resHeightCap) {
+      pixelRatio = Math.max(0.5, resHeightCap / cssH);
+    }
+
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(cssW, cssH, true);
+    this.cameraDirector.setAspect(cssW / cssH);
+    this.lightingAndEffects.resize(cssW, cssH);
+  }
+
+  private loop = (now: number): void => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.loop);
+
+    const dt = Math.min(0.05, Math.max(0.0001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.elapsedSec += dt;
+
+    // FPS telemetry
+    this.fpsFrames++;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.5) {
+      this.events.emit("fps", Math.round(this.fpsFrames / this.fpsAccum));
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+    }
+
+    const wind = this.physics.sampleWind(this.elapsedSec, this.windScratch);
+    const activeChar = this.characters.getAllCharacters()[0];
+
+    this.controller.update(activeChar, this.cameraDirector.camera, this.physics, dt);
+    if (activeChar?.config.controllerMode === "third_person") {
+      this.cameraDirector.followThirdPerson(activeChar, dt);
+    }
+    this.cinematicPlayer.update(dt);
+    this.shaderRegistry.update(dt);
+    this.characters.update(dt, this.elapsedSec, wind, this.cameraDirector.camera);
+    this.lightingAndEffects.update(dt, wind);
+    this.cameraDirector.update(dt);
+    this.lightingAndEffects.render();
+  };
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    this.resizeObserver.disconnect();
+    this.controller.detachInput();
+    this.characters.dispose();
+    this.lightingAndEffects.dispose();
+    this.cameraDirector.dispose();
+    this.shaderRegistry.dispose();
+    this.events.clear();
+    this.renderer.dispose();
+  }
+}

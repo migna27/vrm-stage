@@ -1,0 +1,100 @@
+import type { VRMStageProject } from "./types.js";
+
+export interface ValidationIssue {
+  path: string;
+  severity: "error" | "warning";
+  message: string;
+}
+
+export function validateProject(project: unknown): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (!project || typeof project !== "object") {
+    return [{ path: "$", severity: "error", message: "El proyecto debe ser un objeto JSON válido." }];
+  }
+
+  const p = project as Partial<VRMStageProject>;
+  if (p.schemaVersion !== "1.0.0") {
+    issues.push({
+      path: "$.schemaVersion",
+      severity: "error",
+      message: `Versión de esquema no soportada: ${String(p.schemaVersion)}`
+    });
+  }
+
+  if (!Array.isArray(p.scenes) || p.scenes.length === 0) {
+    issues.push({ path: "$.scenes", severity: "error", message: "El proyecto debe contener al menos una escena." });
+  }
+
+  const sceneIds = new Set((p.scenes ?? []).map((s) => s.id));
+  if (!p.activeSceneId || !sceneIds.has(p.activeSceneId)) {
+    issues.push({
+      path: "$.activeSceneId",
+      severity: "error",
+      message: `La escena activa '${String(p.activeSceneId)}' no existe en scenes.`
+    });
+  }
+
+  const assetIds = new Set((p.assets ?? []).map((a) => a.id));
+  const cinematicIds = new Set((p.cinematics ?? []).map((c) => c.id));
+
+  for (const scene of p.scenes ?? []) {
+    for (const char of scene.characters ?? []) {
+      if (char.assetId !== "builtin:demo-humanoid" && !assetIds.has(char.assetId)) {
+        issues.push({
+          path: `$.scenes.${scene.id}.characters.${char.id}.assetId`,
+          severity: "warning",
+          message: `El recurso VRM '${char.assetId}' no se encuentra en el manifiesto de assets.`
+        });
+      }
+      for (const att of char.attachments ?? []) {
+        if (att.kind === "glb_asset" && att.assetId && !assetIds.has(att.assetId)) {
+          issues.push({
+            path: `$.scenes.${scene.id}.characters.${char.id}.attachments.${att.id}`,
+            severity: "warning",
+            message: `El recurso GLB '${att.assetId}' no existe en assets.`
+          });
+        }
+      }
+    }
+  }
+
+  for (const dlg of p.dialogues ?? []) {
+    const nodeIds = new Set(dlg.nodes.map((n) => n.id));
+    for (const node of dlg.nodes) {
+      if (node.type === "jump" && !nodeIds.has(node.targetNodeId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}`,
+          severity: "error",
+          message: `El salto apunta a un nodo inexistente: '${node.targetNodeId}'.`
+        });
+      }
+      if (node.type === "play_cinematic" && !cinematicIds.has(node.cinematicId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}`,
+          severity: "error",
+          message: `La cinemática '${node.cinematicId}' no existe.`
+        });
+      }
+      if (node.type === "choice") {
+        for (const ch of node.choices) {
+          if (ch.targetNodeId && !nodeIds.has(ch.targetNodeId)) {
+            issues.push({
+              path: `$.dialogues.${dlg.id}.${node.id}.${ch.id}`,
+              severity: "error",
+              message: `La opción '${ch.label}' apunta al nodo inexistente '${ch.targetNodeId}'.`
+            });
+          }
+          if (ch.targetCinematicId && !cinematicIds.has(ch.targetCinematicId)) {
+            issues.push({
+              path: `$.dialogues.${dlg.id}.${node.id}.${ch.id}`,
+              severity: "error",
+              message: `La opción '${ch.label}' apunta a la cinemática inexistente '${ch.targetCinematicId}'.`
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return issues;
+}

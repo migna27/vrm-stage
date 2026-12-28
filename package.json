@@ -1,0 +1,23 @@
+{
+  "name": "vrm-stage",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VRMStage: Easy 3D VRM Game Engine & Character Studio (Visual Novel, Bone Attachments, Shaders, Physics, Cinematics & Tauri Desktop)",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "pnpm --filter @vrmstage/editor dev",
+    "dev:player": "pnpm --filter @vrmstage/player dev",
+    "build": "pnpm -r build",
+    "build:editor": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/editor build",
+    "build:player": "pnpm --filter @vrmstage/project-schema build && pnpm --filter @vrmstage/engine-core build && pnpm --filter @vrmstage/player build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "tauri:dev": "pnpm --filter @vrmstage/editor tauri dev",
+    "tauri:build": "pnpm --filter @vrmstage/editor tauri build"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

@@ -1,0 +1,371 @@
+import React, { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Code2, FileJson, LayoutList, Trash2 } from "lucide-react";
+import {
+  parseStoryDSL,
+  serializeStoryDSL,
+  validateProject,
+  type DialogueNode,
+  type ExpressionPresetName,
+  type VRMStageProject
+} from "@vrmstage/project-schema";
+import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
+import { useProjectStore } from "../store/useProjectStore";
+
+export const DialogueHybridPanel: React.FC = () => {
+  const { project, updateDialogueGraph, loadProject, setStatusMessage } = useProjectStore();
+  const [mode, setMode] = useState<"visual" | "dsl" | "json">("visual");
+  const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
+  const graph =
+    project.dialogues.find((d) => d.id === activeScene?.activeDialogueId) ?? project.dialogues[0];
+
+  const [dslText, setDslText] = useState(() => (graph ? serializeStoryDSL(graph) : ""));
+  const [dslErrors, setDslErrors] = useState<{ line: number; message: string }[]>([]);
+  const [jsonText, setJsonText] = useState(() => JSON.stringify(project, null, 2));
+  const [jsonError, setJsonError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode === "dsl" && graph) {
+      setDslText(serializeStoryDSL(graph));
+      setDslErrors([]);
+    } else if (mode === "json") {
+      setJsonText(JSON.stringify(project, null, 2));
+      setJsonError(null);
+    }
+  }, [mode, graph, project]);
+
+  if (!graph) return null;
+
+  const updateNodes = (nodes: DialogueNode[]) => {
+    updateDialogueGraph({ ...graph, nodes });
+  };
+
+  const addNode = (kind: "say" | "choice" | "camera" | "effect") => {
+    const id = `${kind}_${Date.now().toString(36)}`;
+    const defaultChar = activeScene?.characters[0];
+    let node: DialogueNode;
+    if (kind === "say") {
+      node = {
+        id,
+        type: "say",
+        speakerId: defaultChar?.id ?? "hana",
+        speakerName: defaultChar?.name ?? "Hana",
+        expression: "happy",
+        animation: "talk",
+        text: "Nueva línea de diálogo..."
+      };
+    } else if (kind === "choice") {
+      node = {
+        id,
+        type: "choice",
+        choices: [
+          { id: `${id}_a`, label: "Opción A", targetNodeId: graph.nodes[0]?.id },
+          { id: `${id}_b`, label: "Explorar 3ª persona", switchMode: "third_person" }
+        ]
+      };
+    } else if (kind === "camera") {
+      node = {
+        id,
+        type: "camera",
+        shot: { preset: "closeup", targetCharacterId: defaultChar?.id ?? "hana" },
+        durationSec: 0.9,
+        easing: "easeInOut"
+      };
+    } else {
+      node = {
+        id,
+        type: "effect",
+        lightPreset: "anime_sunset",
+        sceneParticles: "sakura"
+      };
+    }
+    updateNodes([...graph.nodes, node]);
+  };
+
+  const moveNode = (idx: number, delta: -1 | 1) => {
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= graph.nodes.length) return;
+    const next = [...graph.nodes];
+    const [item] = next.splice(idx, 1);
+    next.splice(nextIdx, 0, item);
+    updateNodes(next);
+  };
+
+  const applyDsl = () => {
+    const res = parseStoryDSL(dslText, graph.id, graph.name);
+    setDslErrors(res.errors);
+    if (res.errors.length === 0) {
+      updateDialogueGraph(res.graph);
+      setStatusMessage("Script DSL aplicado y sincronizado con los bloques visuales.");
+    }
+  };
+
+  const applyJson = () => {
+    try {
+      const parsed = JSON.parse(jsonText) as VRMStageProject;
+      const issues = validateProject(parsed).filter((i) => i.severity === "error");
+      if (issues.length > 0) {
+        setJsonError(issues.map((i) => `${i.path}: ${i.message}`).join(" | "));
+        return;
+      }
+      setJsonError(null);
+      loadProject(parsed);
+      setStatusMessage("Proyecto JSON actualizado correctamente.");
+    } catch (err) {
+      setJsonError(`JSON inválido: ${String(err)}`);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-3 p-3">
+      {/* Hybrid Mode Switcher */}
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-800 bg-slate-950/90 p-1">
+        <button
+          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
+            mode === "visual"
+              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+          onClick={() => setMode("visual")}
+        >
+          <LayoutList className="h-3.5 w-3.5" /> Visual
+        </button>
+        <button
+          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
+            mode === "dsl"
+              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+          onClick={() => setMode("dsl")}
+        >
+          <Code2 className="h-3.5 w-3.5" /> Script DSL
+        </button>
+        <button
+          className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium cursor-pointer ${
+            mode === "json"
+              ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
+              : "text-slate-400 hover:text-slate-200"
+          }`}
+          onClick={() => setMode("json")}
+        >
+          <FileJson className="h-3.5 w-3.5" /> JSON
+        </button>
+      </div>
+
+      {/* VISUAL BLOCK EDITOR */}
+      {mode === "visual" && (
+        <>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button className="studio-btn-primary" onClick={() => addNode("say")}>
+              + Diálogo
+            </button>
+            <button className="studio-btn" onClick={() => addNode("choice")}>
+              + Decisión
+            </button>
+            <button className="studio-btn" onClick={() => addNode("camera")}>
+              + Cámara
+            </button>
+            <button className="studio-btn" onClick={() => addNode("effect")}>
+              + Luz / FX
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+            {graph.nodes.map((node, idx) => (
+              <div
+                key={node.id}
+                className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 text-[11px]"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-300">
+                    {node.type} · {node.id}
+                  </span>
+                  <div className="flex items-center gap-0.5">
+                    <button className="p-0.5 text-slate-400 hover:text-white" onClick={() => moveNode(idx, -1)}>
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button className="p-0.5 text-slate-400 hover:text-white" onClick={() => moveNode(idx, 1)}>
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      className="p-0.5 text-slate-400 hover:text-rose-400"
+                      onClick={() => updateNodes(graph.nodes.filter((n) => n.id !== node.id))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {node.type === "say" && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-3 gap-1">
+                      <input
+                        className="studio-input"
+                        value={node.speakerName}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "say"
+                                ? { ...n, speakerName: e.target.value }
+                                : n
+                            )
+                          )
+                        }
+                        placeholder="Hablante"
+                      />
+                      <select
+                        className="studio-input"
+                        value={node.expression ?? "neutral"}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "say"
+                                ? { ...n, expression: e.target.value as ExpressionPresetName }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        <option value="neutral">Neutral</option>
+                        <option value="happy">Feliz</option>
+                        <option value="surprised">Sorpresa</option>
+                        <option value="relaxed">Relajado</option>
+                        <option value="sad">Triste</option>
+                        <option value="angry">Enojado</option>
+                      </select>
+                      <select
+                        className="studio-input"
+                        value={node.animation ?? "talk"}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "say"
+                                ? { ...n, animation: e.target.value }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        {PROCEDURAL_ANIM_LIST.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <textarea
+                      rows={2}
+                      className="studio-input"
+                      value={node.text}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "say"
+                              ? { ...n, text: e.target.value }
+                              : n
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                )}
+
+                {node.type === "choice" && (
+                  <div className="space-y-1.5">
+                    {node.choices.map((ch) => (
+                      <div key={ch.id} className="flex items-center gap-1.5 rounded bg-slate-950/70 p-1.5">
+                        <input
+                          className="studio-input flex-1"
+                          value={ch.label}
+                          onChange={(e) =>
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "choice"
+                                  ? {
+                                      ...n,
+                                      choices: n.choices.map((c) =>
+                                        c.id === ch.id ? { ...c, label: e.target.value } : c
+                                      )
+                                    }
+                                  : n
+                              )
+                            )
+                          }
+                        />
+                        <span className="text-[10px] text-sky-400">
+                          → {ch.targetCinematicId ?? ch.switchMode ?? ch.targetNodeId ?? "siguiente"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {node.type === "camera" && (
+                  <div className="text-slate-300">
+                    Plano: <strong className="text-sky-300">{node.shot.preset}</strong> ({node.durationSec}s)
+                  </div>
+                )}
+                {node.type === "effect" && (
+                  <div className="text-slate-300">
+                    Luz: <strong className="text-amber-300">{node.lightPreset ?? "—"}</strong> · Partículas:{" "}
+                    <strong className="text-purple-300">{node.sceneParticles ?? "—"}</strong>
+                  </div>
+                )}
+                {node.type === "jump" && (
+                  <div className="text-slate-300">
+                    Saltar a etiqueta: <strong className="text-emerald-300">{node.targetNodeId}</strong>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* DSL SCRIPT EDITOR */}
+      {mode === "dsl" && (
+        <div className="flex flex-1 flex-col gap-2">
+          <div className="text-[10px] text-slate-400">
+            Sintaxis rápida: <code>Hana [happy] (wave): &quot;Texto&quot;</code>, <code>@camera preset=closeup</code>,{" "}
+            <code>@light preset=neon_night</code>, <code>choice:</code>
+          </div>
+          <textarea
+            className="studio-input flex-1 resize-none font-mono text-[11px] leading-relaxed"
+            value={dslText}
+            onChange={(e) => setDslText(e.target.value)}
+          />
+          {dslErrors.length > 0 && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-2 text-[10px] text-rose-200">
+              {dslErrors.map((e, i) => (
+                <div key={i}>
+                  Línea {e.line}: {e.message}
+                </div>
+              ))}
+            </div>
+          )}
+          <button className="studio-btn-primary" onClick={applyDsl}>
+            <Check className="h-3.5 w-3.5" /> Aplicar Script DSL
+          </button>
+        </div>
+      )}
+
+      {/* RAW JSON PROJECT EDITOR */}
+      {mode === "json" && (
+        <div className="flex flex-1 flex-col gap-2">
+          <textarea
+            className="studio-input flex-1 resize-none font-mono text-[10px] leading-relaxed"
+            value={jsonText}
+            onChange={(e) => setJsonText(e.target.value)}
+          />
+          {jsonError && (
+            <div className="rounded-lg border border-rose-500/40 bg-rose-950/40 p-2 text-[10px] text-rose-200">
+              {jsonError}
+            </div>
+          )}
+          <button className="studio-btn-primary" onClick={applyJson}>
+            <Check className="h-3.5 w-3.5" /> Aplicar JSON del Proyecto
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

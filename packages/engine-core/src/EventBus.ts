@@ -1,0 +1,80 @@
+import type {
+  ControllerMode,
+  DialogueChoice,
+  ExpressionPresetName,
+  ScreenFadeMode
+} from "@vrmstage/project-schema";
+
+export interface DialogueDisplayState {
+  active: boolean;
+  speakerName: string;
+  speakerId?: string;
+  text: string;
+  choices: DialogueChoice[];
+  isCinematicLine?: boolean;
+}
+
+export interface EngineEventMap {
+  fps: number;
+  dialogueState: DialogueDisplayState;
+  screenFade: ScreenFadeMode;
+  videoOverlay: { active: boolean; url?: string };
+  cinematicProgress: {
+    active: boolean;
+    cinematicId?: string;
+    stepIndex: number;
+    totalSteps: number;
+    stepLabel?: string;
+  };
+  controllerModeChanged: { characterId: string; mode: ControllerMode };
+  shaderError: { targetId: string; message: string };
+  assetLoaded: { id: string; kind: string };
+  error: { scope: string; message: string };
+}
+
+type Listener<T> = (payload: T) => void;
+
+export class EngineEventBus {
+  private listeners = new Map<keyof EngineEventMap, Set<Listener<unknown>>>();
+
+  on<K extends keyof EngineEventMap>(event: K, listener: Listener<EngineEventMap[K]>): () => void {
+    let set = this.listeners.get(event);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(event, set);
+    }
+    set.add(listener as Listener<unknown>);
+    return () => {
+      set?.delete(listener as Listener<unknown>);
+    };
+  }
+
+  emit<K extends keyof EngineEventMap>(event: K, payload: EngineEventMap[K]): void {
+    const set = this.listeners.get(event);
+    if (!set) return;
+    for (const listener of set) {
+      listener(payload);
+    }
+  }
+
+  clear(): void {
+    this.listeners.clear();
+  }
+}
+
+/**
+ * Reserved Phase 2 interface for FSMs and Small Neural Network (ONNX) controllers.
+ * Implementations can hook directly into character actions without changing engine-core.
+ */
+export interface BehaviorController {
+  id: string;
+  update(dt: number, context: BehaviorContext): void | Promise<void>;
+}
+
+export interface BehaviorContext {
+  characterId: string;
+  position: [number, number, number];
+  moveTo: (target: [number, number, number]) => void;
+  playAnimation: (clip: string) => void;
+  setExpression: (expr: ExpressionPresetName) => void;
+}

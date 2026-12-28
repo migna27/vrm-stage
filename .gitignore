@@ -1,0 +1,19 @@
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.log
+.DS_Store
+.env
+.env.local
+
+# Tauri / Rust build outputs
+apps/editor/src-tauri/target/
+apps/editor/src-tauri/gen/
+*.AppImage
+*.deb
+*.rpm
+*.msi
+*.exe
+*.dmg
