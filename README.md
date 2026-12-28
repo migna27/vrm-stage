@@ -63,6 +63,23 @@ Disponible en `Recursos → Presets Libres` con filtro por categoría, búsqueda
 - **4 Plantillas de Proyecto en 1 Clic (`TemplatePickerModal.tsx`)**: *Novela Visual 3D Anime*, *Exploración 3ª Persona*, *Estudio Showcase VRM* y *Laboratorio IA Neuronal*.
 - **Escritorio Tauri v2 (`apps/editor/src-tauri`)**: comandos nativos `load_project_json`, `save_project_json`, `save_binary_file` y `export_playable_project` + runtime jugable independiente (`apps/player`).
 
+### Fase 4 — Audio WebAudio, Multi-Escena, Guardado, Estudio de Poses y Exportación
+- **Sistema de Audio WebAudio (`AudioManager.ts`)**:
+  - Sintetizador procedural **BGM** (4 presets: *Anime Chill*, *Pulso Cyber*, *Brisa Santuario*, *Tensión Dramática*) + importación y reproducción de pistas `.mp3/.wav/.ogg/.m4a`.
+  - **7 presets SFX** (`chime`, `confirm`, `select`, `quest_complete`, `magic_sparkle`, `whoosh`, `footstep`), **Voice Blips** durante el typewriter de la Novela Visual, directivas DSL `@bgm`/`@sfx`, botón de silencio y comando en `Ctrl+K`.
+- **Gestor Multi-Escena y Transiciones (`@scene`)**:
+  - Crea, duplica, elimina y cambia entre escenas desde la barra superior o `Ctrl+K`.
+  - Transiciones con fundido (`fade_black` / `fade_white`) mediante nodos de diálogo `@scene` o acciones `change_scene` en eventos.
+- **Guardado / Carga en 4 Ranuras (`SaveGameManager.ts`)**:
+  - Persistencia en `localStorage` (con respaldo automático en memoria para tests headless) de escena activa, posición de diálogo, variables, misiones y estado de personajes.
+  - Modal **Guardar / Cargar** integrado en el Editor (`Jugar VN`) y en `apps/player` (incluye botón **Continuar (Cargar Partida)** en pantalla de título y toggle **Audio ON/OFF**).
+- **Estudio de Poses VRM (`poses.ts` + `CharacterStudioPanel`)**:
+  - **6 presets de pose** (*Neutral*, *Postura Heroica*, *Saludo Alegre*, *Pensativo*, *Sentado Relax*, *Corte Acción*), edición de **11 huesos** (`X/Y/Z` en grados, aplicados antes del *lerp* para evitar deriva) y guardado de poses personalizadas.
+- **Colisiones Visuales del Escenario (`LightingAndEffects.ts`)**:
+  - Editor de cajas y esferas en `Escena/FX` con visualización **wireframe 3D** en tiempo real (se oculta automáticamente durante `Jugar VN`).
+- **Diagnóstico de Exportación y Lanzador HTML (`ExportModal.tsx`)**:
+  - Chequeo en vivo (`validateProject`) de errores y advertencias antes de exportar + exportación de lanzador portable `.launcher.html` con el manifiesto embebido.
+
 ## Desarrollo rápido
 
 ```bash
