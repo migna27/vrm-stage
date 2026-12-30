@@ -19,6 +19,8 @@ import {
 } from "./behavior/NeuralBehaviorRuntime.js";
 import { AiBehaviorManager, FsmController } from "./behavior/FsmRuntime.js";
 import { CharacterController } from "./controllers/CharacterController.js";
+import { CameraDirector } from "./camera/CameraDirector.js";
+import { TransformGizmoController } from "./camera/TransformGizmo.js";
 import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
 import {
   VrmCharacterManager,
@@ -789,5 +791,78 @@ describe("@vrmstage/engine-core", () => {
     expect(stateSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ characterId: "sora", stateId: fsmDef.initialStateId })
     );
+  });
+
+  it("clamps CameraDirector FOV/speed, focuses target points, and updates TransformGizmo precision", () => {
+    const fakeDoc = {
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      ownerDocument: null as unknown
+    };
+    const fakeEl = {
+      style: {},
+      clientWidth: 1280,
+      clientHeight: 720,
+      ownerDocument: fakeDoc,
+      getRootNode: () => fakeDoc,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      setPointerCapture: vi.fn(),
+      releasePointerCapture: vi.fn(),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 })
+    } as unknown as HTMLElement;
+
+    const director = new CameraDirector(fakeEl, 16 / 9);
+    director.setFov(5);
+    expect(director.getFov()).toBe(20);
+    director.setFov(120);
+    expect(director.getFov()).toBe(90);
+    director.setFov(48);
+    expect(director.getFov()).toBe(48);
+
+    director.setNavigationSpeed(0.05);
+    expect(director.getNavigationSpeed()).toBe(0.25);
+    director.setNavigationSpeed(9);
+    expect(director.getNavigationSpeed()).toBe(3);
+    expect(director.controls.rotateSpeed).toBe(3);
+    expect(director.controls.panSpeed).toBe(3);
+    expect(director.controls.zoomSpeed).toBe(3);
+
+    director.focusOnPoint(new THREE.Vector3(2, 1.2, -1), 2.5, 0);
+    expect(director.controls.target.x).toBeCloseTo(2, 3);
+    expect(director.controls.target.y).toBeCloseTo(1.2, 3);
+    expect(director.controls.target.z).toBeCloseTo(-1, 3);
+    expect(director.camera.position.distanceTo(director.controls.target)).toBeCloseTo(2.5, 2);
+
+    const scene = new THREE.Scene();
+    const gizmo = new TransformGizmoController(
+      director.camera,
+      fakeEl,
+      scene,
+      director.controls,
+      vi.fn()
+    );
+    expect(gizmo.getSpace()).toBe("local");
+    gizmo.setSpace("world");
+    expect(gizmo.getSpace()).toBe("world");
+
+    gizmo.setSnap({ enabled: true, translation: 0.5, rotationDeg: 30, scale: 0.25 });
+    expect(gizmo.getSnap()).toEqual({
+      enabled: true,
+      translation: 0.5,
+      rotationDeg: 30,
+      scale: 0.25
+    });
+
+    gizmo.setSnap({ enabled: false });
+    expect(gizmo.getSnap().enabled).toBe(false);
+
+    gizmo.setSize(0.1);
+    expect(gizmo.getSize()).toBe(0.35);
+    gizmo.setSize(3);
+    expect(gizmo.getSize()).toBe(1.5);
+
+    gizmo.dispose();
+    director.dispose();
   });
 });

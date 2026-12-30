@@ -33,6 +33,37 @@ import { saveProjectAutosave } from "./projectAutosave";
 export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
 export type EditorGizmoMode = "translate" | "rotate" | "scale" | "off";
 export type EditorGizmoTargetKind = "character" | "attachment";
+export type EditorGizmoSpace = "local" | "world";
+export type ConsoleLogLevel = "info" | "warn" | "error";
+
+export interface ConsoleLogEntry {
+  id: string;
+  timestamp: string;
+  level: ConsoleLogLevel;
+  scope: string;
+  message: string;
+}
+
+const MAX_CONSOLE_LOGS = 100;
+let consoleLogCounter = 1;
+
+function createLogEntry(
+  level: ConsoleLogLevel,
+  scope: string,
+  message: string
+): ConsoleLogEntry {
+  return {
+    id: `log_${consoleLogCounter++}`,
+    timestamp: new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    }),
+    level,
+    scope,
+    message
+  };
+}
 
 const projectHistory = new CommandHistoryStack<VRMStageProject>(50);
 
@@ -96,6 +127,15 @@ export interface EditorStore {
   sidebarCollapsed: boolean;
   gizmoMode: EditorGizmoMode;
   gizmoTargetKind: EditorGizmoTargetKind;
+  gizmoSpace: EditorGizmoSpace;
+  gizmoSnapEnabled: boolean;
+  gizmoTranslateSnap: number;
+  gizmoRotateSnapDeg: number;
+  gizmoScaleSnap: number;
+  gizmoSize: number;
+  cameraFov: number;
+  cameraSpeed: number;
+  consoleLogs: ConsoleLogEntry[];
   lastAutosavedAt: string | null;
 
   setActiveTab: (tab: StudioTab) => void;
@@ -114,6 +154,18 @@ export interface EditorStore {
   setSidebarCollapsed: (collapsed: boolean) => void;
   setGizmoMode: (mode: EditorGizmoMode) => void;
   setGizmoTargetKind: (kind: EditorGizmoTargetKind) => void;
+  setGizmoSpace: (space: EditorGizmoSpace) => void;
+  toggleGizmoSpace: () => void;
+  setGizmoSnapEnabled: (enabled: boolean) => void;
+  toggleGizmoSnap: () => void;
+  setGizmoTranslateSnap: (step: number) => void;
+  setGizmoRotateSnapDeg: (deg: number) => void;
+  setGizmoScaleSnap: (step: number) => void;
+  setGizmoSize: (size: number) => void;
+  setCameraFov: (fov: number) => void;
+  setCameraSpeed: (speed: number) => void;
+  pushConsoleLog: (level: ConsoleLogLevel, scope: string, message: string) => void;
+  clearConsoleLogs: () => void;
 
   loadProject: (project: VRMStageProject) => void;
   updateMetaTitle: (title: string) => void;
@@ -125,12 +177,14 @@ export interface EditorStore {
 
   // Character Studio
   addCharacter: (name?: string, assetId?: string) => void;
+  duplicateCharacter: (characterId: string) => void;
   updateCharacter: (characterId: string, updater: (char: CharacterInstance) => CharacterInstance) => void;
   removeCharacter: (characterId: string) => void;
   setCharacterControllerMode: (characterId: string, mode: ControllerMode) => void;
 
   // Bone Attachments
   addAttachment: (characterId: string, attachment: BoneAttachment) => void;
+  duplicateAttachment: (characterId: string, attachmentId: string) => void;
   updateAttachment: (
     characterId: string,
     attachmentId: string,
@@ -203,8 +257,23 @@ export const useProjectStore = create<EditorStore>((set) => ({
   undoLabel: null,
   redoLabel: null,
   sidebarCollapsed: false,
-  gizmoMode: "off",
+  gizmoMode: "translate",
   gizmoTargetKind: "character",
+  gizmoSpace: "local",
+  gizmoSnapEnabled: false,
+  gizmoTranslateSnap: 0.25,
+  gizmoRotateSnapDeg: 15,
+  gizmoScaleSnap: 0.1,
+  gizmoSize: 0.75,
+  cameraFov: 38,
+  cameraSpeed: 1,
+  consoleLogs: [
+    createLogEntry(
+      "info",
+      "Motor",
+      "Motor VRMStage inicializado. Pulsa F1 para abrir el tutorial guiado."
+    )
+  ],
   lastAutosavedAt: null,
 
   setActiveTab: (activeTab) => set({ activeTab }),
@@ -223,7 +292,15 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setRecording: (isRecording) => set({ isRecording }),
   setAiSimulationActive: (aiSimulationActive) => set({ aiSimulationActive }),
   setFps: (fps) => set({ fps }),
-  setStatusMessage: (statusMessage) => set({ statusMessage }),
+  setStatusMessage: (statusMessage) =>
+    set((state) => {
+      if (!statusMessage) return { statusMessage };
+      const nextLogs = [
+        ...state.consoleLogs.slice(-(MAX_CONSOLE_LOGS - 1)),
+        createLogEntry("info", "Editor", statusMessage)
+      ];
+      return { statusMessage, consoleLogs: nextLogs };
+    }),
   setLastAutosavedAt: (lastAutosavedAt) => set({ lastAutosavedAt }),
 
   undo: () =>
@@ -264,6 +341,28 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   setGizmoMode: (gizmoMode) => set({ gizmoMode }),
   setGizmoTargetKind: (gizmoTargetKind) => set({ gizmoTargetKind }),
+  setGizmoSpace: (gizmoSpace) => set({ gizmoSpace }),
+  toggleGizmoSpace: () =>
+    set((state) => ({ gizmoSpace: state.gizmoSpace === "local" ? "world" : "local" })),
+  setGizmoSnapEnabled: (gizmoSnapEnabled) => set({ gizmoSnapEnabled }),
+  toggleGizmoSnap: () => set((state) => ({ gizmoSnapEnabled: !state.gizmoSnapEnabled })),
+  setGizmoTranslateSnap: (step) =>
+    set({ gizmoTranslateSnap: Math.max(0.01, Math.min(5, step)) }),
+  setGizmoRotateSnapDeg: (deg) =>
+    set({ gizmoRotateSnapDeg: Math.max(1, Math.min(90, deg)) }),
+  setGizmoScaleSnap: (step) =>
+    set({ gizmoScaleSnap: Math.max(0.01, Math.min(1, step)) }),
+  setGizmoSize: (size) => set({ gizmoSize: Math.max(0.35, Math.min(1.5, size)) }),
+  setCameraFov: (fov) => set({ cameraFov: Math.max(20, Math.min(90, fov)) }),
+  setCameraSpeed: (speed) => set({ cameraSpeed: Math.max(0.25, Math.min(3, speed)) }),
+  pushConsoleLog: (level, scope, message) =>
+    set((state) => ({
+      consoleLogs: [
+        ...state.consoleLogs.slice(-(MAX_CONSOLE_LOGS - 1)),
+        createLogEntry(level, scope, message)
+      ]
+    })),
+  clearConsoleLogs: () => set({ consoleLogs: [] }),
 
   loadProject: (project) => {
     projectHistory.clear();
@@ -359,6 +458,35 @@ export const useProjectStore = create<EditorStore>((set) => ({
       });
     }),
 
+  duplicateCharacter: (characterId) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const source = scene?.characters.find((c) => c.id === characterId);
+      if (!source) return state;
+      const newId = `char_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const cloned = createSnapshotClone(source);
+      cloned.id = newId;
+      cloned.name = `${source.name} (Copia)`;
+      cloned.position = [
+        Number((source.position[0] + 0.65).toFixed(3)),
+        source.position[1],
+        source.position[2]
+      ];
+      cloned.attachments = cloned.attachments.map((att, idx) => ({
+        ...att,
+        id: `att_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 4)}`
+      }));
+      const nextProject = updateSceneHelper(state.project, (s) => ({
+        ...s,
+        characters: [...s.characters, cloned]
+      }));
+      return commitProjectChange(state, "Duplicar personaje", nextProject, {
+        selectedCharacterId: newId,
+        selectedAttachmentId: cloned.attachments[0]?.id ?? null,
+        statusMessage: `Personaje duplicado: ${cloned.name}`
+      });
+    }),
+
   updateCharacter: (characterId, updater) =>
     set((state) => {
       const nextProject = updateSceneHelper(state.project, (s) => ({
@@ -401,6 +529,32 @@ export const useProjectStore = create<EditorStore>((set) => ({
       }));
       return commitProjectChange(state, "Añadir accesorio", nextProject, {
         selectedAttachmentId: attachment.id
+      });
+    }),
+
+  duplicateAttachment: (characterId, attachmentId) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const char = scene?.characters.find((c) => c.id === characterId);
+      const source = char?.attachments.find((a) => a.id === attachmentId);
+      if (!source) return state;
+      const cloned = createSnapshotClone(source);
+      cloned.id = `att_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      cloned.name = `${source.name} (Copia)`;
+      cloned.position = [
+        Number((source.position[0] + 0.08).toFixed(3)),
+        source.position[1],
+        source.position[2]
+      ];
+      const nextProject = updateSceneHelper(state.project, (s) => ({
+        ...s,
+        characters: s.characters.map((c) =>
+          c.id === characterId ? { ...c, attachments: [...c.attachments, cloned] } : c
+        )
+      }));
+      return commitProjectChange(state, "Duplicar accesorio", nextProject, {
+        selectedAttachmentId: cloned.id,
+        statusMessage: `Accesorio duplicado: ${cloned.name}`
       });
     }),
 

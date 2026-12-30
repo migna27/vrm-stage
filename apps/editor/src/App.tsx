@@ -1,35 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Copy,
-  FolderOpen,
-  Gamepad2,
-  LayoutTemplate,
-  Maximize2,
-  Move,
-  Package,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Play,
-  Plus,
-  Redo2,
-  RotateCw,
-  Save,
-  Search,
-  Sparkles,
-  Square,
-  Trash2,
-  Undo2,
-  Volume2,
-  VolumeX,
-  X
-} from "lucide-react";
-import type {
-  AspectRatioPreset,
-  CameraPresetName,
-  ControllerMode,
-  QualityPreset,
-  VRMStageProject
-} from "@vrmstage/project-schema";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { SlidersHorizontal, X } from "lucide-react";
+import type { ControllerMode, VRMStageProject } from "@vrmstage/project-schema";
 import { validateProject } from "@vrmstage/project-schema";
 import { useProjectStore } from "./store/useProjectStore";
 import { PlatformBridge } from "./platform/PlatformBridge";
@@ -40,6 +11,25 @@ import { ExportModal } from "./components/ExportModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { TemplatePickerModal } from "./components/TemplatePickerModal";
 import { UpdateModal } from "./components/UpdateModal";
+import { EngineMenuBar } from "./components/engine/EngineMenuBar";
+import { EngineToolbar } from "./components/engine/EngineToolbar";
+import { SceneHierarchyPanel } from "./components/engine/SceneHierarchyPanel";
+import { BottomEngineDock } from "./components/engine/BottomEngineDock";
+import { ViewportOverlayControls } from "./components/engine/ViewportOverlayControls";
+import { EngineTutorialModal } from "./components/engine/EngineTutorialModal";
+import { EngineStatusBar } from "./components/engine/EngineStatusBar";
+import {
+  clampLayout,
+  loadWorkspaceLayout,
+  resetWorkspaceLayout,
+  saveWorkspaceLayout,
+  type WorkspaceLayoutState
+} from "./store/workspaceLayout";
+import {
+  hasCompletedTutorial,
+  markTutorialCompleted,
+  type TutorialAnchorId
+} from "./onboarding/tutorialSteps";
 import {
   clearProjectAutosave,
   loadProjectAutosave,
@@ -70,26 +60,46 @@ const StudioShell: React.FC = () => {
     canRedo,
     undoLabel,
     redoLabel,
-    sidebarCollapsed,
     gizmoMode,
     gizmoTargetKind,
+    gizmoSpace,
+    gizmoSnapEnabled,
+    gizmoTranslateSnap,
+    gizmoRotateSnapDeg,
+    gizmoScaleSnap,
+    gizmoSize,
+    cameraFov,
+    cameraSpeed,
+    consoleLogs,
+    aiSimulationActive,
     lastAutosavedAt,
     setActiveTab,
     setStatusMessage,
     undo,
     redo,
-    toggleSidebar,
     setGizmoMode,
     setGizmoTargetKind,
+    toggleGizmoSpace,
+    toggleGizmoSnap,
+    setGizmoTranslateSnap,
+    setGizmoRotateSnapDeg,
+    setGizmoScaleSnap,
+    setGizmoSize,
+    setCameraFov,
+    setCameraSpeed,
     loadProject,
     updateMetaTitle,
     updateRenderSettings,
-    setActiveScene,
     addScene,
     duplicateActiveScene,
     removeScene,
     addAsset,
-    updateCharacter
+    addCharacter,
+    duplicateCharacter,
+    removeCharacter,
+    updateCharacter,
+    duplicateAttachment,
+    removeAttachment
   } = useProjectStore();
 
   const {
@@ -100,17 +110,25 @@ const StudioShell: React.FC = () => {
     cinematicBanner,
     runtimeQuests,
     notifications,
+    renderStats,
     audioMuted,
+    showColliderHelpers,
+    showGrid,
     saveSlots,
     togglePlay,
     toggleThirdPerson,
+    toggleAiSimulation,
+    resetGameplayState,
     applyQuickCamera,
+    focusSelected,
     setTalking,
     advanceDialogue,
     chooseDialogue,
     getDialogueBacklog,
     syncResetCamera,
     toggleAudioMute,
+    setShowColliderHelpers,
+    setShowGrid,
     playSfx,
     playVoiceBlip,
     refreshSaveSlots,
@@ -125,11 +143,45 @@ const StudioShell: React.FC = () => {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [tutorialDone, setTutorialDone] = useState<boolean>(() => hasCompletedTutorial());
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => !hasCompletedTutorial());
+  const [tutorialAnchor, setTutorialAnchor] = useState<TutorialAnchorId | null>(null);
   const [appVersion, setAppVersion] = useState("0.1.0");
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
   const [autosaveCandidate, setAutosaveCandidate] = useState<EditorAutosavePayload | null>(() =>
     loadProjectAutosave()
   );
+  const [layout, setLayout] = useState<WorkspaceLayoutState>(() => loadWorkspaceLayout());
+
+  // Sync persisted grid setting into Engine on mount
+  useEffect(() => {
+    setShowGrid(layout.showGrid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist workspace layout changes
+  useEffect(() => {
+    saveWorkspaceLayout(layout);
+  }, [layout]);
+
+  const updateLayout = useCallback((patch: Partial<WorkspaceLayoutState>) => {
+    setLayout((prev) => clampLayout({ ...prev, ...patch }));
+  }, []);
+
+  const handleToggleGrid = useCallback(() => {
+    setLayout((prev) => {
+      const nextGrid = !prev.showGrid;
+      setShowGrid(nextGrid);
+      return { ...prev, showGrid: nextGrid };
+    });
+  }, [setShowGrid]);
+
+  const handleResetLayout = useCallback(() => {
+    const reset = resetWorkspaceLayout();
+    setLayout(reset);
+    setShowGrid(reset.showGrid);
+    setStatusMessage("Diseño del motor restablecido.");
+  }, [setShowGrid, setStatusMessage]);
 
   useEffect(() => {
     void getCurrentAppVersion().then(setAppVersion);
@@ -151,52 +203,160 @@ const StudioShell: React.FC = () => {
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
     activeScene?.characters.find((c) => c.id === selectedCharacterId) ?? activeScene?.characters[0];
+  const activeAttachment =
+    gizmoTargetKind === "attachment" && selectedAttachmentId
+      ? activeChar?.attachments.find((a) => a.id === selectedAttachmentId) ?? null
+      : null;
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
   const activePanel = getPanelDescriptor(activeTab);
+  const errorCount = consoleLogs.filter((l) => l.level === "error").length;
 
-  // Global keyboard shortcuts (Ctrl+K, Ctrl+Z, Ctrl+Shift+Z/Ctrl+Y, Ctrl+B, W/E/R/Esc)
+  const selectionLabel = activeAttachment
+    ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
+    : activeChar?.name ?? "Ninguno";
+  const selectionPosition: [number, number, number] | null = activeAttachment
+    ? activeAttachment.position
+    : activeChar?.position ?? null;
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (!activeChar) return;
+    if (gizmoTargetKind === "attachment" && selectedAttachmentId) {
+      duplicateAttachment(activeChar.id, selectedAttachmentId);
+    } else {
+      duplicateCharacter(activeChar.id);
+    }
+  }, [activeChar, duplicateAttachment, duplicateCharacter, gizmoTargetKind, selectedAttachmentId]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!activeChar) return;
+    if (gizmoTargetKind === "attachment" && selectedAttachmentId) {
+      removeAttachment(activeChar.id, selectedAttachmentId);
+      setGizmoTargetKind("character");
+      setStatusMessage("Accesorio eliminado.");
+    } else if (activeScene && activeScene.characters.length > 1) {
+      removeCharacter(activeChar.id);
+      setStatusMessage(`Personaje eliminado: ${activeChar.name}`);
+    }
+  }, [
+    activeChar,
+    activeScene,
+    gizmoTargetKind,
+    removeAttachment,
+    removeCharacter,
+    selectedAttachmentId,
+    setGizmoTargetKind,
+    setStatusMessage
+  ]);
+
+  // Drag-resize handlers for docks
+  const startResize = useCallback(
+    (kind: "hierarchy" | "inspector" | "bottom", startEvent: React.PointerEvent) => {
+      startEvent.preventDefault();
+      const startX = startEvent.clientX;
+      const startY = startEvent.clientY;
+      const startLayout = layout;
+
+      const onMove = (ev: PointerEvent) => {
+        if (kind === "hierarchy") {
+          updateLayout({ hierarchyWidth: startLayout.hierarchyWidth + (ev.clientX - startX) });
+        } else if (kind === "inspector") {
+          updateLayout({ inspectorWidth: startLayout.inspectorWidth + (startX - ev.clientX) });
+        } else {
+          updateLayout({ bottomHeight: startLayout.bottomHeight + (startY - ev.clientY) });
+        }
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [layout, updateLayout]
+  );
+
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      const key = e.key.toLowerCase();
+
+      if (e.key === "F1") {
+        e.preventDefault();
+        setTutorialOpen(true);
+        return;
+      }
+      if (mod && key === "k") {
         e.preventDefault();
         setPaletteOpen((v) => !v);
         return;
       }
-      if (mod && e.key.toLowerCase() === "b") {
+      if (mod && key === "b") {
         e.preventDefault();
-        toggleSidebar();
+        updateLayout({ showInspector: !layout.showInspector });
         return;
       }
       if (isTypingTarget(e.target)) return;
 
-      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      if (mod && key === "z" && !e.shiftKey) {
         e.preventDefault();
         undo();
         return;
       }
-      if (mod && ((e.key.toLowerCase() === "z" && e.shiftKey) || e.key.toLowerCase() === "y")) {
+      if (mod && ((key === "z" && e.shiftKey) || key === "y")) {
         e.preventDefault();
         redo();
         return;
       }
 
-      if (!mod && !paletteOpen && !exportOpen && !templatesOpen && !isPlaying && currentMode !== "third_person") {
-        const key = e.key.toLowerCase();
-        if (key === "w") {
+      if (paletteOpen || exportOpen || templatesOpen || tutorialOpen || isPlaying) return;
+
+      if (mod && key === "d") {
+        e.preventDefault();
+        handleDuplicateSelected();
+        return;
+      }
+
+      if (!mod && currentMode !== "third_person") {
+        if (key === "q" || key === "escape") {
+          setGizmoMode("off");
+        } else if (key === "w") {
           setGizmoMode("translate");
         } else if (key === "e") {
           setGizmoMode("rotate");
         } else if (key === "r") {
           setGizmoMode("scale");
-        } else if (key === "escape") {
-          setGizmoMode("off");
+        } else if (key === "x") {
+          toggleGizmoSpace();
+        } else if (key === "g") {
+          toggleGizmoSnap();
+        } else if (key === "f") {
+          focusSelected();
+        } else if (key === "delete") {
+          handleDeleteSelected();
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [currentMode, exportOpen, isPlaying, paletteOpen, redo, setGizmoMode, templatesOpen, toggleSidebar, undo]);
+  }, [
+    currentMode,
+    exportOpen,
+    focusSelected,
+    handleDeleteSelected,
+    handleDuplicateSelected,
+    isPlaying,
+    layout.showInspector,
+    paletteOpen,
+    redo,
+    setGizmoMode,
+    templatesOpen,
+    toggleGizmoSnap,
+    toggleGizmoSpace,
+    tutorialOpen,
+    undo,
+    updateLayout
+  ]);
 
   const handleGlobalDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -245,6 +405,11 @@ const StudioShell: React.FC = () => {
     openProjectInputRef.current?.click();
   };
 
+  const handleSaveProject = async () => {
+    const saved = await PlatformBridge.saveProjectJson(project);
+    setStatusMessage(`Proyecto guardado: ${saved}`);
+  };
+
   const handleOpenProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -252,9 +417,16 @@ const StudioShell: React.FC = () => {
     e.target.value = "";
   };
 
+  const handleCloseTutorial = useCallback((dontShowAgain: boolean) => {
+    markTutorialCompleted(dontShowAgain);
+    setTutorialDone(dontShowAgain);
+    setTutorialOpen(false);
+    setTutorialAnchor(null);
+  }, []);
+
   return (
     <div
-      className="flex h-screen w-screen flex-col bg-slate-950 text-slate-100"
+      className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0e14] text-slate-100"
       onDragOver={(e) => {
         e.preventDefault();
         setDragHover(true);
@@ -264,252 +436,113 @@ const StudioShell: React.FC = () => {
       }}
       onDrop={handleGlobalDrop}
     >
-      {/* TOP STUDIO BAR */}
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/95 px-3">
-        <div className="flex items-center gap-2">
-          <button
-            className="studio-btn px-2 py-1"
-            title={sidebarCollapsed ? "Mostrar panel lateral (Ctrl+B)" : "Ocultar panel lateral (Ctrl+B)"}
-            onClick={toggleSidebar}
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-3.5 w-3.5 text-sky-400" />
-            ) : (
-              <PanelLeftClose className="h-3.5 w-3.5" />
-            )}
-          </button>
+      <input
+        ref={openProjectInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={handleOpenProjectFile}
+      />
 
-          <div className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-500/20 to-indigo-500/20 px-2.5 py-1 ring-1 ring-sky-400/30">
-            <Sparkles className="h-4 w-4 text-sky-400" />
-            <span className="text-xs font-extrabold tracking-wide text-sky-200">VRMStage</span>
-          </div>
+      {/* TOP APPLICATION MENU BAR */}
+      <EngineMenuBar
+        projectTitle={project.meta.title}
+        onTitleChange={updateMetaTitle}
+        lastAutosavedAt={lastAutosavedAt}
+        appVersion={appVersion}
+        availableUpdate={availableUpdate}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        undoLabel={undoLabel}
+        redoLabel={redoLabel}
+        hasSelection={Boolean(activeChar)}
+        canRemoveScene={project.scenes.length > 1}
+        gizmoSpace={gizmoSpace}
+        gizmoSnapEnabled={gizmoSnapEnabled}
+        showGrid={showGrid}
+        showColliderHelpers={showColliderHelpers}
+        showHierarchy={layout.showHierarchy}
+        showInspector={layout.showInspector}
+        showBottomDock={layout.showBottomDock}
+        showViewportStats={layout.showViewportStats}
+        tutorialActive={tutorialOpen && tutorialAnchor === "menubar"}
+        onOpenProject={() => void handleOpenProjectClick()}
+        onSaveProject={() => void handleSaveProject()}
+        onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenExport={() => setExportOpen(true)}
+        onUndo={undo}
+        onRedo={redo}
+        onDuplicateSelected={handleDuplicateSelected}
+        onDeleteSelected={handleDeleteSelected}
+        onAddScene={() => addScene()}
+        onDuplicateScene={duplicateActiveScene}
+        onRemoveScene={() => removeScene(project.activeSceneId)}
+        onAddCharacter={() => addCharacter()}
+        onFocusSelected={focusSelected}
+        onToggleGizmoSpace={toggleGizmoSpace}
+        onToggleGizmoSnap={toggleGizmoSnap}
+        onToggleGrid={handleToggleGrid}
+        onToggleColliders={() => setShowColliderHelpers(!showColliderHelpers)}
+        onToggleHierarchy={() => updateLayout({ showHierarchy: !layout.showHierarchy })}
+        onToggleInspector={() => updateLayout({ showInspector: !layout.showInspector })}
+        onToggleBottomDock={() => updateLayout({ showBottomDock: !layout.showBottomDock })}
+        onToggleStats={() => updateLayout({ showViewportStats: !layout.showViewportStats })}
+        onResetLayout={handleResetLayout}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onOpenTutorial={() => setTutorialOpen(true)}
+        onOpenUpdates={() => setUpdatesOpen(true)}
+      />
 
-          <input
-            value={project.meta.title}
-            onChange={(e) => updateMetaTitle(e.target.value)}
-            className="w-36 rounded bg-transparent px-1.5 py-1 text-xs font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800 xl:w-44"
-            title="Título del proyecto"
-          />
-
-          <div className="hidden items-center gap-1 sm:flex">
-            <button
-              className="studio-btn px-2 py-1 disabled:opacity-40"
-              disabled={!canUndo}
-              title={undoLabel ? `Deshacer: ${undoLabel} (Ctrl+Z)` : "Deshacer (Ctrl+Z)"}
-              onClick={undo}
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              className="studio-btn px-2 py-1 disabled:opacity-40"
-              disabled={!canRedo}
-              title={redoLabel ? `Rehacer: ${redoLabel} (Ctrl+Shift+Z)` : "Rehacer (Ctrl+Shift+Z)"}
-              onClick={redo}
-            >
-              <Redo2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="hidden items-center gap-1 rounded-lg border border-slate-800 bg-slate-950/80 px-1 py-0.5 md:flex">
-            <select
-              className="max-w-28 bg-transparent px-1 text-[11px] font-medium text-sky-200 outline-none"
-              title="Escena activa"
-              value={project.activeSceneId}
-              onChange={(e) => {
-                setActiveScene(e.target.value);
-                syncResetCamera({ ...project, activeSceneId: e.target.value });
-              }}
-            >
-              {project.scenes.map((s) => (
-                <option key={s.id} value={s.id} className="bg-slate-900 text-slate-100">
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <button
-              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
-              title="Nueva escena"
-              onClick={() => addScene()}
-            >
-              <Plus className="h-3 w-3" />
-            </button>
-            <button
-              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-indigo-300"
-              title="Duplicar escena activa"
-              onClick={duplicateActiveScene}
-            >
-              <Copy className="h-3 w-3" />
-            </button>
-            <button
-              className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-30"
-              title="Eliminar escena activa"
-              disabled={project.scenes.length <= 1}
-              onClick={() => removeScene(project.activeSceneId)}
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
-
-        {/* Play / 3rd Person / Quick Camera Controls */}
-        <div className="flex items-center gap-1.5">
-          <button
-            className={isPlaying ? "studio-btn border-rose-500/60 bg-rose-500/20 text-rose-200" : "studio-btn-primary"}
-            onClick={togglePlay}
-          >
-            {isPlaying ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            {isPlaying ? "Detener" : "Jugar VN"}
-          </button>
-
-          <button
-            className={`studio-btn ${
-              currentMode === "third_person"
-                ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-200"
-                : ""
-            }`}
-            onClick={toggleThirdPerson}
-            title="Alternar controlador 3ª persona WASD"
-          >
-            <Gamepad2 className="h-3.5 w-3.5" /> 3ª Persona
-          </button>
-
-          <div className="mx-1 hidden h-5 w-px bg-slate-800 xl:block" />
-
-          <div className="hidden items-center gap-1 xl:flex">
-            {(
-              [
-                ["closeup", "Rostro"],
-                ["medium", "Medio"],
-                ["wide", "General"],
-                ["over_shoulder", "Hombro"]
-              ] as [CameraPresetName, string][]
-            ).map(([preset, label]) => (
-              <button
-                key={preset}
-                className="studio-btn py-1 text-[11px]"
-                onClick={() => applyQuickCamera(preset)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Palette / GPU Resolution / Quality / Save / Export */}
-        <div className="flex items-center gap-1.5">
-          <button
-            className="studio-btn hidden items-center gap-1.5 py-1 text-[11px] text-slate-300 lg:flex"
-            title="Abrir Paleta de Comandos (Ctrl+K)"
-            onClick={() => setPaletteOpen(true)}
-          >
-            <Search className="h-3.5 w-3.5 text-sky-400" />
-            <span>Comandos</span>
-            <kbd className="rounded border border-slate-700 bg-slate-950 px-1 py-0.2 font-mono text-[9.5px] text-slate-400">
-              Ctrl+K
-            </kbd>
-          </button>
-
-          <select
-            className="studio-input w-18 py-1 text-[11px]"
-            title="Relación de aspecto"
-            value={project.renderSettings.aspectRatio}
-            onChange={(e) =>
-              updateRenderSettings({ aspectRatio: e.target.value as AspectRatioPreset })
-            }
-          >
-            <option value="free">Libre</option>
-            <option value="16:9">16:9</option>
-            <option value="21:9">21:9</option>
-            <option value="4:3">4:3</option>
-          </select>
-
-          <select
-            className="studio-input w-18 py-1 text-[11px]"
-            title="Calidad GPU"
-            value={project.renderSettings.quality}
-            onChange={(e) => updateRenderSettings({ quality: e.target.value as QualityPreset })}
-          >
-            <option value="high">Alta</option>
-            <option value="medium">Media</option>
-            <option value="low">Baja</option>
-          </select>
-
-          <span className="hidden rounded bg-slate-950 px-2 py-1 font-mono text-[10px] text-emerald-400 2xl:inline">
-            {fps} FPS
-          </span>
-
-          <button
-            className={`studio-btn px-2 py-1 ${audioMuted ? "border-rose-500/40 text-rose-300" : "text-slate-300"}`}
-            title={audioMuted ? "Activar audio (Silenciado)" : "Silenciar audio"}
-            onClick={toggleAudioMute}
-          >
-            {audioMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
-
-          <button
-            className="studio-btn hidden items-center gap-1 py-1 text-[11px] sm:flex"
-            title="Cargar Plantilla de Proyecto"
-            onClick={() => setTemplatesOpen(true)}
-          >
-            <LayoutTemplate className="h-3.5 w-3.5 text-indigo-400" /> Plantillas
-          </button>
-
-          <input
-            ref={openProjectInputRef}
-            type="file"
-            accept=".json"
-            className="hidden"
-            onChange={handleOpenProjectFile}
-          />
-          <button
-            className="studio-btn"
-            title="Abrir proyecto JSON"
-            onClick={() => void handleOpenProjectClick()}
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-          </button>
-          <button
-            className="studio-btn"
-            title="Guardar proyecto (.vrmproj.json)"
-            onClick={async () => {
-              const saved = await PlatformBridge.saveProjectJson(project);
-              setStatusMessage(`Proyecto guardado: ${saved}`);
-            }}
-          >
-            <Save className="h-3.5 w-3.5" />
-          </button>
-          {lastAutosavedAt && (
-            <span
-              className="hidden rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-400 2xl:inline"
-              title="Último autoguardado local en el editor"
-            >
-              Autoguardado {new Date(lastAutosavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-            </span>
-          )}
-          <button
-            className={`studio-btn px-2 py-1 font-mono text-[10.5px] ${
-              availableUpdate?.available
-                ? "border-indigo-400/70 bg-indigo-500/25 text-indigo-100"
-                : "text-slate-300"
-            }`}
-            title={
-              availableUpdate?.available
-                ? `Actualización disponible: v${availableUpdate.version}`
-                : "Buscar actualizaciones del motor"
-            }
-            onClick={() => setUpdatesOpen(true)}
-          >
-            {availableUpdate?.available ? `↑ v${availableUpdate.version}` : `v${appVersion}`}
-          </button>
-          <button className="studio-btn" onClick={() => setExportOpen(true)}>
-            <Package className="h-3.5 w-3.5 text-sky-400" /> Exportar
-          </button>
-        </div>
-      </header>
+      {/* MAIN ENGINE TOOLBAR */}
+      <EngineToolbar
+        gizmoMode={gizmoMode}
+        gizmoTargetKind={gizmoTargetKind}
+        gizmoSpace={gizmoSpace}
+        gizmoSnapEnabled={gizmoSnapEnabled}
+        gizmoTranslateSnap={gizmoTranslateSnap}
+        gizmoRotateSnapDeg={gizmoRotateSnapDeg}
+        gizmoScaleSnap={gizmoScaleSnap}
+        gizmoSize={gizmoSize}
+        hasSelectedAttachment={Boolean(selectedAttachmentId)}
+        hasSelection={Boolean(activeChar)}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        undoLabel={undoLabel}
+        redoLabel={redoLabel}
+        isPlaying={isPlaying}
+        isThirdPerson={currentMode === "third_person"}
+        aiSimulationActive={aiSimulationActive}
+        aspectRatio={project.renderSettings.aspectRatio}
+        quality={project.renderSettings.quality}
+        audioMuted={audioMuted}
+        toolbarTutorialActive={tutorialOpen && tutorialAnchor === "toolbar"}
+        playTutorialActive={tutorialOpen && tutorialAnchor === "play-controls"}
+        onSetGizmoMode={setGizmoMode}
+        onSetGizmoTargetKind={setGizmoTargetKind}
+        onToggleGizmoSpace={toggleGizmoSpace}
+        onToggleGizmoSnap={toggleGizmoSnap}
+        onSetGizmoTranslateSnap={setGizmoTranslateSnap}
+        onSetGizmoRotateSnapDeg={setGizmoRotateSnapDeg}
+        onSetGizmoScaleSnap={setGizmoScaleSnap}
+        onSetGizmoSize={setGizmoSize}
+        onFocusSelected={focusSelected}
+        onDuplicateSelected={handleDuplicateSelected}
+        onUndo={undo}
+        onRedo={redo}
+        onTogglePlay={togglePlay}
+        onToggleThirdPerson={toggleThirdPerson}
+        onToggleAiSimulation={toggleAiSimulation}
+        onResetGameplay={resetGameplayState}
+        onApplyCameraPreset={applyQuickCamera}
+        onChangeAspectRatio={(aspectRatio) => updateRenderSettings({ aspectRatio })}
+        onChangeQuality={(quality) => updateRenderSettings({ quality })}
+        onToggleAudioMute={toggleAudioMute}
+        onOpenExport={() => setExportOpen(true)}
+      />
 
       {/* Autosave Recovery Banner */}
       {autosaveCandidate && !isPlaying && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-950/45 px-4 py-1.5 text-xs text-amber-100">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-950/45 px-4 py-1 text-[11px] text-amber-100">
           <span>
             Se encontró una sesión autoguardada de{" "}
             <strong>{autosaveCandidate.project.meta.title}</strong> (
@@ -517,18 +550,22 @@ const StudioShell: React.FC = () => {
           </span>
           <div className="flex items-center gap-1.5">
             <button
-              className="studio-btn border-amber-400/60 bg-amber-500/20 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/35"
+              type="button"
+              className="studio-btn border-amber-400/60 bg-amber-500/20 py-0.5 text-[10.5px] text-amber-100 hover:bg-amber-500/35"
               onClick={() => {
                 loadProject(autosaveCandidate.project);
                 syncResetCamera(autosaveCandidate.project);
                 setAutosaveCandidate(null);
-                setStatusMessage(`Sesión autoguardada restaurada: ${autosaveCandidate.project.meta.title}`);
+                setStatusMessage(
+                  `Sesión autoguardada restaurada: ${autosaveCandidate.project.meta.title}`
+                );
               }}
             >
               Restaurar
             </button>
             <button
-              className="studio-btn py-0.5 text-[11px]"
+              type="button"
+              className="studio-btn py-0.5 text-[10.5px]"
               onClick={() => {
                 clearProjectAutosave();
                 setAutosaveCandidate(null);
@@ -540,169 +577,214 @@ const StudioShell: React.FC = () => {
         </div>
       )}
 
-      {/* MAIN STUDIO WORKSPACE */}
+      {/* 4-PANE ENGINE WORKSPACE */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* LEFT STUDIO SIDEBAR (Hidden during Playtest or when collapsed) */}
-        {!isPlaying && !sidebarCollapsed && (
-          <aside className="flex w-[360px] shrink-0 flex-col border-r border-slate-800/90 bg-slate-950/95">
-            {/* Registry-driven Tabs */}
-            <nav className="grid grid-cols-6 border-b border-slate-800 bg-slate-900/70 p-1">
-              {STUDIO_PANEL_REGISTRY.map((panel) => (
-                <button
-                  key={panel.id}
-                  onClick={() => setActiveTab(panel.id)}
-                  title={`${panel.label} (${panel.shortcut})`}
-                  className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[9.5px] font-medium transition ${
-                    activeTab === panel.id
-                      ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-                      : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
-                  }`}
-                >
-                  {panel.icon}
-                  <span className="truncate">{panel.shortLabel}</span>
-                </button>
-              ))}
-            </nav>
-
-            {/* Active Studio Panel */}
-            <div className="min-h-0 flex-1 overflow-hidden">{activePanel.render()}</div>
-          </aside>
+        {/* LEFT DOCK: SCENE HIERARCHY */}
+        {!isPlaying && layout.showHierarchy && (
+          <>
+            <div style={{ width: layout.hierarchyWidth }} className="hidden h-full shrink-0 md:block">
+              <SceneHierarchyPanel
+                tutorialActive={tutorialOpen && tutorialAnchor === "hierarchy"}
+                onCollapse={() => updateLayout({ showHierarchy: false })}
+              />
+            </div>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Redimensionar panel de Jerarquía"
+              onPointerDown={(e) => startResize("hierarchy", e)}
+              className="engine-resize-v hidden md:block"
+            />
+          </>
         )}
 
-        {/* CENTER 3D GPU VIEWPORT */}
-        <main className="relative flex flex-1 items-center justify-center overflow-hidden bg-black">
-          <div ref={viewportRef} className="flex h-full w-full items-center justify-center" />
+        {/* CENTER COLUMN: VIEWPORT + BOTTOM DOCK */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
+            <div ref={viewportRef} className="flex h-full w-full items-center justify-center" />
 
-          {/* Floating 3D Transform Gizmo Toolbar */}
-          {!isPlaying && currentMode !== "third_person" && (
-            <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/85 p-1 shadow-lg backdrop-blur-md">
-              <div className="flex items-center gap-0.5 rounded-lg bg-slate-900/90 p-0.5 text-[10px]">
+            {/* Viewport Overlays */}
+            {!isPlaying && (
+              <ViewportOverlayControls
+                sceneName={activeScene?.name ?? "Escena"}
+                selectionLabel={selectionLabel}
+                selectionPosition={selectionPosition}
+                gizmoMode={gizmoMode}
+                gizmoSpace={gizmoSpace}
+                gizmoSnapEnabled={gizmoSnapEnabled}
+                showGrid={showGrid}
+                showColliderHelpers={showColliderHelpers}
+                showStats={layout.showViewportStats}
+                fps={fps}
+                renderStats={renderStats}
+                cameraFov={cameraFov}
+                cameraSpeed={cameraSpeed}
+                tutorialActive={tutorialOpen && tutorialAnchor === "viewport"}
+                onToggleGrid={handleToggleGrid}
+                onToggleColliders={() => setShowColliderHelpers(!showColliderHelpers)}
+                onToggleStats={() => updateLayout({ showViewportStats: !layout.showViewportStats })}
+                onSetCameraFov={setCameraFov}
+                onSetCameraSpeed={setCameraSpeed}
+                onFocusSelected={focusSelected}
+                onResetCamera={() => syncResetCamera(project)}
+              />
+            )}
+
+            {/* Cinematic Active Banner */}
+            {cinematicBanner && (
+              <div className="pointer-events-none absolute top-11 left-1/2 z-30 -translate-x-1/2 rounded-full border border-sky-400/40 bg-slate-950/85 px-4 py-1 text-xs font-medium text-sky-200 backdrop-blur-md">
+                {cinematicBanner}
+              </div>
+            )}
+
+            {/* Status Toast */}
+            {statusMessage && !isPlaying && (
+              <div className="absolute bottom-2.5 left-2.5 z-30 flex max-w-md items-center gap-2 rounded-md border border-[#2d3749] bg-[#111620]/92 px-2.5 py-1 text-[10.5px] text-slate-200 shadow-lg backdrop-blur">
+                <span className="truncate">{statusMessage}</span>
                 <button
                   type="button"
-                  onClick={() => setGizmoTargetKind("character")}
-                  className={`cursor-pointer rounded-md px-2 py-1 font-medium transition ${
-                    gizmoTargetKind === "character"
-                      ? "bg-sky-500/25 text-sky-200"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
+                  aria-label="Cerrar notificación"
+                  className="cursor-pointer text-slate-400 hover:text-white"
+                  onClick={() => setStatusMessage(null)}
                 >
-                  Avatar
-                </button>
-                <button
-                  type="button"
-                  disabled={!selectedAttachmentId}
-                  onClick={() => setGizmoTargetKind("attachment")}
-                  className={`cursor-pointer rounded-md px-2 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-35 ${
-                    gizmoTargetKind === "attachment"
-                      ? "bg-indigo-500/25 text-indigo-200"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  Accesorio
+                  ×
                 </button>
               </div>
-              <div className="mx-0.5 h-4 w-px bg-slate-800" />
-              <button
-                type="button"
-                title="Mover (W)"
-                onClick={() => setGizmoMode("translate")}
-                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
-                  gizmoMode === "translate"
-                    ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/40"
-                    : "text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                <Move className="h-3 w-3" /> Mover
-              </button>
-              <button
-                type="button"
-                title="Rotar (E)"
-                onClick={() => setGizmoMode("rotate")}
-                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
-                  gizmoMode === "rotate"
-                    ? "bg-indigo-500/25 text-indigo-200 ring-1 ring-indigo-400/40"
-                    : "text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                <RotateCw className="h-3 w-3" /> Rotar
-              </button>
-              <button
-                type="button"
-                title="Escalar (R)"
-                onClick={() => setGizmoMode("scale")}
-                className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition ${
-                  gizmoMode === "scale"
-                    ? "bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/40"
-                    : "text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                <Maximize2 className="h-3 w-3" /> Escalar
-              </button>
-              {gizmoMode !== "off" && (
+            )}
+
+            {/* Drag & Drop Highlight Overlay */}
+            {dragHover && (
+              <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-sky-950/55 text-sm font-semibold text-sky-200 backdrop-blur-sm">
+                Suelta tus archivos .VRM, .GLB, .VRMA, .WEBM, audio u .ONNX para importarlos
+              </div>
+            )}
+
+            {/* Playable Visual Novel + 3rd Person Overlay */}
+            <VisualNovelOverlay
+              dialogue={dialogueState}
+              backlog={getDialogueBacklog()}
+              screenFade={screenFade}
+              videoOverlay={videoOverlay}
+              controllerMode={currentMode}
+              quests={runtimeQuests}
+              notifications={notifications}
+              showHud={isPlaying}
+              onAdvance={advanceDialogue}
+              onChoose={chooseDialogue}
+              onTalkingChange={setTalking}
+              onReturnToStage={toggleThirdPerson}
+              onVoiceBlip={playVoiceBlip}
+              onChoiceSfx={() => playSfx("select")}
+              saveSlots={saveSlots}
+              onSaveSlot={saveToSlot}
+              onLoadSlot={loadFromSlot}
+              onDeleteSlot={deleteSaveSlot}
+              onRefreshSaves={refreshSaveSlots}
+            />
+          </main>
+
+          {/* BOTTOM DOCK: CONSOLE / ASSETS / SHORTCUTS */}
+          {!isPlaying && layout.showBottomDock && (
+            <>
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Redimensionar panel inferior"
+                onPointerDown={(e) => startResize("bottom", e)}
+                className="engine-resize-h"
+              />
+              <div style={{ height: layout.bottomHeight }} className="shrink-0">
+                <BottomEngineDock
+                  activeTab={layout.bottomTab}
+                  tutorialActive={tutorialOpen && tutorialAnchor === "bottom-dock"}
+                  onChangeTab={(bottomTab) => updateLayout({ bottomTab })}
+                  onCollapse={() => updateLayout({ showBottomDock: false })}
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* RIGHT DOCK: INSPECTOR */}
+        {!isPlaying && layout.showInspector && (
+          <>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Redimensionar Inspector"
+              onPointerDown={(e) => startResize("inspector", e)}
+              className="engine-resize-v hidden lg:block"
+            />
+            <aside
+              data-tutorial-anchor="inspector"
+              style={{ width: layout.inspectorWidth }}
+              className={`flex h-full shrink-0 flex-col border-l border-[#242b38] bg-[#10141c] ${
+                tutorialOpen && tutorialAnchor === "inspector" ? "tutorial-anchor-active" : ""
+              }`}
+            >
+              {/* Inspector Header */}
+              <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#222936] bg-[#141923] px-2.5">
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wide text-slate-200 uppercase">
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  <span>Inspector</span>
+                </div>
                 <button
                   type="button"
-                  title="Desactivar Gizmo (Esc)"
-                  onClick={() => setGizmoMode("off")}
-                  className="flex cursor-pointer items-center rounded-lg px-1.5 py-1 text-[10.5px] text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                  title="Ocultar Inspector (Ctrl+B)"
+                  aria-label="Ocultar Inspector"
+                  onClick={() => updateLayout({ showInspector: false })}
+                  className="engine-tool-btn p-1 text-slate-400"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-              )}
-            </div>
-          )}
+              </div>
 
-          {/* Cinematic Active Banner */}
-          {cinematicBanner && (
-            <div className="pointer-events-none absolute top-3 left-1/2 z-30 -translate-x-1/2 rounded-full border border-sky-400/40 bg-slate-950/80 px-4 py-1 text-xs font-medium text-sky-200 backdrop-blur-md">
-              🎬 {cinematicBanner}
-            </div>
-          )}
-
-          {/* Status Toast */}
-          {statusMessage && !isPlaying && (
-            <div className="absolute bottom-3 left-3 z-30 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur">
-              <span>{statusMessage}</span>
-              <button
-                className="cursor-pointer text-slate-400 hover:text-white"
-                onClick={() => setStatusMessage(null)}
+              {/* Registry-driven Tabs */}
+              <nav
+                aria-label="Módulos del Inspector"
+                className="grid shrink-0 grid-cols-6 border-b border-[#222936] bg-[#0e1219] p-1"
               >
-                ×
-              </button>
-            </div>
-          )}
+                {STUDIO_PANEL_REGISTRY.map((panel) => (
+                  <button
+                    key={panel.id}
+                    type="button"
+                    onClick={() => setActiveTab(panel.id)}
+                    title={`${panel.label} (${panel.shortcut})`}
+                    className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded py-1.5 text-[9.5px] font-medium transition ${
+                      activeTab === panel.id
+                        ? "bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/45"
+                        : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
+                    }`}
+                  >
+                    {panel.icon}
+                    <span className="truncate">{panel.shortLabel}</span>
+                  </button>
+                ))}
+              </nav>
 
-          {/* Drag & Drop Highlight Overlay */}
-          {dragHover && (
-            <div className="pointer-events-none absolute inset-4 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-sky-400 bg-sky-950/50 text-sm font-semibold text-sky-200 backdrop-blur-sm">
-              Suelta tus archivos .VRM, .GLB, .VRMA, .WEBM o .ONNX para importarlos al proyecto
-            </div>
-          )}
-
-          {/* Playable Visual Novel + 3rd Person Overlay */}
-          <VisualNovelOverlay
-            dialogue={dialogueState}
-            backlog={getDialogueBacklog()}
-            screenFade={screenFade}
-            videoOverlay={videoOverlay}
-            controllerMode={currentMode}
-            quests={runtimeQuests}
-            notifications={notifications}
-            showHud={isPlaying}
-            onAdvance={advanceDialogue}
-            onChoose={chooseDialogue}
-            onTalkingChange={setTalking}
-            onReturnToStage={toggleThirdPerson}
-            onVoiceBlip={playVoiceBlip}
-            onChoiceSfx={() => playSfx("select")}
-            saveSlots={saveSlots}
-            onSaveSlot={saveToSlot}
-            onLoadSlot={loadFromSlot}
-            onDeleteSlot={deleteSaveSlot}
-            onRefreshSaves={refreshSaveSlots}
-          />
-        </main>
+              {/* Active Inspector Module */}
+              <div className="min-h-0 flex-1 overflow-hidden">{activePanel.render()}</div>
+            </aside>
+          </>
+        )}
       </div>
 
+      {/* BOTTOM STATUS BAR */}
+      <EngineStatusBar
+        isPlaying={isPlaying}
+        isThirdPerson={currentMode === "third_person"}
+        sceneName={activeScene?.name ?? "Escena"}
+        selectionLabel={selectionLabel}
+        gizmoMode={gizmoMode}
+        gizmoSpace={gizmoSpace}
+        gizmoSnapEnabled={gizmoSnapEnabled}
+        fps={fps}
+        errorCount={errorCount}
+        onOpenConsole={() => updateLayout({ showBottomDock: true, bottomTab: "console" })}
+        onOpenTutorial={() => setTutorialOpen(true)}
+      />
+
+      {/* MODALS */}
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
       <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
       <UpdateModal
@@ -711,12 +793,25 @@ const StudioShell: React.FC = () => {
         initialUpdate={availableUpdate}
         onUpdateDiscovered={(info) => setAvailableUpdate(info)}
       />
+      <EngineTutorialModal
+        open={tutorialOpen}
+        initialCompleted={tutorialDone}
+        onClose={handleCloseTutorial}
+        onActiveAnchorChange={setTutorialAnchor}
+      />
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onOpenExport={() => setExportOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenUpdates={() => setUpdatesOpen(true)}
+        onOpenTutorial={() => setTutorialOpen(true)}
+        onResetLayout={handleResetLayout}
+        onToggleHierarchy={() => updateLayout({ showHierarchy: !layout.showHierarchy })}
+        onToggleInspector={() => updateLayout({ showInspector: !layout.showInspector })}
+        onToggleBottomDock={() => updateLayout({ showBottomDock: !layout.showBottomDock })}
+        onToggleStats={() => updateLayout({ showViewportStats: !layout.showViewportStats })}
+        onToggleGrid={handleToggleGrid}
       />
     </div>
   );

@@ -48,8 +48,16 @@ export interface NeuralTelemetryEvent {
   inferenceMs: number;
 }
 
+export interface RenderStats {
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+}
+
 export interface EngineEventMap {
   fps: number;
+  renderStats: RenderStats;
   dialogueState: DialogueDisplayState;
   screenFade: ScreenFadeMode;
   videoOverlay: { active: boolean; url?: string };

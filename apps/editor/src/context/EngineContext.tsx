@@ -17,6 +17,7 @@ import {
   type FsmStateChangeEvent,
   type GameNotification,
   type NeuralTelemetryEvent,
+  type RenderStats,
   type SaveSlotEntry
 } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
@@ -34,13 +35,16 @@ export interface EngineContextValue {
   fsmStates: Record<string, FsmStateChangeEvent>;
   neuralTelemetry: Record<string, NeuralTelemetryEvent>;
   environmentStats: EnvironmentStats | null;
+  renderStats: RenderStats | null;
   audioMuted: boolean;
   showColliderHelpers: boolean;
+  showGrid: boolean;
   saveSlots: SaveSlotEntry[];
 
   togglePlay: () => void;
   toggleThirdPerson: () => void;
   applyQuickCamera: (preset: CameraPresetName) => void;
+  focusSelected: () => void;
   toggleAiSimulation: () => void;
   resetGameplayState: () => void;
   captureCameraShot: () => CameraShot | null;
@@ -56,6 +60,7 @@ export interface EngineContextValue {
   syncResetCamera: (project: VRMStageProject) => void;
   toggleAudioMute: () => void;
   setShowColliderHelpers: (visible: boolean) => void;
+  setShowGrid: (visible: boolean) => void;
   playSfx: (sfx: SfxPresetId) => void;
   playVoiceBlip: (speakerName?: string) => void;
   refreshSaveSlots: () => void;
@@ -79,12 +84,21 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const selectedAttachmentId = useProjectStore((s) => s.selectedAttachmentId);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const gizmoTargetKind = useProjectStore((s) => s.gizmoTargetKind);
+  const gizmoSpace = useProjectStore((s) => s.gizmoSpace);
+  const gizmoSnapEnabled = useProjectStore((s) => s.gizmoSnapEnabled);
+  const gizmoTranslateSnap = useProjectStore((s) => s.gizmoTranslateSnap);
+  const gizmoRotateSnapDeg = useProjectStore((s) => s.gizmoRotateSnapDeg);
+  const gizmoScaleSnap = useProjectStore((s) => s.gizmoScaleSnap);
+  const gizmoSize = useProjectStore((s) => s.gizmoSize);
+  const cameraFov = useProjectStore((s) => s.cameraFov);
+  const cameraSpeed = useProjectStore((s) => s.cameraSpeed);
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const aiSimulationActive = useProjectStore((s) => s.aiSimulationActive);
   const setPlaying = useProjectStore((s) => s.setPlaying);
   const setAiSimulationActive = useProjectStore((s) => s.setAiSimulationActive);
   const setFps = useProjectStore((s) => s.setFps);
   const setStatusMessage = useProjectStore((s) => s.setStatusMessage);
+  const pushConsoleLog = useProjectStore((s) => s.pushConsoleLog);
   const setCharacterControllerMode = useProjectStore((s) => s.setCharacterControllerMode);
   const setActiveScene = useProjectStore((s) => s.setActiveScene);
   const updateCharacter = useProjectStore((s) => s.updateCharacter);
@@ -104,10 +118,12 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [audioMuted, setAudioMuted] = useState(false);
   const [showColliderHelpers, setShowColliderHelpersState] = useState(true);
+  const [showGrid, setShowGridState] = useState(false);
   const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
   const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
   const [neuralTelemetry, setNeuralTelemetry] = useState<Record<string, NeuralTelemetryEvent>>({});
   const [environmentStats, setEnvironmentStats] = useState<EnvironmentStats | null>(null);
+  const [renderStats, setRenderStats] = useState<RenderStats | null>(null);
 
   // Boot GPU Engine once
   useEffect(() => {
@@ -119,6 +135,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const unsubs = [
       engine.events.on("fps", (value) => setFps(value)),
+      engine.events.on("renderStats", (stats) => setRenderStats(stats)),
       engine.events.on("dialogueState", (state) => setDialogueState(state)),
       engine.events.on("screenFade", (fade) => setScreenFade(fade)),
       engine.events.on("videoOverlay", (v) => setVideoOverlay(v)),
@@ -171,6 +188,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }),
       engine.events.on("error", ({ scope, message }) => {
+        pushConsoleLog("error", scope, message);
         setStatusMessage(`[${scope}] ${message}`);
       })
     ];
@@ -183,7 +201,15 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.dispose();
       engineRef.current = null;
     };
-  }, [setActiveScene, setCharacterControllerMode, setFps, setStatusMessage, updateAttachment, updateCharacter]);
+  }, [
+    pushConsoleLog,
+    setActiveScene,
+    setCharacterControllerMode,
+    setFps,
+    setStatusMessage,
+    updateAttachment,
+    updateCharacter
+  ]);
 
   // Synchronize Engine whenever project changes
   useEffect(() => {
@@ -193,6 +219,37 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     engineRef.current?.setShowColliderHelpers(!isPlaying && showColliderHelpers);
   }, [isPlaying, showColliderHelpers, project.activeSceneId, project.scenes]);
+
+  useEffect(() => {
+    engineRef.current?.setShowGrid(!isPlaying && showGrid);
+  }, [isPlaying, showGrid]);
+
+  // Synchronize Gizmo precision settings
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setGizmoSpace(gizmoSpace);
+    engine.setGizmoSnap({
+      enabled: gizmoSnapEnabled,
+      translation: gizmoTranslateSnap,
+      rotationDeg: gizmoRotateSnapDeg,
+      scale: gizmoScaleSnap
+    });
+    engine.setGizmoSize(gizmoSize);
+  }, [gizmoRotateSnapDeg, gizmoScaleSnap, gizmoSize, gizmoSnapEnabled, gizmoSpace, gizmoTranslateSnap]);
+
+  // Synchronize Camera FOV and navigation speed
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setCameraFov(cameraFov);
+  }, [cameraFov]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setCameraSpeed(cameraSpeed);
+  }, [cameraSpeed]);
 
   // Synchronize 3D Transform Gizmo mode and target
   useEffect(() => {
@@ -421,6 +478,33 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setShowColliderHelpersState(visible);
   }, []);
 
+  const setShowGrid = useCallback((visible: boolean) => {
+    setShowGridState(visible);
+  }, []);
+
+  const focusSelected = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const state = useProjectStore.getState();
+    const activeChar = getActiveCharacter();
+    if (!activeChar) {
+      engine.focusTarget(null);
+      return;
+    }
+    if (state.gizmoTargetKind === "attachment" && state.selectedAttachmentId) {
+      engine.focusTarget({
+        kind: "attachment",
+        characterId: activeChar.id,
+        attachmentId: state.selectedAttachmentId
+      });
+    } else {
+      engine.focusTarget({
+        kind: "character",
+        characterId: activeChar.id
+      });
+    }
+  }, [getActiveCharacter]);
+
   const value = useMemo<EngineContextValue>(
     () => ({
       viewportRef,
@@ -435,12 +519,15 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       fsmStates,
       neuralTelemetry,
       environmentStats,
+      renderStats,
       audioMuted,
       showColliderHelpers,
+      showGrid,
       saveSlots,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
+      focusSelected,
       toggleAiSimulation,
       resetGameplayState,
       captureCameraShot,
@@ -456,6 +543,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncResetCamera,
       toggleAudioMute,
       setShowColliderHelpers,
+      setShowGrid,
       playSfx,
       playVoiceBlip,
       refreshSaveSlots,
@@ -474,12 +562,15 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       fsmStates,
       neuralTelemetry,
       environmentStats,
+      renderStats,
       audioMuted,
       showColliderHelpers,
+      showGrid,
       saveSlots,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
+      focusSelected,
       toggleAiSimulation,
       resetGameplayState,
       captureCameraShot,
@@ -495,6 +586,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       syncResetCamera,
       toggleAudioMute,
       setShowColliderHelpers,
+      setShowGrid,
       playSfx,
       playVoiceBlip,
       refreshSaveSlots,

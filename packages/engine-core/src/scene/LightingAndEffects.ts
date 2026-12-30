@@ -159,6 +159,7 @@ export class LightingAndEffects {
   private dynamicLightGroup: THREE.Group;
   private envGroup: THREE.Group;
   private colliderHelperGroup: THREE.Group;
+  private editorGrid: THREE.GridHelper;
   private loadedEnvAssetId: string | undefined;
   private loadedEnvAutoOpt = true;
   private gltfLoader = new GLTFLoader();
@@ -235,6 +236,17 @@ export class LightingAndEffects {
     this.scene.add(this.dynamicLightGroup);
     this.colliderHelperGroup = new THREE.Group();
     this.scene.add(this.colliderHelperGroup);
+    this.editorGrid = new THREE.GridHelper(24, 24, "#38bdf8", "#334155");
+    this.editorGrid.position.y = 0.006;
+    const gridMaterials = Array.isArray(this.editorGrid.material)
+      ? this.editorGrid.material
+      : [this.editorGrid.material];
+    for (const mat of gridMaterials) {
+      mat.transparent = true;
+      mat.opacity = 0.38;
+    }
+    this.editorGrid.visible = false;
+    this.scene.add(this.editorGrid);
     this.envGroup = new THREE.Group();
     this.scene.add(this.envGroup);
 
@@ -769,11 +781,23 @@ export class LightingAndEffects {
     }
   }
 
+  setShowGrid(visible: boolean): void {
+    this.editorGrid.visible = visible;
+  }
+
+  getShowGrid(): boolean {
+    return this.editorGrid.visible;
+  }
+
   dispose(): void {
     this.sceneParticles?.dispose();
     this.clearGroup(this.stageGroup);
     this.clearGroup(this.colliderHelperGroup);
     this.clearGroup(this.envGroup);
+    this.editorGrid.geometry.dispose();
+    const gridMat = this.editorGrid.material;
+    if (Array.isArray(gridMat)) gridMat.forEach((m) => m.dispose());
+    else gridMat.dispose();
     this.floorTexture?.dispose();
     this.skyMat.dispose();
     this.skyMesh.geometry.dispose();

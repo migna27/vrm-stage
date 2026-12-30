@@ -10,8 +10,9 @@
   - **Estudio de Poses y Expresiones**: 6 presets de pose, ajuste de 11 huesos en vivo, *blendshapes*, presets faciales personalizados y **lip-sync por amplitud de audio**.
   - **Shaders y Físicas**: *Original MToon*, *Rim Glow*, *Holograma*, *Neón*, *Cristal*, *Toon* y editor **Custom GLSL**, más *SpringBones* globales y física secundaria en accesorios.
 - **Escenas, Iluminación y Editor 3D**:
-  - 4 escenarios base estilizados (*Plaza Cyber*, *Jardín Torii*, *Estudio Foto*, *Grilla Mínima*), cielo procedural, iluminación de 3 puntos, luces dinámicas, *Bloom* y colisionadores wireframe 3D.
-  - **Gizmos 3D** (`W` Mover, `E` Rotar, `R` Escalar), **multi-escena** con transiciones (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), **paleta de comandos** (`Ctrl+K`) y **autoguardado** del editor.
+  - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Recursos / Atajos** y **Tutorial guiado** (`F1`).
+  - 4 escenarios base estilizados (*Plaza Cyber*, *Jardín Torii*, *Estudio Foto*, *Grilla Mínima*), cielo procedural, iluminación de 3 puntos, luces dinámicas, *Bloom*, rejilla 3D y colisionadores wireframe.
+  - **Gizmos 3D de precisión** (`Q` Seleccionar, `W` Mover, `E` Rotar, `R` Escalar, `X` Local/Global, `G` Snap configurable, tamaño del gizmo, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara), **multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), **paleta de comandos** (`Ctrl+K`) y **autoguardado** del editor.
   - **4 plantillas de proyecto** listas para empezar en 1 clic.
 - **Narrativa, Cinemáticas y Audio**:
   - Editor híbrido sincronizado: **Bloques Visuales ↔ Grafo Visual ↔ Script DSL ↔ JSON**.

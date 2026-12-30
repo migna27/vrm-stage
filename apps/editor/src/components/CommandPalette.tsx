@@ -1,19 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
+  Box,
   BrainCircuit,
   Camera,
   Command,
+  Crosshair,
   Gamepad2,
+  Globe,
+  Grid3x3,
+  HelpCircle,
   LayoutTemplate,
+  Magnet,
   Package,
   PanelLeft,
   Play,
   Redo2,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
   Sun,
+  Terminal,
   Undo2,
   Volume2
 } from "lucide-react";
@@ -44,6 +53,13 @@ interface Props {
   onOpenExport: () => void;
   onOpenTemplates?: () => void;
   onOpenUpdates?: () => void;
+  onOpenTutorial?: () => void;
+  onResetLayout?: () => void;
+  onToggleHierarchy?: () => void;
+  onToggleInspector?: () => void;
+  onToggleBottomDock?: () => void;
+  onToggleStats?: () => void;
+  onToggleGrid?: () => void;
   extraCommands?: PaletteCommand[];
 }
 
@@ -68,6 +84,13 @@ export const CommandPalette: React.FC<Props> = ({
   onOpenExport,
   onOpenTemplates,
   onOpenUpdates,
+  onOpenTutorial,
+  onResetLayout,
+  onToggleHierarchy,
+  onToggleInspector,
+  onToggleBottomDock,
+  onToggleStats,
+  onToggleGrid,
   extraCommands = []
 }) => {
   const {
@@ -79,6 +102,8 @@ export const CommandPalette: React.FC<Props> = ({
     isPlaying,
     aiSimulationActive,
     sidebarCollapsed,
+    gizmoSpace,
+    gizmoSnapEnabled,
     setActiveTab,
     setStatusMessage,
     loadProject,
@@ -86,6 +111,8 @@ export const CommandPalette: React.FC<Props> = ({
     redo,
     toggleSidebar,
     setGizmoMode,
+    toggleGizmoSpace,
+    toggleGizmoSnap,
     applyLightingPreset,
     updateActiveScene,
     setActiveScene,
@@ -97,9 +124,14 @@ export const CommandPalette: React.FC<Props> = ({
     toggleThirdPerson,
     toggleAiSimulation,
     applyQuickCamera,
+    focusSelected,
     syncResetCamera,
     audioMuted,
-    toggleAudioMute
+    toggleAudioMute,
+    showColliderHelpers,
+    setShowColliderHelpers,
+    showGrid,
+    setShowGrid
   } = useEngine();
 
   const [query, setQuery] = useState("");
@@ -117,6 +149,7 @@ export const CommandPalette: React.FC<Props> = ({
     }));
 
     const cameraCmds: PaletteCommand[] = [
+      { id: "cam:focus", category: "Cámara", label: "Cámara: Enfocar objeto seleccionado", hint: "F", icon: <Crosshair className="h-3.5 w-3.5 text-sky-400" />, run: focusSelected },
       { id: "cam:closeup", category: "Cámara", label: "Cámara: Primer Plano (Rostro)", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("closeup") },
       { id: "cam:medium", category: "Cámara", label: "Cámara: Plano Medio", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("medium") },
       { id: "cam:wide", category: "Cámara", label: "Cámara: Plano General", icon: <Camera className="h-3.5 w-3.5" />, run: () => applyQuickCamera("wide") },
@@ -218,11 +251,54 @@ export const CommandPalette: React.FC<Props> = ({
       {
         id: "gizmo:off",
         category: "Edición y Proyecto",
-        label: "Gizmo 3D: Ocultar",
-        hint: "Esc",
+        label: "Gizmo 3D: Seleccionar / Ocultar",
+        hint: "Q / Esc",
         icon: <Sparkles className="h-3.5 w-3.5 text-slate-400" />,
         run: () => setGizmoMode("off")
       },
+      {
+        id: "gizmo:space",
+        category: "Edición y Proyecto",
+        label: `Gizmo 3D: Cambiar espacio (${gizmoSpace === "local" ? "Local → Global" : "Global → Local"})`,
+        hint: "X",
+        icon: <Globe className="h-3.5 w-3.5 text-amber-300" />,
+        run: toggleGizmoSpace
+      },
+      {
+        id: "gizmo:snap",
+        category: "Edición y Proyecto",
+        label: gizmoSnapEnabled ? "Gizmo 3D: Desactivar Snap" : "Gizmo 3D: Activar Snap",
+        hint: "G",
+        icon: <Magnet className="h-3.5 w-3.5 text-sky-300" />,
+        run: toggleGizmoSnap
+      },
+      {
+        id: "vp:grid",
+        category: "Edición y Proyecto",
+        label: showGrid ? "Viewport: Ocultar rejilla 3D" : "Viewport: Mostrar rejilla 3D",
+        icon: <Grid3x3 className="h-3.5 w-3.5 text-sky-400" />,
+        run: () => (onToggleGrid ? onToggleGrid() : setShowGrid(!showGrid))
+      },
+      {
+        id: "vp:colliders",
+        category: "Edición y Proyecto",
+        label: showColliderHelpers
+          ? "Viewport: Ocultar colisionadores"
+          : "Viewport: Mostrar colisionadores",
+        icon: <Box className="h-3.5 w-3.5 text-cyan-400" />,
+        run: () => setShowColliderHelpers(!showColliderHelpers)
+      },
+      ...(onToggleStats
+        ? [
+            {
+              id: "vp:stats",
+              category: "Edición y Proyecto" as const,
+              label: "Viewport: Alternar estadísticas GPU",
+              icon: <Activity className="h-3.5 w-3.5 text-emerald-400" />,
+              run: onToggleStats
+            }
+          ]
+        : []),
       {
         id: "edit:undo",
         category: "Edición y Proyecto",
@@ -241,14 +317,51 @@ export const CommandPalette: React.FC<Props> = ({
         icon: <Redo2 className="h-3.5 w-3.5" />,
         run: redo
       },
+      ...(onToggleHierarchy
+        ? [
+            {
+              id: "ui:hierarchy",
+              category: "Edición y Proyecto" as const,
+              label: "Ventana: Alternar Jerarquía de escena",
+              icon: <PanelLeft className="h-3.5 w-3.5 text-sky-300" />,
+              run: onToggleHierarchy
+            }
+          ]
+        : []),
       {
-        id: "ui:sidebar",
+        id: "ui:inspector",
         category: "Edición y Proyecto",
-        label: sidebarCollapsed ? "Mostrar panel lateral" : "Ocultar panel lateral",
+        label: onToggleInspector
+          ? "Ventana: Alternar Inspector"
+          : sidebarCollapsed
+            ? "Mostrar panel lateral"
+            : "Ocultar panel lateral",
         hint: "Ctrl+B",
         icon: <PanelLeft className="h-3.5 w-3.5" />,
-        run: toggleSidebar
+        run: () => (onToggleInspector ? onToggleInspector() : toggleSidebar())
       },
+      ...(onToggleBottomDock
+        ? [
+            {
+              id: "ui:bottom",
+              category: "Edición y Proyecto" as const,
+              label: "Ventana: Alternar Consola y Recursos",
+              icon: <Terminal className="h-3.5 w-3.5 text-slate-300" />,
+              run: onToggleBottomDock
+            }
+          ]
+        : []),
+      ...(onResetLayout
+        ? [
+            {
+              id: "ui:reset",
+              category: "Edición y Proyecto" as const,
+              label: "Ventana: Restablecer diseño del motor",
+              icon: <RotateCcw className="h-3.5 w-3.5 text-amber-300" />,
+              run: onResetLayout
+            }
+          ]
+        : []),
       {
         id: "proj:save",
         category: "Edición y Proyecto",
@@ -300,17 +413,31 @@ export const CommandPalette: React.FC<Props> = ({
       }
     ];
 
-    const sysCmds: PaletteCommand[] = onOpenUpdates
-      ? [
-          {
-            id: "sys:updates",
-            category: "Sistema",
-            label: "Sistema: Buscar actualizaciones del motor",
-            icon: <RefreshCw className="h-3.5 w-3.5 text-sky-400" />,
-            run: onOpenUpdates
-          }
-        ]
-      : [];
+    const sysCmds: PaletteCommand[] = [
+      ...(onOpenTutorial
+        ? [
+            {
+              id: "sys:tutorial",
+              category: "Sistema" as const,
+              label: "Ayuda: Abrir tutorial guiado",
+              hint: "F1",
+              icon: <HelpCircle className="h-3.5 w-3.5 text-sky-400" />,
+              run: onOpenTutorial
+            }
+          ]
+        : []),
+      ...(onOpenUpdates
+        ? [
+            {
+              id: "sys:updates",
+              category: "Sistema" as const,
+              label: "Sistema: Buscar actualizaciones del motor",
+              icon: <RefreshCw className="h-3.5 w-3.5 text-sky-400" />,
+              run: onOpenUpdates
+            }
+          ]
+        : [])
+    ];
 
     return [
       ...extraCommands,
@@ -332,22 +459,38 @@ export const CommandPalette: React.FC<Props> = ({
     canUndo,
     duplicateActiveScene,
     extraCommands,
+    focusSelected,
+    gizmoSnapEnabled,
+    gizmoSpace,
     isPlaying,
     loadProject,
     onOpenExport,
     onOpenTemplates,
+    onOpenTutorial,
     onOpenUpdates,
+    onResetLayout,
+    onToggleBottomDock,
+    onToggleGrid,
+    onToggleHierarchy,
+    onToggleInspector,
+    onToggleStats,
     project,
     redo,
     redoLabel,
     setActiveScene,
     setActiveTab,
     setGizmoMode,
+    setShowColliderHelpers,
+    setShowGrid,
     setStatusMessage,
+    showColliderHelpers,
+    showGrid,
     sidebarCollapsed,
     syncResetCamera,
     toggleAiSimulation,
     toggleAudioMute,
+    toggleGizmoSnap,
+    toggleGizmoSpace,
     togglePlay,
     toggleSidebar,
     toggleThirdPerson,

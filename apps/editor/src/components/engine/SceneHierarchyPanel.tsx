@@ -1,0 +1,476 @@
+import React, { useState } from "react";
+import {
+  Box,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Film,
+  Layers,
+  Lightbulb,
+  Plus,
+  Search,
+  Sparkles,
+  Sun,
+  Trash2,
+  User,
+  UserPlus,
+  X
+} from "lucide-react";
+import { useProjectStore } from "../../store/useProjectStore";
+import { useEngine } from "../../context/EngineContext";
+
+export interface SceneHierarchyPanelProps {
+  tutorialActive: boolean;
+  onCollapse: () => void;
+}
+
+export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
+  tutorialActive,
+  onCollapse
+}) => {
+  const {
+    project,
+    selectedCharacterId,
+    selectedAttachmentId,
+    gizmoTargetKind,
+    setActiveScene,
+    addScene,
+    duplicateActiveScene,
+    removeScene,
+    setSelectedCharacterId,
+    setSelectedAttachmentId,
+    setGizmoTargetKind,
+    setActiveTab,
+    addCharacter,
+    duplicateCharacter,
+    removeCharacter,
+    duplicateAttachment,
+    updateAttachment,
+    removeAttachment,
+    updateLighting,
+    setStatusMessage
+  } = useProjectStore();
+  const { syncResetCamera, focusSelected } = useEngine();
+
+  const [filter, setFilter] = useState("");
+  const [scenesOpen, setScenesOpen] = useState(true);
+  const [actorsOpen, setActorsOpen] = useState(true);
+  const [lightsOpen, setLightsOpen] = useState(true);
+  const [collidersOpen, setCollidersOpen] = useState(false);
+
+  const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
+  const q = filter.trim().toLowerCase();
+
+  if (!activeScene) return null;
+
+  const filteredChars = activeScene.characters.filter(
+    (c) =>
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.attachments.some((a) => a.name.toLowerCase().includes(q) || a.bone.toLowerCase().includes(q))
+  );
+  const filteredLights = (activeScene.lighting.dynamicLights ?? []).filter(
+    (l) => !q || l.name.toLowerCase().includes(q)
+  );
+  const filteredColliders = (activeScene.physics.colliders ?? []).filter(
+    (col) => !q || col.name.toLowerCase().includes(q) || col.shape.toLowerCase().includes(q)
+  );
+
+  return (
+    <aside
+      data-tutorial-anchor="hierarchy"
+      className={`flex h-full min-w-0 flex-col border-r border-[#242b38] bg-[#10141c] text-[11px] ${
+        tutorialActive ? "tutorial-anchor-active" : ""
+      }`}
+    >
+      {/* Header */}
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#222936] bg-[#141923] px-2.5">
+        <div className="flex items-center gap-1.5 font-semibold tracking-wide text-slate-200 uppercase text-[10px]">
+          <Layers className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+          <span>Jerarquía</span>
+        </div>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            title="Añadir personaje VRM"
+            aria-label="Añadir personaje VRM"
+            onClick={() => {
+              addCharacter();
+              setStatusMessage("Nuevo personaje añadido a la escena.");
+            }}
+            className="engine-tool-btn p-1"
+          >
+            <UserPlus className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            title="Nueva escena"
+            aria-label="Nueva escena"
+            onClick={() => addScene()}
+            className="engine-tool-btn p-1"
+          >
+            <Plus className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            title="Ocultar Jerarquía"
+            aria-label="Ocultar Jerarquía"
+            onClick={onCollapse}
+            className="engine-tool-btn p-1 text-slate-400"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Filter input */}
+      <div className="shrink-0 border-b border-[#1f2532] p-1.5">
+        <div className="flex items-center gap-1.5 rounded border border-[#262e3e] bg-[#0b0e14] px-2 py-1 focus-within:border-sky-500/70">
+          <Search className="h-3 w-3 shrink-0 text-slate-500" aria-hidden="true" />
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filtrar objetos..."
+            aria-label="Filtrar objetos en la jerarquía"
+            className="w-full bg-transparent text-[11px] text-slate-200 placeholder-slate-500 outline-none"
+          />
+          {filter && (
+            <button
+              type="button"
+              onClick={() => setFilter("")}
+              className="cursor-pointer text-slate-500 hover:text-slate-200"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tree Content */}
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5">
+        {/* Escenas */}
+        <div>
+          <div className="flex items-center justify-between px-1 py-0.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+            <button
+              type="button"
+              onClick={() => setScenesOpen((v) => !v)}
+              className="flex cursor-pointer items-center gap-1 hover:text-slate-200"
+            >
+              {scenesOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              <span>Escenas ({project.scenes.length})</span>
+            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                title="Duplicar escena activa"
+                onClick={duplicateActiveScene}
+                className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-800 hover:text-sky-300"
+              >
+                <Copy className="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                disabled={project.scenes.length <= 1}
+                title="Eliminar escena activa"
+                onClick={() => removeScene(project.activeSceneId)}
+                className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-800 hover:text-rose-300 disabled:opacity-30"
+              >
+                <Trash2 className="h-2.5 w-2.5" />
+              </button>
+            </div>
+          </div>
+
+          {scenesOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {project.scenes.map((sc) => {
+                const isActive = sc.id === project.activeSceneId;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveScene(sc.id);
+                      syncResetCamera({ ...project, activeSceneId: sc.id });
+                    }}
+                    className={`flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-1 text-left transition ${
+                      isActive
+                        ? "bg-sky-500/18 text-sky-200 ring-1 ring-sky-400/35"
+                        : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+                    }`}
+                  >
+                    <Film className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate font-medium">{sc.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Entorno base node */}
+        <button
+          type="button"
+          onClick={() => setActiveTab("lighting")}
+          className="flex w-full cursor-pointer items-center gap-1.5 rounded border border-transparent px-2 py-1 text-left text-slate-300 hover:border-[#2a3344] hover:bg-slate-800/60"
+        >
+          <Sun className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />
+          <span className="truncate">Escenario: {activeScene.stagePreset ?? "cyber_plaza"}</span>
+        </button>
+
+        {/* Personajes y Accesorios */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setActorsOpen((v) => !v)}
+            className="flex w-full cursor-pointer items-center gap-1 px-1 py-0.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-200"
+          >
+            {actorsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            <span>Personajes ({filteredChars.length})</span>
+          </button>
+
+          {actorsOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {filteredChars.map((char) => {
+                const isSelected =
+                  selectedCharacterId === char.id && gizmoTargetKind === "character";
+                const isParentSelected = selectedCharacterId === char.id;
+                return (
+                  <div key={char.id} className="space-y-0.5">
+                    <div
+                      className={`group flex items-center justify-between gap-1 rounded px-1.5 py-1 transition ${
+                        isSelected
+                          ? "bg-sky-500/20 text-sky-100 ring-1 ring-sky-400/40"
+                          : isParentSelected
+                            ? "bg-slate-800/60 text-slate-200"
+                            : "text-slate-300 hover:bg-slate-800/50"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCharacterId(char.id);
+                          setGizmoTargetKind("character");
+                          setActiveTab("character");
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                      >
+                        <User className="h-3 w-3 shrink-0 text-sky-400" aria-hidden="true" />
+                        <span className="truncate font-medium">{char.name}</span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                        <button
+                          type="button"
+                          title="Enfocar (F)"
+                          onClick={() => {
+                            setSelectedCharacterId(char.id);
+                            setGizmoTargetKind("character");
+                            setTimeout(focusSelected, 10);
+                          }}
+                          className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-sky-200"
+                        >
+                          <Crosshair className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Duplicar personaje (Ctrl+D)"
+                          onClick={() => duplicateCharacter(char.id)}
+                          className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-emerald-200"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={activeScene.characters.length <= 1}
+                          title="Eliminar personaje"
+                          onClick={() => removeCharacter(char.id)}
+                          className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-rose-300 disabled:opacity-30"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Nested Attachments */}
+                    {char.attachments.length > 0 && (
+                      <div className="ml-3 space-y-0.5 border-l border-[#232b3a] pl-2">
+                        {char.attachments
+                          .filter(
+                            (a) =>
+                              !q ||
+                              a.name.toLowerCase().includes(q) ||
+                              a.bone.toLowerCase().includes(q) ||
+                              char.name.toLowerCase().includes(q)
+                          )
+                          .map((att) => {
+                            const attSelected =
+                              selectedCharacterId === char.id &&
+                              selectedAttachmentId === att.id &&
+                              gizmoTargetKind === "attachment";
+                            return (
+                              <div
+                                key={att.id}
+                                className={`group flex items-center justify-between gap-1 rounded px-1.5 py-0.5 text-[10.5px] transition ${
+                                  attSelected
+                                    ? "bg-amber-500/18 text-amber-100 ring-1 ring-amber-400/40"
+                                    : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCharacterId(char.id);
+                                    setSelectedAttachmentId(att.id);
+                                    setGizmoTargetKind("attachment");
+                                    setActiveTab("character");
+                                  }}
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                                >
+                                  <Sparkles className="h-2.5 w-2.5 shrink-0 text-amber-400" aria-hidden="true" />
+                                  <span className={`truncate ${!att.visible ? "line-through opacity-50" : ""}`}>
+                                    {att.name}
+                                  </span>
+                                  <span className="shrink-0 font-mono text-[9px] text-slate-500">
+                                    {att.bone}
+                                  </span>
+                                </button>
+                                <div className="flex shrink-0 items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    title={att.visible ? "Ocultar accesorio" : "Mostrar accesorio"}
+                                    onClick={() =>
+                                      updateAttachment(char.id, att.id, (prev) => ({
+                                        ...prev,
+                                        visible: !prev.visible
+                                      }))
+                                    }
+                                    className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-slate-100"
+                                  >
+                                    {att.visible ? (
+                                      <Eye className="h-2.5 w-2.5" />
+                                    ) : (
+                                      <EyeOff className="h-2.5 w-2.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Duplicar accesorio"
+                                    onClick={() => duplicateAttachment(char.id, att.id)}
+                                    className="hidden cursor-pointer rounded p-0.5 text-slate-500 hover:text-emerald-300 group-hover:inline-flex"
+                                  >
+                                    <Copy className="h-2.5 w-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Eliminar accesorio"
+                                    onClick={() => removeAttachment(char.id, att.id)}
+                                    className="hidden cursor-pointer rounded p-0.5 text-slate-500 hover:text-rose-300 group-hover:inline-flex"
+                                  >
+                                    <Trash2 className="h-2.5 w-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Luces Dinámicas */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setLightsOpen((v) => !v)}
+            className="flex w-full cursor-pointer items-center gap-1 px-1 py-0.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-200"
+          >
+            {lightsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            <span>Luces ({filteredLights.length})</span>
+          </button>
+
+          {lightsOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {filteredLights.length === 0 ? (
+                <div className="px-2 py-1 text-[10px] text-slate-500">Sin luces dinámicas</div>
+              ) : (
+                filteredLights.map((light) => (
+                  <div
+                    key={light.id}
+                    className="flex items-center justify-between gap-1 rounded px-2 py-0.5 text-slate-300 hover:bg-slate-800/50"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("lighting")}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                    >
+                      <Lightbulb
+                        className="h-3 w-3 shrink-0"
+                        style={{ color: light.enabled ? light.color : "#475569" }}
+                      />
+                      <span className={`truncate ${!light.enabled ? "opacity-50" : ""}`}>
+                        {light.name}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      title={light.enabled ? "Apagar luz" : "Encender luz"}
+                      onClick={() =>
+                        updateLighting({
+                          dynamicLights: activeScene.lighting.dynamicLights.map((l) =>
+                            l.id === light.id ? { ...l, enabled: !l.enabled } : l
+                          )
+                        })
+                      }
+                      className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-slate-100"
+                    >
+                      {light.enabled ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Colisionadores */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setCollidersOpen((v) => !v)}
+            className="flex w-full cursor-pointer items-center gap-1 px-1 py-0.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-200"
+          >
+            {collidersOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            <span>Colisionadores ({filteredColliders.length})</span>
+          </button>
+
+          {collidersOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {filteredColliders.length === 0 ? (
+                <div className="px-2 py-1 text-[10px] text-slate-500">Sin colisionadores</div>
+              ) : (
+                filteredColliders.map((col) => (
+                  <button
+                    key={col.id}
+                    type="button"
+                    onClick={() => setActiveTab("lighting")}
+                    className="flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-left text-slate-300 hover:bg-slate-800/50"
+                  >
+                    <Box className="h-3 w-3 shrink-0 text-cyan-400" aria-hidden="true" />
+                    <span className="truncate">{col.name}</span>
+                    <span className="ml-auto font-mono text-[9px] text-slate-500">{col.shape}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+};

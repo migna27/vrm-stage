@@ -27,6 +27,7 @@ export class CameraDirector {
   private transition: ActiveTransition | null = null;
   private shakeTime = 0;
   private shakeIntensity = 0;
+  private navigationSpeed = 1;
 
   constructor(domElement: HTMLElement, aspect = 16 / 9) {
     this.camera = new THREE.PerspectiveCamera(38, aspect, 0.05, 200);
@@ -40,6 +41,49 @@ export class CameraDirector {
     this.controls.maxDistance = 18;
     this.controls.maxPolarAngle = Math.PI * 0.54;
     this.controls.update();
+  }
+
+  setFov(fov: number): void {
+    const clamped = Math.min(90, Math.max(20, fov));
+    this.camera.fov = clamped;
+    this.camera.updateProjectionMatrix();
+  }
+
+  getFov(): number {
+    return this.camera.fov;
+  }
+
+  setNavigationSpeed(speed: number): void {
+    const clamped = Math.min(3, Math.max(0.25, speed));
+    this.navigationSpeed = clamped;
+    this.controls.rotateSpeed = clamped;
+    this.controls.panSpeed = clamped;
+    this.controls.zoomSpeed = clamped;
+  }
+
+  getNavigationSpeed(): number {
+    return this.navigationSpeed;
+  }
+
+  focusOnPoint(point: THREE.Vector3, distance = 2.4, durationSec = 0.45): void {
+    const dir = this.camera.position.clone().sub(this.controls.target);
+    if (dir.length() < 0.01) {
+      dir.set(0, 0.35, 1);
+    }
+    dir.normalize();
+    const clampedDist = Math.min(12, Math.max(0.7, distance));
+    const destination = point.clone().addScaledVector(dir, clampedDist);
+    this.transitionTo(
+      {
+        preset: "custom",
+        position: [destination.x, destination.y, destination.z],
+        target: [point.x, point.y, point.z],
+        fov: this.camera.fov
+      },
+      undefined,
+      durationSec,
+      "easeInOut"
+    );
   }
 
   resolveShot(

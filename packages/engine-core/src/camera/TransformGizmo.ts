@@ -3,6 +3,14 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 export type GizmoMode = "translate" | "rotate" | "scale";
+export type GizmoSpace = "local" | "world";
+
+export interface GizmoSnapConfig {
+  enabled: boolean;
+  translation: number;
+  rotationDeg: number;
+  scale: number;
+}
 
 export type GizmoTarget =
   | { kind: "character"; characterId: string }
@@ -32,6 +40,14 @@ export class TransformGizmoController {
   private currentTarget: GizmoTarget = null;
   private currentObject: THREE.Object3D | null = null;
   private mode: GizmoMode = "translate";
+  private space: GizmoSpace = "local";
+  private snap: GizmoSnapConfig = {
+    enabled: false,
+    translation: 0.25,
+    rotationDeg: 15,
+    scale: 0.1
+  };
+  private size = 0.72;
   private dragging = false;
 
   constructor(
@@ -46,8 +62,8 @@ export class TransformGizmoController {
     this.onCommit = onCommit;
 
     this.controls = new TransformControls(camera, domElement);
-    this.controls.setSize(0.72);
-    this.controls.setSpace("local");
+    this.controls.setSize(this.size);
+    this.controls.setSpace(this.space);
     this.controls.setMode(this.mode);
     this.controls.enabled = false;
 
@@ -88,6 +104,42 @@ export class TransformGizmoController {
     this.mode = mode;
     this.controls.setMode(mode);
     this.applyAxisConstraints();
+  }
+
+  setSpace(space: GizmoSpace): void {
+    this.space = space;
+    this.controls.setSpace(space);
+  }
+
+  getSpace(): GizmoSpace {
+    return this.space;
+  }
+
+  setSnap(snap: Partial<GizmoSnapConfig>): void {
+    this.snap = { ...this.snap, ...snap };
+    if (this.snap.enabled) {
+      this.controls.setTranslationSnap(Math.max(0.01, this.snap.translation));
+      this.controls.setRotationSnap(THREE.MathUtils.degToRad(Math.max(1, this.snap.rotationDeg)));
+      this.controls.setScaleSnap(Math.max(0.01, this.snap.scale));
+    } else {
+      this.controls.setTranslationSnap(null);
+      this.controls.setRotationSnap(null);
+      this.controls.setScaleSnap(null);
+    }
+  }
+
+  getSnap(): GizmoSnapConfig {
+    return { ...this.snap };
+  }
+
+  setSize(size: number): void {
+    const clamped = Math.min(1.5, Math.max(0.35, size));
+    this.size = clamped;
+    this.controls.setSize(clamped);
+  }
+
+  getSize(): number {
+    return this.size;
   }
 
   attach(target: GizmoTarget, object: THREE.Object3D | null): void {

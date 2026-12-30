@@ -8,7 +8,7 @@ import {
   type SceneDefinition,
   type VRMStageProject
 } from "@vrmstage/project-schema";
-import { EngineEventBus } from "./EventBus.js";
+import { EngineEventBus, type RenderStats } from "./EventBus.js";
 import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
 import { SimplePhysicsWorld, type IPhysicsWorld } from "./physics/PhysicsWorld.js";
 import { VrmCharacterManager } from "./vrm/VrmCharacterManager.js";
@@ -21,6 +21,8 @@ import { CameraDirector } from "./camera/CameraDirector.js";
 import {
   TransformGizmoController,
   type GizmoMode,
+  type GizmoSnapConfig,
+  type GizmoSpace,
   type GizmoTarget
 } from "./camera/TransformGizmo.js";
 import { CinematicPlayer, CinematicRecorder } from "./cinematics/CinematicPlayer.js";
@@ -437,6 +439,68 @@ export class VRMStageEngine {
     this.gizmo.setMode(mode);
   }
 
+  setGizmoSpace(space: GizmoSpace): void {
+    this.gizmo.setSpace(space);
+  }
+
+  setGizmoSnap(snap: Partial<GizmoSnapConfig>): void {
+    this.gizmo.setSnap(snap);
+  }
+
+  setGizmoSize(size: number): void {
+    this.gizmo.setSize(size);
+  }
+
+  setShowGrid(visible: boolean): void {
+    this.lightingAndEffects.setShowGrid(visible);
+  }
+
+  setCameraFov(fov: number): void {
+    this.cameraDirector.setFov(fov);
+  }
+
+  setCameraSpeed(speed: number): void {
+    this.cameraDirector.setNavigationSpeed(speed);
+  }
+
+  focusTarget(target: GizmoTarget): boolean {
+    if (target?.kind === "attachment") {
+      const rt = this.characters.getCharacter(target.characterId);
+      const pivot = rt?.attachmentManager.getAttachmentPivot(target.attachmentId);
+      if (pivot) {
+        const worldPos = new THREE.Vector3();
+        pivot.getWorldPosition(worldPos);
+        this.cameraDirector.focusOnPoint(worldPos, 1.25);
+        return true;
+      }
+    }
+    if (target?.kind === "character") {
+      const rt = this.characters.getCharacter(target.characterId);
+      if (rt) {
+        const point = rt.container.position.clone().add(new THREE.Vector3(0, 1.15, 0));
+        this.cameraDirector.focusOnPoint(point, 2.4);
+        return true;
+      }
+    }
+    const first = this.characters.getAllCharacters()[0];
+    if (first) {
+      const point = first.container.position.clone().add(new THREE.Vector3(0, 1.15, 0));
+      this.cameraDirector.focusOnPoint(point, 2.4);
+      return true;
+    }
+    this.cameraDirector.focusOnPoint(new THREE.Vector3(0, 1, 0), 3.0);
+    return false;
+  }
+
+  getRenderStats(): RenderStats {
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures
+    };
+  }
+
   setGizmoTarget(target: GizmoTarget): void {
     this.desiredGizmoTarget = target;
     this.refreshGizmoAttachment();
@@ -743,6 +807,7 @@ export class VRMStageEngine {
     this.fpsAccum += dt;
     if (this.fpsAccum >= 0.5) {
       this.events.emit("fps", Math.round(this.fpsFrames / this.fpsAccum));
+      this.events.emit("renderStats", this.getRenderStats());
       this.fpsFrames = 0;
       this.fpsAccum = 0;
     }
