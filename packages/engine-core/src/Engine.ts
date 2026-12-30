@@ -214,7 +214,7 @@ export class VRMStageEngine {
           message,
           kind
         }),
-      onStartDialogue: (dialogueId) => this.startDialogue(dialogueId),
+      onStartDialogue: (dialogueId, startNodeId) => this.startDialogue(dialogueId, startNodeId),
       onPlayCinematic: (cinematicId) => this.playCinematic(cinematicId),
       onSetLight: (preset) => {
         if (!this.activeScene) return;
@@ -239,6 +239,17 @@ export class VRMStageEngine {
     });
 
     this.cinematicPlayer = new CinematicPlayer({
+      onProgress: (info) => {
+        this.events.emit("cinematicProgress", {
+          active: true,
+          cinematicId: info.cinematicId,
+          stepIndex: info.stepIndex,
+          totalSteps: info.totalSteps,
+          stepLabel: info.stepLabel,
+          elapsedSec: info.elapsedSec,
+          totalDuration: info.totalDuration
+        });
+      },
       onStepExecute: (step, index, total) => {
         this.events.emit("cinematicProgress", {
           active: true,
@@ -780,7 +791,7 @@ export class VRMStageEngine {
     return this.audio.isMuted();
   }
 
-  startDialogue(dialogueId?: string): void {
+  startDialogue(dialogueId?: string, startNodeId?: string): void {
     if (!this.project || !this.activeScene) return;
     const id = dialogueId ?? this.activeScene.activeDialogueId;
     const graph = this.project.dialogues.find((d) => d.id === id) ?? this.project.dialogues[0];
@@ -788,7 +799,7 @@ export class VRMStageEngine {
     this.gizmo.detach();
     this.lightingAndEffects.syncColliderHelpers([], false);
     this.lightingAndEffects.syncTriggerHelpers([], false);
-    this.dialogueRunner.start(graph);
+    this.dialogueRunner.start(graph, startNodeId);
   }
 
   advanceDialogue(): void {
@@ -924,7 +935,7 @@ export class VRMStageEngine {
     return true;
   }
 
-  playCinematic(cinematicId: string, onComplete?: () => void): void {
+  playCinematic(cinematicId: string, onComplete?: () => void, startStepIndex = 0): void {
     if (!this.project) return;
     const chain = this.project.cinematics.find((c) => c.id === cinematicId);
     if (!chain) {
@@ -936,7 +947,7 @@ export class VRMStageEngine {
       return;
     }
     this.onCinematicCompleteCallback = onComplete ?? null;
-    this.cinematicPlayer.play(chain);
+    this.cinematicPlayer.playFromStep(chain, startStepIndex);
   }
 
   async recordCinematicToWebM(cinematicId: string): Promise<Blob> {

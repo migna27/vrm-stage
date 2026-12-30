@@ -424,4 +424,24 @@ Guía [sad]: "Necesitas la llave."
     expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_dlg_item"))).toBe(true);
     expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_ev_item"))).toBe(true);
   });
+
+  it("seeds cameraBookmarks on vn_3d/rpg_3d starters and warns on invalid custom bookmark coordinates", () => {
+    const vn = createNewProject({ title: "VN Cams", genre: "vn_3d" });
+    const rpg = createNewProject({ title: "RPG Cams", genre: "rpg_3d" });
+    const blank = createNewProject({ title: "Blank Cams", genre: "blank" });
+
+    expect((vn.scenes[0].cameraBookmarks ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((rpg.scenes[0].cameraBookmarks ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(blank.scenes[0].cameraBookmarks ?? []).toHaveLength(0);
+
+    vn.scenes[0].cameraBookmarks?.push({
+      id: "cam_broken",
+      name: "Vista Rota",
+      shot: { preset: "custom", position: [0, 1] as unknown as [number, number, number] }
+    });
+    const issues = validateProject(vn);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path.includes("cam_broken"))
+    ).toBe(true);
+  });
 });

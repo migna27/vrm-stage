@@ -1,5 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Activity, Box, Camera, Crosshair, Grid3x3, MapPin, RotateCcw } from "lucide-react";
+import {
+  Activity,
+  Bookmark,
+  Box,
+  Camera,
+  Crosshair,
+  Grid3x3,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Trash2
+} from "lucide-react";
+import type { CameraBookmark } from "@vrmstage/project-schema";
 import type { CameraAxisView, RenderStats } from "@vrmstage/engine-core";
 import type { EditorGizmoMode, EditorGizmoSpace } from "../../store/useProjectStore";
 import { ViewportAxisGizmo } from "./ViewportAxisGizmo";
@@ -19,6 +31,7 @@ export interface ViewportOverlayControlsProps {
   renderStats: RenderStats | null;
   cameraFov: number;
   cameraSpeed: number;
+  cameraBookmarks: CameraBookmark[];
   tutorialActive: boolean;
   onToggleGrid: () => void;
   onToggleColliders: () => void;
@@ -29,6 +42,9 @@ export interface ViewportOverlayControlsProps {
   onFocusSelected: () => void;
   onSnapCameraView: (view: CameraAxisView) => void;
   onResetCamera: () => void;
+  onCaptureBookmark: () => void;
+  onSelectBookmark: (bookmark: CameraBookmark) => void;
+  onRemoveBookmark: (bookmarkId: string) => void;
 }
 
 const MODE_LABELS: Record<EditorGizmoMode, string> = {
@@ -53,6 +69,7 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
   renderStats,
   cameraFov,
   cameraSpeed,
+  cameraBookmarks,
   tutorialActive,
   onToggleGrid,
   onToggleColliders,
@@ -62,7 +79,10 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
   onSetCameraSpeed,
   onFocusSelected,
   onSnapCameraView,
-  onResetCamera
+  onResetCamera,
+  onCaptureBookmark,
+  onSelectBookmark,
+  onRemoveBookmark
 }) => {
   const [cameraOpen, setCameraOpen] = useState(false);
   const camRef = useRef<HTMLDivElement>(null);
@@ -233,6 +253,57 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
                     <RotateCcw className="h-3 w-3" />
                     Reiniciar
                   </button>
+                </div>
+
+                {/* Marcadores de Escena */}
+                <div className="border-t border-[#252c3a] pt-2">
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="flex items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                      <Bookmark className="h-3 w-3 text-sky-400" aria-hidden="true" />
+                      Marcadores ({cameraBookmarks.length})
+                    </span>
+                    <button
+                      type="button"
+                      title="Guardar vista actual como marcador"
+                      onClick={onCaptureBookmark}
+                      className="inline-flex cursor-pointer items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9.5px] font-medium text-sky-200 hover:bg-sky-500/35"
+                    >
+                      <Plus className="h-2.5 w-2.5" aria-hidden="true" />
+                      Guardar
+                    </button>
+                  </div>
+                  {cameraBookmarks.length === 0 ? (
+                    <div className="text-[10px] text-slate-500">Sin vistas guardadas en esta escena.</div>
+                  ) : (
+                    <div className="max-h-32 space-y-1 overflow-y-auto pr-0.5">
+                      {cameraBookmarks.map((bm) => (
+                        <div
+                          key={bm.id}
+                          className="group flex items-center justify-between gap-1 rounded bg-[#0c1017] px-1.5 py-1 hover:bg-slate-800/80"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectBookmark(bm);
+                              setCameraOpen(false);
+                            }}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-[10.5px] text-slate-200"
+                          >
+                            <Camera className="h-2.5 w-2.5 shrink-0 text-sky-400" aria-hidden="true" />
+                            <span className="truncate">{bm.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Eliminar marcador"
+                            onClick={() => onRemoveBookmark(bm.id)}
+                            className="cursor-pointer rounded p-0.5 text-slate-500 opacity-0 transition hover:text-rose-300 group-hover:opacity-100"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

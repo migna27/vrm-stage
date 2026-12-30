@@ -62,6 +62,10 @@ describe("workspaceLayout", () => {
     saveWorkspaceLayout(custom, storage);
     expect(loadWorkspaceLayout(storage)).toEqual(custom);
 
+    const timelineLayout = { ...custom, bottomTab: "timeline" as const };
+    saveWorkspaceLayout(timelineLayout, storage);
+    expect(loadWorkspaceLayout(storage).bottomTab).toBe("timeline");
+
     const reset = resetWorkspaceLayout(storage);
     expect(reset).toEqual(DEFAULT_WORKSPACE_LAYOUT);
     expect(storage.getItem(WORKSPACE_LAYOUT_STORAGE_KEY)).toBeNull();

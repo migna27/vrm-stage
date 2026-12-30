@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Code2, FileJson, GitBranch, LayoutList, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Code2, FileJson, GitBranch, LayoutList, Play, Trash2 } from "lucide-react";
 import {
   parseStoryDSL,
   serializeStoryDSL,
@@ -13,6 +13,7 @@ import {
 } from "@vrmstage/project-schema";
 import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
+import { useEngine } from "../context/EngineContext";
 import { StudioCard, StudioSegmentedControl } from "./ui/StudioPrimitives";
 import {
   VisualNodeGraph,
@@ -52,6 +53,7 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
 
 export const DialogueHybridPanel: React.FC = () => {
   const { project, updateDialogueGraph, loadProject, setStatusMessage } = useProjectStore();
+  const { playFromDialogueNode } = useEngine();
   const [mode, setMode] = useState<"visual" | "graph" | "dsl" | "json">("visual");
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
@@ -353,13 +355,24 @@ export const DialogueHybridPanel: React.FC = () => {
                 <span className="font-mono text-[10px] font-semibold uppercase text-sky-300">
                   {selectedGraphNode.type} · {selectedGraphNode.id}
                 </span>
-                <button
-                  type="button"
-                  className="studio-btn py-1 text-[10px]"
-                  onClick={() => setMode("visual")}
-                >
-                  Editar en Visual
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Probar diálogo desde este nodo"
+                    onClick={() => graph && playFromDialogueNode(graph.id, selectedGraphNode.id)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-emerald-500/20 px-1.5 py-1 text-[10px] font-medium text-emerald-200 ring-1 ring-emerald-400/40 hover:bg-emerald-500/35"
+                  >
+                    <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+                    <span>Probar</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="studio-btn py-1 text-[10px]"
+                    onClick={() => setMode("visual")}
+                  >
+                    Editar en Visual
+                  </button>
+                </div>
               </div>
               {selectedGraphNode.type === "say" && (
                 <div className="text-slate-200">
@@ -473,6 +486,14 @@ export const DialogueHybridPanel: React.FC = () => {
                     {node.type} · {node.id}
                   </span>
                   <div className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      title="Probar diálogo desde este nodo"
+                      onClick={() => playFromDialogueNode(graph.id, node.id)}
+                      className="p-0.5 text-emerald-400 hover:text-emerald-200"
+                    >
+                      <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                    </button>
                     <button className="p-0.5 text-slate-400 hover:text-white" onClick={() => moveNode(idx, -1)}>
                       <ArrowUp className="h-3.5 w-3.5" />
                     </button>

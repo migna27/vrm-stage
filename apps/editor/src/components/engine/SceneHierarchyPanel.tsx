@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Box,
+  Camera,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -62,13 +63,17 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     updateSceneTrigger,
     duplicateSceneTrigger,
     removeSceneTrigger,
+    addCameraBookmark,
+    updateCameraBookmark,
+    removeCameraBookmark,
     setStatusMessage
   } = useProjectStore();
-  const { syncResetCamera, focusSelected } = useEngine();
+  const { syncResetCamera, focusSelected, captureCameraShot, applyCameraShot } = useEngine();
 
   const [filter, setFilter] = useState("");
   const [scenesOpen, setScenesOpen] = useState(true);
   const [actorsOpen, setActorsOpen] = useState(true);
+  const [camerasOpen, setCamerasOpen] = useState(true);
   const [lightsOpen, setLightsOpen] = useState(true);
   const [collidersOpen, setCollidersOpen] = useState(false);
   const [triggersOpen, setTriggersOpen] = useState(true);
@@ -95,6 +100,9 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
       !q ||
       tr.name.toLowerCase().includes(q) ||
       (tr.promptLabel ?? "").toLowerCase().includes(q)
+  );
+  const filteredBookmarks = (activeScene.cameraBookmarks ?? []).filter(
+    (b) => !q || b.name.toLowerCase().includes(q)
   );
 
   return (
@@ -414,6 +422,90 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+
+        {/* Marcadores de Cámara */}
+        <div>
+          <div className="flex items-center justify-between px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => setCamerasOpen((v) => !v)}
+              className="flex flex-1 cursor-pointer items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-200"
+            >
+              {camerasOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              <span>Cámaras ({filteredBookmarks.length})</span>
+            </button>
+            <button
+              type="button"
+              title="Guardar vista de cámara actual"
+              aria-label="Guardar vista de cámara actual"
+              onClick={() => {
+                const shot = captureCameraShot();
+                if (!shot) return;
+                const nextIndex = (activeScene.cameraBookmarks?.length ?? 0) + 1;
+                addCameraBookmark(`Cámara ${nextIndex}`, shot);
+                setCamerasOpen(true);
+                setStatusMessage(`Marcador "Cámara ${nextIndex}" guardado.`);
+              }}
+              className="cursor-pointer rounded p-0.5 text-sky-400 hover:bg-slate-800 hover:text-sky-200"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {camerasOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {filteredBookmarks.length === 0 ? (
+                <div className="px-2 py-1 text-[10px] text-slate-500">Sin marcadores de cámara</div>
+              ) : (
+                filteredBookmarks.map((bm) => (
+                  <div
+                    key={bm.id}
+                    className="group flex items-center justify-between gap-1 rounded px-2 py-0.5 text-slate-300 transition hover:bg-slate-800/50"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applyCameraShot(bm.shot, 0.55);
+                        setStatusMessage(`Cámara: ${bm.name}`);
+                      }}
+                      title={`Ir a vista "${bm.name}"`}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                    >
+                      <Camera className="h-3 w-3 shrink-0 text-sky-400" aria-hidden="true" />
+                      <span className="truncate">{bm.name}</span>
+                      <span className="ml-auto font-mono text-[8.5px] text-slate-500">
+                        {bm.shot.preset === "custom" ? "vista" : bm.shot.preset}
+                      </span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
+                      <button
+                        type="button"
+                        title="Actualizar con la vista actual"
+                        onClick={() => {
+                          const shot = captureCameraShot();
+                          if (!shot) return;
+                          updateCameraBookmark(bm.id, (prev) => ({ ...prev, shot }));
+                          setStatusMessage(`Marcador "${bm.name}" actualizado.`);
+                        }}
+                        className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-sky-200"
+                      >
+                        <Crosshair className="h-2.5 w-2.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Eliminar marcador"
+                        onClick={() => removeCameraBookmark(bm.id)}
+                        className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>

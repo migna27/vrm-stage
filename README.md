@@ -13,15 +13,15 @@
   - **Estudio de Poses y Expresiones**: 6 presets de pose, ajuste de 11 huesos en vivo, *blendshapes*, presets faciales personalizados y **lip-sync por amplitud de audio**.
   - **Shaders y Físicas**: *Original MToon*, *Rim Glow*, *Holograma*, *Neón*, *Cristal*, *Toon* y editor **Custom GLSL**, más *SpringBones* globales y física secundaria en accesorios.
 - **Escenas, Iluminación y Editor 3D**:
-  - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Recursos / Atajos** y **Tutorial guiado adaptativo** (`F1`).
+  - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Timeline / Recursos / Atajos** y **Tutorial guiado adaptativo** (`F1`).
   - 4 escenarios base estilizados (*Plaza Cyber*, *Jardín Torii*, *Estudio Foto*, *Grilla Mínima*), cielo procedural, iluminación de 3 puntos, luces dinámicas, *Bloom*, rejilla 3D y colisionadores wireframe.
-  - **Selección directa 3D (raycasting)**, **Inspector de Transformada fijo** (`Posición / Rotación / Escala / Radio`), **ViewCube de ejes 3D** y **gizmos de precisión** para personajes, accesorios, luces dinámicas, colisionadores y triggers (`Q/W/E/R`, `X` Local/Global, `G` Snap, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara).
+  - **Selección directa 3D (raycasting)**, **Inspector de Transformada fijo** (`Posición / Rotación / Escala / Radio`), **ViewCube de ejes 3D**, **marcadores de cámara por escena** y **gizmos de precisión** para personajes, accesorios, luces dinámicas, colisionadores y triggers (`Q/W/E/R`, `X` Local/Global, `G` Snap, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara).
   - **Multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) y **paleta de comandos** (`Ctrl+K`).
 - **Narrativa, Cinemáticas y Audio**:
   - Editor híbrido sincronizado: **Bloques Visuales ↔ Grafo Visual ↔ Script DSL ↔ JSON**.
   - Modo **Novela Visual** con *Auto*, *Skip*, *Historial (Backlog)*, atajos de teclado (`Espacio`/`Enter`, `1`–`9`, `Esc`) y **4 ranuras de guardado**.
   - Modo **3ª Persona** con teclado (`WASD` + `Shift` + `Espacio` + `E`), **Gamepad** y **controles táctiles**.
-  - Secuenciador de cinemáticas por pasos con grabación a `.webm`.
+  - **Timeline visual multipista de cinemáticas** (`Cámara`, `Animación`, `Diálogo`, `FX/Luz`, `Otros`), **“Jugar desde aquí”** (escena actual o nodo de diálogo) y grabación a `.webm`.
   - Audio WebAudio con 4 pistas BGM procedurales, pistas importadas, 7 SFX y *voice blips* (`@bgm`, `@sfx`).
 - **Lógica de Juego, RPG e IA**:
   - Variables tipadas, misiones con objetivos auto-completables, reglas de eventos y *Quest Tracker HUD*.

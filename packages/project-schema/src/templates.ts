@@ -91,6 +91,7 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
       targetCharacterId:
         genre === "vn_3d" ? "protagonista" : genre === "rpg_3d" ? "jugador" : undefined
     },
+    cameraBookmarks: [],
     activeDialogueId: "main_story"
   };
 
@@ -171,6 +172,18 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
         lookAtCamera: true
       }
     ];
+    baseProject.scenes[0].cameraBookmarks = [
+      {
+        id: "cam_medio",
+        name: "Plano Medio",
+        shot: { preset: "medium", targetCharacterId: "protagonista" }
+      },
+      {
+        id: "cam_rostro",
+        name: "Primer Plano",
+        shot: { preset: "closeup", targetCharacterId: "protagonista" }
+      }
+    ];
     baseProject.dialogues = [
       {
         id: "main_story",
@@ -227,6 +240,18 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
         attachments: [],
         springBoneWindScale: 1,
         lookAtCamera: true
+      }
+    ];
+    baseProject.scenes[0].cameraBookmarks = [
+      {
+        id: "cam_general",
+        name: "Vista General",
+        shot: { preset: "wide", targetCharacterId: "jugador" }
+      },
+      {
+        id: "cam_guia",
+        name: "Enfoque Guía",
+        shot: { preset: "medium", targetCharacterId: "npc_guia" }
       }
     ];
     baseProject.variables = {

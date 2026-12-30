@@ -8,12 +8,25 @@ import {
   UserCog
 } from "lucide-react";
 import type { StudioTab } from "../store/useProjectStore";
-import { CharacterStudioPanel } from "../components/CharacterStudioPanel";
-import { AssetLibraryPanel } from "../components/AssetLibraryPanel";
-import { LightingPhysicsPanel } from "../components/LightingPhysicsPanel";
-import { CinematicChainPanel } from "../components/CinematicChainPanel";
-import { DialogueHybridPanel } from "../components/DialogueHybridPanel";
-import { GameplayAiPanel } from "../components/GameplayAiPanel";
+
+const CharacterStudioPanel = React.lazy(() =>
+  import("../components/CharacterStudioPanel").then((m) => ({ default: m.CharacterStudioPanel }))
+);
+const AssetLibraryPanel = React.lazy(() =>
+  import("../components/AssetLibraryPanel").then((m) => ({ default: m.AssetLibraryPanel }))
+);
+const LightingPhysicsPanel = React.lazy(() =>
+  import("../components/LightingPhysicsPanel").then((m) => ({ default: m.LightingPhysicsPanel }))
+);
+const CinematicChainPanel = React.lazy(() =>
+  import("../components/CinematicChainPanel").then((m) => ({ default: m.CinematicChainPanel }))
+);
+const DialogueHybridPanel = React.lazy(() =>
+  import("../components/DialogueHybridPanel").then((m) => ({ default: m.DialogueHybridPanel }))
+);
+const GameplayAiPanel = React.lazy(() =>
+  import("../components/GameplayAiPanel").then((m) => ({ default: m.GameplayAiPanel }))
+);
 
 export interface StudioPanelDescriptor {
   id: StudioTab;

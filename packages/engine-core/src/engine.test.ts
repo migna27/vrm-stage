@@ -8,7 +8,7 @@ import {
 } from "@vrmstage/project-schema";
 import { DialogueRunner } from "./dialogue/DialogueRunner.js";
 import { AudioManager } from "./audio/AudioManager.js";
-import { CinematicPlayer } from "./cinematics/CinematicPlayer.js";
+import { CinematicPlayer, computeCinematicTimeline } from "./cinematics/CinematicPlayer.js";
 import { AccessorySpringSolver, SimplePhysicsWorld } from "./physics/PhysicsWorld.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
 import { SaveGameManager } from "./gameplay/SaveGameManager.js";
@@ -1028,5 +1028,56 @@ describe("@vrmstage/engine-core", () => {
     });
 
     expect(itemCalls).toEqual(["give:pocion_vida:2", "remove:pocion_vida:1"]);
+  });
+
+  it("computes multi-track cinematic timelines and supports playFromStep with progress", () => {
+    const chain = {
+      id: "cine_tl",
+      name: "Timeline Test",
+      steps: [
+        { id: "s0", label: "Cam Intro", type: "camera" as const, durationSec: 1.5, parallel: true },
+        { id: "s1", label: "Wave", type: "animation" as const, durationSec: 2.0 },
+        { id: "s2", label: "FX", type: "effect" as const, durationSec: 1.0 },
+        { id: "s3", label: "Wait", type: "wait" as const, durationSec: 0.5 }
+      ]
+    };
+
+    const { totalDuration, spans } = computeCinematicTimeline(chain);
+    expect(totalDuration).toBeCloseTo(3.5, 5);
+    expect(spans).toHaveLength(4);
+    expect(spans[0]).toMatchObject({ startSec: 0, endSec: 1.5, track: "camera" });
+    expect(spans[1]).toMatchObject({ startSec: 0, endSec: 2.0, track: "animation" });
+    expect(spans[2]).toMatchObject({ startSec: 2.0, endSec: 3.0, track: "effect" });
+    expect(spans[3]).toMatchObject({ startSec: 3.0, endSec: 3.5, track: "other" });
+
+    const executed: string[] = [];
+    const progressEvents: { stepIndex: number; elapsedSec: number; totalDuration: number }[] = [];
+    const onComplete = vi.fn();
+
+    const player = new CinematicPlayer({
+      onStepExecute: (step) => executed.push(step.id),
+      onProgress: (info) =>
+        progressEvents.push({
+          stepIndex: info.stepIndex,
+          elapsedSec: info.elapsedSec,
+          totalDuration: info.totalDuration
+        }),
+      onComplete
+    });
+
+    player.playFromStep(chain, 2);
+    expect(executed).toEqual(["s2"]);
+    expect(progressEvents[0]).toMatchObject({ stepIndex: 2, totalDuration: 3.5 });
+    expect(progressEvents[0].elapsedSec).toBeCloseTo(2.0, 5);
+
+    player.update(0.25);
+    expect(progressEvents.some((e) => e.elapsedSec > 2.2)).toBe(true);
+
+    player.update(0.8);
+    expect(executed).toEqual(["s2", "s3"]);
+
+    player.update(0.6);
+    expect(onComplete).toHaveBeenCalledWith("cine_tl");
+    expect(player.isPlaying()).toBe(false);
   });
 });

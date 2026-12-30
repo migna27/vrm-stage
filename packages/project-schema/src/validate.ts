@@ -126,6 +126,21 @@ export function validateProject(project: unknown): ValidationIssue[] {
       }
       validateActions(tr.actions, `$.scenes.${scene.id}.triggers.${tr.id}.actions`);
     }
+    for (const bm of scene.cameraBookmarks ?? []) {
+      if (
+        bm.shot.preset === "custom" &&
+        (!Array.isArray(bm.shot.position) ||
+          bm.shot.position.length !== 3 ||
+          !Array.isArray(bm.shot.target) ||
+          bm.shot.target.length !== 3)
+      ) {
+        issues.push({
+          path: `$.scenes.${scene.id}.cameraBookmarks.${bm.id}`,
+          severity: "warning",
+          message: `El marcador de cámara '${bm.name}' (custom) requiere posición y objetivo válidos.`
+        });
+      }
+    }
     for (const char of scene.characters ?? []) {
       if (char.assetId !== "builtin:demo-humanoid" && !assetIds.has(char.assetId)) {
         issues.push({

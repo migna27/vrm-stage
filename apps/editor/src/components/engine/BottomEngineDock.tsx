@@ -3,6 +3,7 @@ import {
   Activity,
   Box,
   ChevronDown,
+  Clapperboard,
   FolderOpen,
   Keyboard,
   Terminal,
@@ -14,6 +15,7 @@ import type { AssetEntry } from "@vrmstage/project-schema";
 import { useProjectStore, type ConsoleLogLevel } from "../../store/useProjectStore";
 import type { BottomDockTab } from "../../store/workspaceLayout";
 import { PlatformBridge } from "../../platform/PlatformBridge";
+import { CinematicTimelineView } from "./CinematicTimelineView";
 
 export interface BottomEngineDockProps {
   activeTab: BottomDockTab;
@@ -36,17 +38,17 @@ const SHORTCUT_GROUPS: { group: string; items: { keys: string; label: string }[]
     group: "Cámara y Edición",
     items: [
       { keys: "F", label: "Enfocar objeto seleccionado" },
+      { keys: "Ctrl+S", label: "Guardar proyecto" },
       { keys: "Ctrl+D", label: "Duplicar selección" },
-      { keys: "Supr", label: "Eliminar selección" },
       { keys: "Ctrl+Z / Shift+Z", label: "Deshacer / Rehacer" }
     ]
   },
   {
-    group: "Motor y Ventanas",
+    group: "Motor y Exploración",
     items: [
       { keys: "Ctrl+K", label: "Paleta de comandos" },
       { keys: "Ctrl+B", label: "Mostrar / ocultar Inspector" },
-      { keys: "F1", label: "Abrir tutorial guiado" },
+      { keys: "E (Jugando)", label: "Interactuar con trigger (3ª Persona)" },
       { keys: "WASD + Shift", label: "Explorar en 3ª Persona" }
     ]
   }
@@ -161,6 +163,24 @@ export const BottomEngineDock: React.FC<BottomEngineDockProps> = ({
           <button
             type="button"
             role="tab"
+            aria-selected={activeTab === "timeline"}
+            onClick={() => onChangeTab("timeline")}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-[10.5px] font-medium transition ${
+              activeTab === "timeline"
+                ? "bg-[#0f131b] text-sky-200 ring-1 ring-[#2e384b]"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <Clapperboard className="h-3 w-3" aria-hidden="true" />
+            <span>Timeline</span>
+            <span className="rounded bg-slate-800 px-1 font-mono text-[9px] text-slate-300">
+              {project.cinematics.reduce((sum, c) => sum + c.steps.length, 0)}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={activeTab === "assets"}
             onClick={() => onChangeTab("assets")}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-[10.5px] font-medium transition ${
@@ -265,6 +285,8 @@ export const BottomEngineDock: React.FC<BottomEngineDockProps> = ({
 
       {/* Tab Body */}
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {activeTab === "timeline" && <CinematicTimelineView />}
+
         {activeTab === "console" && (
           <div className="space-y-0.5 font-mono text-[10.5px]">
             {filteredLogs.length === 0 ? (

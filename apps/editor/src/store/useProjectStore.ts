@@ -8,6 +8,8 @@ import {
   LIGHTING_PRESETS,
   type AssetEntry,
   type BoneAttachment,
+  type CameraBookmark,
+  type CameraShot,
   type CharacterInstance,
   type CinematicChain,
   type CinematicStep,
@@ -125,6 +127,7 @@ export interface EditorStore {
   selectedColliderId: string | null;
   selectedTriggerId: string | null;
   selectedCinematicId: string;
+  selectedCinematicStepId: string | null;
   isPlaying: boolean;
   isRecording: boolean;
   aiSimulationActive: boolean;
@@ -157,6 +160,7 @@ export interface EditorStore {
   setSelectedColliderId: (id: string | null) => void;
   setSelectedTriggerId: (id: string | null) => void;
   setSelectedCinematicId: (id: string) => void;
+  setSelectedCinematicStepId: (id: string | null) => void;
   setPlaying: (playing: boolean) => void;
   setRecording: (recording: boolean) => void;
   setAiSimulationActive: (active: boolean) => void;
@@ -230,12 +234,19 @@ export interface EditorStore {
   ) => void;
   duplicateSceneTrigger: (triggerId: string) => void;
   removeSceneTrigger: (triggerId: string) => void;
+  addCameraBookmark: (name: string, shot: CameraShot) => void;
+  updateCameraBookmark: (
+    bookmarkId: string,
+    updater: (b: CameraBookmark) => CameraBookmark
+  ) => void;
+  removeCameraBookmark: (bookmarkId: string) => void;
   updatePostFx: (patch: Partial<PostFxConfig>) => void;
   setSceneParticles: (preset: SceneParticlePreset) => void;
   updatePhysics: (patch: Partial<PhysicsWorldConfig>) => void;
   updateSceneAudio: (patch: Partial<SceneAudioConfig>) => void;
 
   // Cinematics
+  addCinematicChain: (name?: string) => string;
   updateCinematic: (cinematicId: string, updater: (chain: CinematicChain) => CinematicChain) => void;
   addCinematicStep: (cinematicId: string, step: CinematicStep) => void;
 
@@ -287,6 +298,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   selectedColliderId: null,
   selectedTriggerId: null,
   selectedCinematicId: initialProject.cinematics[0]?.id ?? "",
+  selectedCinematicStepId: null,
   isPlaying: false,
   isRecording: false,
   aiSimulationActive: false,
@@ -331,7 +343,9 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setSelectedLightId: (selectedLightId) => set({ selectedLightId }),
   setSelectedColliderId: (selectedColliderId) => set({ selectedColliderId }),
   setSelectedTriggerId: (selectedTriggerId) => set({ selectedTriggerId }),
-  setSelectedCinematicId: (selectedCinematicId) => set({ selectedCinematicId }),
+  setSelectedCinematicId: (selectedCinematicId) =>
+    set({ selectedCinematicId, selectedCinematicStepId: null }),
+  setSelectedCinematicStepId: (selectedCinematicStepId) => set({ selectedCinematicStepId }),
   setPlaying: (isPlaying) => set({ isPlaying }),
   setRecording: (isRecording) => set({ isRecording }),
   setAiSimulationActive: (aiSimulationActive) => set({ aiSimulationActive }),
@@ -372,6 +386,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
       selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
       selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
       selectedCinematicId: project.cinematics[0]?.id ?? "",
+      selectedCinematicStepId: null,
       gizmoTargetKind: "character",
       isPlaying: false,
       aiSimulationActive: false,
@@ -384,6 +399,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
       activeView: "hub",
       activeProjectId: null,
       selectedTriggerId: null,
+      selectedCinematicStepId: null,
       isPlaying: false,
       isRecording: false,
       aiSimulationActive: false,
@@ -474,6 +490,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
         selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
         selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
         selectedCinematicId: nextProject.cinematics[0]?.id ?? "",
+        selectedCinematicStepId: null,
         gizmoTargetKind: "character",
         isPlaying: false,
         ...getHistoryMeta()
@@ -943,6 +960,47 @@ export const useProjectStore = create<EditorStore>((set) => ({
       );
     }),
 
+  addCameraBookmark: (name, shot) =>
+    set((state) => {
+      const cleanName = name.trim() || "Vista guardada";
+      const id = `cam_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const bookmark: CameraBookmark = { id, name: cleanName, shot };
+      return commitProjectChange(
+        state,
+        "Guardar marcador de cámara",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          cameraBookmarks: [...(s.cameraBookmarks ?? []), bookmark]
+        }))
+      );
+    }),
+
+  updateCameraBookmark: (bookmarkId, updater) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Editar marcador de cámara",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          cameraBookmarks: (s.cameraBookmarks ?? []).map((b) =>
+            b.id === bookmarkId ? updater(b) : b
+          )
+        }))
+      )
+    ),
+
+  removeCameraBookmark: (bookmarkId) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Eliminar marcador de cámara",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          cameraBookmarks: (s.cameraBookmarks ?? []).filter((b) => b.id !== bookmarkId)
+        }))
+      )
+    ),
+
   updatePostFx: (patch) =>
     set((state) =>
       commitProjectChange(
@@ -987,6 +1045,31 @@ export const useProjectStore = create<EditorStore>((set) => ({
         }))
       )
     ),
+
+  addCinematicChain: (name) => {
+    const id = `cin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    set((state) => {
+      const nextIndex = state.project.cinematics.length + 1;
+      const chain: CinematicChain = {
+        id,
+        name: name?.trim() || `Cinemática ${nextIndex}`,
+        steps: []
+      };
+      return commitProjectChange(
+        state,
+        "Crear cinemática",
+        {
+          ...state.project,
+          cinematics: [...state.project.cinematics, chain]
+        },
+        {
+          selectedCinematicId: id,
+          selectedCinematicStepId: null
+        }
+      );
+    });
+    return id;
+  },
 
   updateCinematic: (cinematicId, updater) =>
     set((state) =>

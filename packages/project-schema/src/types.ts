@@ -694,6 +694,12 @@ export interface DialogueGraph {
   nodes: DialogueNode[];
 }
 
+export interface CameraBookmark {
+  id: string;
+  name: string;
+  shot: CameraShot;
+}
+
 export interface SceneDefinition {
   id: string;
   name: string;
@@ -708,6 +714,7 @@ export interface SceneDefinition {
   triggers?: SceneTrigger[];
   audio?: SceneAudioConfig;
   initialCamera: CameraShot;
+  cameraBookmarks?: CameraBookmark[];
   activeDialogueId: string;
 }
 

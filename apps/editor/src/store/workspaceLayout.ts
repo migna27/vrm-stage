@@ -1,4 +1,4 @@
-export type BottomDockTab = "console" | "assets" | "shortcuts";
+export type BottomDockTab = "console" | "timeline" | "assets" | "shortcuts";
 
 export interface WorkspaceLayoutState {
   showHierarchy: boolean;
@@ -34,6 +34,7 @@ export interface StorageLike {
 
 const VALID_BOTTOM_TABS: ReadonlySet<BottomDockTab> = new Set([
   "console",
+  "timeline",
   "assets",
   "shortcuts"
 ]);

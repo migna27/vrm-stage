@@ -74,6 +74,8 @@ export interface EngineEventMap {
     stepIndex: number;
     totalSteps: number;
     stepLabel?: string;
+    elapsedSec?: number;
+    totalDuration?: number;
   };
   controllerModeChanged: { characterId: string; mode: ControllerMode };
   shaderError: { targetId: string; message: string };

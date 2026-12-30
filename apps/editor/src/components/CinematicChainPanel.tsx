@@ -22,11 +22,13 @@ import { useEngine } from "../context/EngineContext";
 import { PlatformBridge } from "../platform/PlatformBridge";
 
 export const CinematicChainPanel: React.FC = () => {
-  const { playCinematic, recordCinematicToWebM, captureCameraShot } = useEngine();
+  const { playCinematic, recordCinematicToWebM, captureCameraShot, applyCameraShot } = useEngine();
   const {
     project,
     selectedCinematicId,
+    selectedCinematicStepId,
     setSelectedCinematicId,
+    setSelectedCinematicStepId,
     updateCinematic,
     addCinematicStep,
     isRecording,
@@ -36,6 +38,7 @@ export const CinematicChainPanel: React.FC = () => {
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const characters = activeScene?.characters ?? [];
+  const cameraBookmarks = activeScene?.cameraBookmarks ?? [];
   const defaultCharId = characters[0]?.id ?? "hana";
   const chain = project.cinematics.find((c) => c.id === selectedCinematicId) ?? project.cinematics[0];
   const videoAssets = project.assets.filter((a) => a.kind === "video");
@@ -205,94 +208,158 @@ export const CinematicChainPanel: React.FC = () => {
 
       {/* Steps List */}
       <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
-        {chain.steps.map((step, idx) => (
-          <div
-            key={step.id}
-            className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 text-[11px]"
-          >
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-300">
-                <Clapperboard className="h-3 w-3" /> {idx + 1}. {step.type}
-              </span>
-              <input
-                className="flex-1 bg-transparent text-xs font-medium text-slate-100 outline-none"
-                value={step.label}
-                onChange={(e) => updateStep(step.id, { label: e.target.value })}
-              />
-              <button className="p-0.5 text-slate-400 hover:text-slate-100" onClick={() => moveStep(idx, -1)}>
-                <ArrowUp className="h-3.5 w-3.5" />
-              </button>
-              <button className="p-0.5 text-slate-400 hover:text-slate-100" onClick={() => moveStep(idx, 1)}>
-                <ArrowDown className="h-3.5 w-3.5" />
-              </button>
-              <button className="p-0.5 text-slate-400 hover:text-rose-400" onClick={() => removeStep(step.id)}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* Duration & Parallel */}
-            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-              <label className="flex items-center gap-1.5">
-                <span>Duración (s):</span>
+        {chain.steps.map((step, idx) => {
+          const isStepSelected = step.id === selectedCinematicStepId;
+          return (
+            <div
+              key={step.id}
+              onClick={() => setSelectedCinematicStepId(step.id)}
+              className={`space-y-2 rounded-xl border p-2.5 text-[11px] transition ${
+                isStepSelected
+                  ? "border-sky-400/70 bg-sky-950/25 ring-1 ring-sky-400/35"
+                  : "border-slate-800 bg-slate-900/70 hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-sky-300">
+                  <Clapperboard className="h-3 w-3" /> {idx + 1}. {step.type}
+                </span>
                 <input
-                  type="number"
-                  min={0.1}
-                  max={30}
-                  step={0.1}
-                  value={step.durationSec}
-                  onChange={(e) => updateStep(step.id, { durationSec: Number(e.target.value) })}
-                  className="w-16 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-slate-100"
+                  className="flex-1 bg-transparent text-xs font-medium text-slate-100 outline-none"
+                  value={step.label}
+                  onChange={(e) => updateStep(step.id, { label: e.target.value })}
                 />
-              </label>
-              <label className="flex cursor-pointer items-center gap-1 text-slate-300">
-                <input
-                  type="checkbox"
-                  checked={Boolean(step.parallel)}
-                  onChange={(e) => updateStep(step.id, { parallel: e.target.checked })}
-                  className="accent-sky-400"
-                />
-                En paralelo
-              </label>
-            </div>
-
-            {step.type === "camera" && (
-              <div className="space-y-1.5">
-                <div className="flex gap-1.5">
-                  <select
-                    className="studio-input flex-1"
-                    value={step.camera?.preset ?? "medium"}
-                    onChange={(e) =>
-                      updateStep(step.id, {
-                        camera: {
-                          ...step.camera,
-                          preset: e.target.value as CameraPresetName,
-                          targetCharacterId: defaultCharId
-                        }
-                      })
-                    }
-                  >
-                    <option value="closeup">Primer Plano (Rostro)</option>
-                    <option value="medium">Plano Medio</option>
-                    <option value="wide">Plano General</option>
-                    <option value="over_shoulder">Sobre el Hombro</option>
-                    <option value="custom">Vista Capturada (Custom)</option>
-                  </select>
-                  <button
-                    className="studio-btn shrink-0"
-                    title="Capturar posición exacta actual de la cámara 3D"
-                    onClick={() => {
-                      const shot = captureCameraShot();
-                      if (shot) {
-                        updateStep(step.id, { camera: shot });
-                        setStatusMessage("Vista de cámara actual capturada en el paso.");
-                      }
-                    }}
-                  >
-                    <Camera className="h-3.5 w-3.5 text-sky-400" /> Capturar
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  title="Reproducir desde este paso"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    playCinematic(chain.id, idx);
+                    setStatusMessage(`Reproduciendo "${chain.name}" desde el paso ${idx + 1}.`);
+                  }}
+                  className="p-0.5 text-emerald-400 hover:text-emerald-200"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                </button>
+                <button
+                  type="button"
+                  className="p-0.5 text-slate-400 hover:text-slate-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    moveStep(idx, -1);
+                  }}
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  className="p-0.5 text-slate-400 hover:text-slate-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    moveStep(idx, 1);
+                  }}
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  className="p-0.5 text-slate-400 hover:text-rose-400"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeStep(step.id);
+                    if (selectedCinematicStepId === step.id) setSelectedCinematicStepId(null);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
-            )}
+
+              {/* Duration & Parallel */}
+              <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                <label className="flex items-center gap-1.5">
+                  <span>Duración (s):</span>
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={30}
+                    step={0.1}
+                    value={step.durationSec}
+                    onChange={(e) => updateStep(step.id, { durationSec: Number(e.target.value) })}
+                    className="w-16 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-slate-100"
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center gap-1 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(step.parallel)}
+                    onChange={(e) => updateStep(step.id, { parallel: e.target.checked })}
+                    className="accent-sky-400"
+                  />
+                  En paralelo
+                </label>
+              </div>
+
+              {step.type === "camera" && (
+                <div className="space-y-1.5">
+                  <div className="flex gap-1.5">
+                    <select
+                      className="studio-input flex-1"
+                      value={step.camera?.preset ?? "medium"}
+                      onChange={(e) =>
+                        updateStep(step.id, {
+                          camera: {
+                            ...step.camera,
+                            preset: e.target.value as CameraPresetName,
+                            targetCharacterId: defaultCharId
+                          }
+                        })
+                      }
+                    >
+                      <option value="closeup">Primer Plano (Rostro)</option>
+                      <option value="medium">Plano Medio</option>
+                      <option value="wide">Plano General</option>
+                      <option value="over_shoulder">Sobre el Hombro</option>
+                      <option value="custom">Vista Capturada (Custom)</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="studio-btn shrink-0"
+                      title="Capturar posición exacta actual de la cámara 3D"
+                      onClick={() => {
+                        const shot = captureCameraShot();
+                        if (shot) {
+                          updateStep(step.id, { camera: shot });
+                          setStatusMessage("Vista de cámara actual capturada en el paso.");
+                        }
+                      }}
+                    >
+                      <Camera className="h-3.5 w-3.5 text-sky-400" /> Capturar
+                    </button>
+                  </div>
+                  {cameraBookmarks.length > 0 && (
+                    <select
+                      aria-label="Usar marcador de cámara de la escena"
+                      className="studio-input w-full text-[10.5px]"
+                      defaultValue=""
+                      onChange={(e) => {
+                        const bm = cameraBookmarks.find((b) => b.id === e.target.value);
+                        if (!bm) return;
+                        updateStep(step.id, { camera: bm.shot });
+                        applyCameraShot(bm.shot, 0.45);
+                        setStatusMessage(`Marcador aplicado: ${bm.name}`);
+                        e.target.value = "";
+                      }}
+                    >
+                      <option value="">Usar marcador de cámara de la escena...</option>
+                      {cameraBookmarks.map((bm) => (
+                        <option key={bm.id} value={bm.id}>
+                          {bm.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
 
             {step.type === "animation" && (
               <div className="grid grid-cols-2 gap-1.5">
@@ -407,7 +474,8 @@ export const CinematicChainPanel: React.FC = () => {
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

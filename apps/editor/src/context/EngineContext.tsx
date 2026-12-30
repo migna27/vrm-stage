@@ -24,6 +24,16 @@ import {
 } from "@vrmstage/engine-core";
 import { useProjectStore } from "../store/useProjectStore";
 
+export interface CinematicPlaybackState {
+  active: boolean;
+  cinematicId?: string;
+  stepIndex: number;
+  totalSteps: number;
+  elapsedSec: number;
+  totalDuration: number;
+  stepLabel?: string;
+}
+
 export interface EngineContextValue {
   viewportRef: React.RefObject<HTMLDivElement | null>;
   engineRef: React.RefObject<VRMStageEngine | null>;
@@ -31,6 +41,7 @@ export interface EngineContextValue {
   screenFade: ScreenFadeMode;
   videoOverlay: { active: boolean; url?: string };
   cinematicBanner: string | null;
+  cinematicPlayback: CinematicPlaybackState | null;
   runtimeVars: Record<string, GameVariableValue>;
   runtimeQuests: QuestDefinition[];
   runtimeInventory: Record<string, number>;
@@ -47,15 +58,18 @@ export interface EngineContextValue {
   saveSlots: SaveSlotEntry[];
 
   togglePlay: () => void;
+  playFromHere: () => void;
+  playFromDialogueNode: (dialogueId: string, nodeId: string) => void;
   toggleThirdPerson: () => void;
   applyQuickCamera: (preset: CameraPresetName) => void;
+  applyCameraShot: (shot: CameraShot, durationSec?: number) => void;
   snapCameraToView: (view: CameraAxisView) => void;
   focusSelected: () => void;
   toggleAiSimulation: () => void;
   resetGameplayState: () => void;
   captureCameraShot: () => CameraShot | null;
   captureThumbnail: () => string | null;
-  playCinematic: (cinematicId: string) => void;
+  playCinematic: (cinematicId: string, startStepIndex?: number) => void;
   recordCinematicToWebM: (cinematicId: string) => Promise<Blob>;
   stopPlayback: () => void;
   setTalking: (speakerId: string | undefined, talking: boolean) => void;
@@ -135,6 +149,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     active: false
   });
   const [cinematicBanner, setCinematicBanner] = useState<string | null>(null);
+  const [cinematicPlayback, setCinematicPlayback] = useState<CinematicPlaybackState | null>(null);
   const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
   const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
   const [runtimeInventory, setRuntimeInventory] = useState<Record<string, number>>({});
@@ -167,6 +182,19 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.events.on("cinematicProgress", (p) => {
         setCinematicBanner(
           p.active ? `Cinemática (${p.stepIndex + 1}/${p.totalSteps}): ${p.stepLabel ?? ""}` : null
+        );
+        setCinematicPlayback((prev) =>
+          p.active
+            ? {
+                active: true,
+                cinematicId: p.cinematicId ?? prev?.cinematicId,
+                stepIndex: p.stepIndex,
+                totalSteps: p.totalSteps,
+                elapsedSec: p.elapsedSec ?? prev?.elapsedSec ?? 0,
+                totalDuration: p.totalDuration ?? prev?.totalDuration ?? 0,
+                stepLabel: p.stepLabel
+              }
+            : null
         );
       }),
       engine.events.on("controllerModeChanged", ({ characterId, mode }) => {
@@ -458,6 +486,42 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [getActiveCharacter, isPlaying, setAiSimulationActive, setPlaying, setStatusMessage]);
 
+  const playFromHere = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    const state = useProjectStore.getState();
+    const activeScene =
+      state.project.scenes.find((s) => s.id === state.project.activeSceneId) ??
+      state.project.scenes[0];
+    const activeChar = getActiveCharacter();
+    setPlaying(true);
+    const thirdPersonChar = activeScene?.characters.find(
+      (c) => c.controllerMode === "third_person"
+    );
+    if (thirdPersonChar) {
+      engine.setControllerMode("third_person", thirdPersonChar.id);
+      engine.setAiSimulationActive(true);
+      setAiSimulationActive(true);
+    } else {
+      if (activeChar) {
+        engine.setControllerMode("vn_stage", activeChar.id);
+      }
+      engine.startDialogue();
+    }
+    setStatusMessage("Jugando desde escena actual...");
+  }, [getActiveCharacter, setAiSimulationActive, setPlaying, setStatusMessage]);
+
+  const playFromDialogueNode = useCallback(
+    (dialogueId: string, nodeId: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      setPlaying(true);
+      engine.startDialogue(dialogueId, nodeId);
+      setStatusMessage(`Jugando diálogo desde nodo '${nodeId}'.`);
+    },
+    [setPlaying, setStatusMessage]
+  );
+
   const toggleThirdPerson = useCallback(() => {
     const engine = engineRef.current;
     const activeChar = getActiveCharacter();
@@ -485,6 +549,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [getActiveCharacter, selectedCharacterId]
   );
 
+  const applyCameraShot = useCallback((shot: CameraShot, durationSec = 0.55) => {
+    engineRef.current?.applyCameraShot(shot, durationSec);
+  }, []);
+
   const snapCameraToView = useCallback((view: CameraAxisView) => {
     engineRef.current?.snapCameraToView(view);
   }, []);
@@ -507,8 +575,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return engineRef.current?.captureCameraShot() ?? null;
   }, []);
 
-  const playCinematic = useCallback((cinematicId: string) => {
-    engineRef.current?.playCinematic(cinematicId);
+  const playCinematic = useCallback((cinematicId: string, startStepIndex = 0) => {
+    engineRef.current?.playCinematic(cinematicId, undefined, startStepIndex);
   }, []);
 
   const recordCinematicToWebM = useCallback(async (cinematicId: string): Promise<Blob> => {
@@ -679,6 +747,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       screenFade,
       videoOverlay,
       cinematicBanner,
+      cinematicPlayback,
       runtimeVars,
       runtimeQuests,
       runtimeInventory,
@@ -694,8 +763,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       showGrid,
       saveSlots,
       togglePlay,
+      playFromHere,
+      playFromDialogueNode,
       toggleThirdPerson,
       applyQuickCamera,
+      applyCameraShot,
       snapCameraToView,
       focusSelected,
       toggleAiSimulation,
@@ -730,6 +802,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       screenFade,
       videoOverlay,
       cinematicBanner,
+      cinematicPlayback,
       runtimeVars,
       runtimeQuests,
       runtimeInventory,
@@ -745,8 +818,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       showGrid,
       saveSlots,
       togglePlay,
+      playFromHere,
+      playFromDialogueNode,
       toggleThirdPerson,
       applyQuickCamera,
+      applyCameraShot,
       snapCameraToView,
       focusSelected,
       toggleAiSimulation,

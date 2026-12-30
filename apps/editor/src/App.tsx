@@ -8,10 +8,15 @@ import { projectRepository } from "./platform/ProjectRepository";
 import { EngineProvider, useEngine } from "./context/EngineContext";
 import { getPanelDescriptor, STUDIO_PANEL_REGISTRY } from "./patterns/PanelRegistry";
 import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
-import { ExportModal } from "./components/ExportModal";
 import { CommandPalette } from "./components/CommandPalette";
-import { TemplatePickerModal } from "./components/TemplatePickerModal";
 import { UpdateModal } from "./components/UpdateModal";
+
+const ExportModal = React.lazy(() =>
+  import("./components/ExportModal").then((m) => ({ default: m.ExportModal }))
+);
+const TemplatePickerModal = React.lazy(() =>
+  import("./components/TemplatePickerModal").then((m) => ({ default: m.TemplatePickerModal }))
+);
 import { ProjectHubView } from "./components/hub/ProjectHubView";
 import { EngineMenuBar } from "./components/engine/EngineMenuBar";
 import { EngineToolbar } from "./components/engine/EngineToolbar";
@@ -121,7 +126,9 @@ const StudioShell: React.FC<StudioShellProps> = ({
     updateCollider,
     updateSceneTrigger,
     duplicateSceneTrigger,
-    removeSceneTrigger
+    removeSceneTrigger,
+    addCameraBookmark,
+    removeCameraBookmark
   } = useProjectStore();
 
   const {
@@ -142,12 +149,15 @@ const StudioShell: React.FC<StudioShellProps> = ({
     showGrid,
     saveSlots,
     togglePlay,
+    playFromHere,
     toggleThirdPerson,
     toggleAiSimulation,
     resetGameplayState,
     applyQuickCamera,
+    applyCameraShot,
     snapCameraToView,
     focusSelected,
+    captureCameraShot,
     captureThumbnail,
     setTalking,
     advanceDialogue,
@@ -627,6 +637,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
         onUndo={undo}
         onRedo={redo}
         onTogglePlay={togglePlay}
+        onPlayFromHere={playFromHere}
         onToggleThirdPerson={toggleThirdPerson}
         onToggleAiSimulation={toggleAiSimulation}
         onResetGameplay={resetGameplayState}
@@ -680,6 +691,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
                 renderStats={renderStats}
                 cameraFov={cameraFov}
                 cameraSpeed={cameraSpeed}
+                cameraBookmarks={activeScene?.cameraBookmarks ?? []}
                 tutorialActive={tutorialOpen && tutorialAnchor === "viewport"}
                 onToggleGrid={handleToggleGrid}
                 onToggleColliders={() => setShowColliderHelpers(!showColliderHelpers)}
@@ -690,6 +702,18 @@ const StudioShell: React.FC<StudioShellProps> = ({
                 onFocusSelected={focusSelected}
                 onSnapCameraView={snapCameraToView}
                 onResetCamera={() => syncResetCamera(project)}
+                onCaptureBookmark={() => {
+                  const shot = captureCameraShot();
+                  if (!shot) return;
+                  const nextIndex = (activeScene?.cameraBookmarks?.length ?? 0) + 1;
+                  addCameraBookmark(`Cámara ${nextIndex}`, shot);
+                  setStatusMessage(`Marcador "Cámara ${nextIndex}" guardado.`);
+                }}
+                onSelectBookmark={(bm) => {
+                  applyCameraShot(bm.shot, 0.55);
+                  setStatusMessage(`Cámara: ${bm.name}`);
+                }}
+                onRemoveBookmark={removeCameraBookmark}
               />
             )}
 
@@ -877,7 +901,13 @@ const StudioShell: React.FC<StudioShellProps> = ({
               </nav>
 
               {/* Active Inspector Module */}
-              <div className="min-h-0 flex-1 overflow-hidden">{activePanel.render()}</div>
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <React.Suspense
+                  fallback={<div className="p-4 text-[11px] text-slate-400">Cargando módulo...</div>}
+                >
+                  {activePanel.render()}
+                </React.Suspense>
+              </div>
             </aside>
           </>
         )}
@@ -899,8 +929,16 @@ const StudioShell: React.FC<StudioShellProps> = ({
       />
 
       {/* MODALS */}
-      <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
-      <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
+      {exportOpen && (
+        <React.Suspense fallback={null}>
+          <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+        </React.Suspense>
+      )}
+      {templatesOpen && (
+        <React.Suspense fallback={null}>
+          <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
+        </React.Suspense>
+      )}
       <EngineTutorialModal
         open={tutorialOpen}
         genre={project.meta.genre}

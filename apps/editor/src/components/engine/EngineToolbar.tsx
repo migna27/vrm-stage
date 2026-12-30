@@ -16,6 +16,7 @@ import {
   Redo2,
   RotateCcw,
   RotateCw,
+  SkipForward,
   Square,
   Undo2,
   Volume2,
@@ -64,6 +65,7 @@ export interface EngineToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onTogglePlay: () => void;
+  onPlayFromHere: () => void;
   onToggleThirdPerson: () => void;
   onToggleAiSimulation: () => void;
   onResetGameplay: () => void;
@@ -117,6 +119,7 @@ export const EngineToolbar: React.FC<EngineToolbarProps> = ({
   onUndo,
   onRedo,
   onTogglePlay,
+  onPlayFromHere,
   onToggleThirdPerson,
   onToggleAiSimulation,
   onResetGameplay,
@@ -418,8 +421,20 @@ export const EngineToolbar: React.FC<EngineToolbarProps> = ({
           ) : (
             <Play className="h-3 w-3 fill-current" aria-hidden="true" />
           )}
-          <span>{isPlaying ? "Detener" : "Jugar VN"}</span>
+          <span>{isPlaying ? "Detener" : isThirdPerson ? "Jugar RPG" : "Jugar VN"}</span>
         </button>
+
+        {!isPlaying && (
+          <button
+            type="button"
+            title="Probar desde la escena y posición de cámara actual sin reiniciar variables"
+            onClick={onPlayFromHere}
+            className="engine-tool-btn px-1.5 text-[10.5px] text-emerald-300"
+          >
+            <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden xl:inline">Desde aquí</span>
+          </button>
+        )}
 
         <button
           type="button"
