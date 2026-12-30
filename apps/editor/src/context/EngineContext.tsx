@@ -12,10 +12,12 @@ import type {
 } from "@vrmstage/project-schema";
 import {
   VRMStageEngine,
+  type CameraAxisView,
   type DialogueDisplayState,
   type EnvironmentStats,
   type FsmStateChangeEvent,
   type GameNotification,
+  type NearbyTriggerInfo,
   type NeuralTelemetryEvent,
   type RenderStats,
   type SaveSlotEntry
@@ -31,6 +33,8 @@ export interface EngineContextValue {
   cinematicBanner: string | null;
   runtimeVars: Record<string, GameVariableValue>;
   runtimeQuests: QuestDefinition[];
+  runtimeInventory: Record<string, number>;
+  nearbyTrigger: NearbyTriggerInfo | null;
   notifications: GameNotification[];
   fsmStates: Record<string, FsmStateChangeEvent>;
   neuralTelemetry: Record<string, NeuralTelemetryEvent>;
@@ -38,12 +42,14 @@ export interface EngineContextValue {
   renderStats: RenderStats | null;
   audioMuted: boolean;
   showColliderHelpers: boolean;
+  showTriggerHelpers: boolean;
   showGrid: boolean;
   saveSlots: SaveSlotEntry[];
 
   togglePlay: () => void;
   toggleThirdPerson: () => void;
   applyQuickCamera: (preset: CameraPresetName) => void;
+  snapCameraToView: (view: CameraAxisView) => void;
   focusSelected: () => void;
   toggleAiSimulation: () => void;
   resetGameplayState: () => void;
@@ -57,10 +63,13 @@ export interface EngineContextValue {
   chooseDialogue: (choice: DialogueChoice) => void;
   getDialogueBacklog: () => { speakerName: string; text: string }[];
   triggerEvent: (eventId: string) => boolean;
+  interactWithNearbyTrigger: () => boolean;
+  useInventoryItem: (itemId: string) => boolean;
   forceFsmState: (charId: string, stateId: string) => void;
   syncResetCamera: (project: VRMStageProject) => void;
   toggleAudioMute: () => void;
   setShowColliderHelpers: (visible: boolean) => void;
+  setShowTriggerHelpers: (visible: boolean) => void;
   setShowGrid: (visible: boolean) => void;
   playSfx: (sfx: SfxPresetId) => void;
   playVoiceBlip: (speakerName?: string) => void;
@@ -85,6 +94,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const selectedAttachmentId = useProjectStore((s) => s.selectedAttachmentId);
   const selectedLightId = useProjectStore((s) => s.selectedLightId);
   const selectedColliderId = useProjectStore((s) => s.selectedColliderId);
+  const selectedTriggerId = useProjectStore((s) => s.selectedTriggerId);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const gizmoTargetKind = useProjectStore((s) => s.gizmoTargetKind);
   const gizmoSpace = useProjectStore((s) => s.gizmoSpace);
@@ -108,11 +118,13 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setSelectedCharacterId = useProjectStore((s) => s.setSelectedCharacterId);
   const setSelectedLightId = useProjectStore((s) => s.setSelectedLightId);
   const setSelectedColliderId = useProjectStore((s) => s.setSelectedColliderId);
+  const setSelectedTriggerId = useProjectStore((s) => s.setSelectedTriggerId);
   const setGizmoTargetKind = useProjectStore((s) => s.setGizmoTargetKind);
   const updateCharacter = useProjectStore((s) => s.updateCharacter);
   const updateAttachment = useProjectStore((s) => s.updateAttachment);
   const updateDynamicLight = useProjectStore((s) => s.updateDynamicLight);
   const updateCollider = useProjectStore((s) => s.updateCollider);
+  const updateSceneTrigger = useProjectStore((s) => s.updateSceneTrigger);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<VRMStageEngine | null>(null);
@@ -125,9 +137,12 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [cinematicBanner, setCinematicBanner] = useState<string | null>(null);
   const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
   const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
+  const [runtimeInventory, setRuntimeInventory] = useState<Record<string, number>>({});
+  const [nearbyTrigger, setNearbyTrigger] = useState<NearbyTriggerInfo | null>(null);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [audioMuted, setAudioMuted] = useState(false);
   const [showColliderHelpers, setShowColliderHelpersState] = useState(true);
+  const [showTriggerHelpers, setShowTriggerHelpersState] = useState(true);
   const [showGrid, setShowGridState] = useState(false);
   const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
   const [fsmStates, setFsmStates] = useState<Record<string, FsmStateChangeEvent>>({});
@@ -159,6 +174,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }),
       engine.events.on("variablesChanged", (vars) => setRuntimeVars(vars)),
       engine.events.on("questsChanged", (quests) => setRuntimeQuests(quests)),
+      engine.events.on("inventoryChanged", (inv) => setRuntimeInventory(inv)),
+      engine.events.on("nearbyTriggerChanged", (nearby) => setNearbyTrigger(nearby)),
       engine.events.on("gameNotification", (notif) => {
         setNotifications((prev) => [...prev.slice(-2), notif]);
         setTimeout(() => {
@@ -217,6 +234,18 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                     Math.max(0.1, commit.scale[2])
                   ]
           }));
+        } else if (commit.target.kind === "trigger") {
+          const targetId = commit.target.triggerId;
+          updateSceneTrigger(targetId, (tr) => {
+            const dx = Math.abs(commit.scale[0] - tr.radius);
+            const dz = Math.abs(commit.scale[2] - tr.radius);
+            const nextRadius = dx >= dz ? commit.scale[0] : commit.scale[2];
+            return {
+              ...tr,
+              position: commit.position,
+              radius: Number(Math.max(0.3, nextRadius).toFixed(2))
+            };
+          });
         }
       }),
       engine.events.on("objectPicked", (target) => {
@@ -233,6 +262,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setSelectedColliderId(target.colliderId);
           setGizmoTargetKind("collider");
           setActiveTab("lighting");
+        } else if (target.kind === "trigger") {
+          setSelectedTriggerId(target.triggerId);
+          setGizmoTargetKind("trigger");
+          setActiveTab("gameplay");
         }
       }),
       engine.events.on("error", ({ scope, message }) => {
@@ -259,11 +292,13 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSelectedCharacterId,
     setSelectedColliderId,
     setSelectedLightId,
+    setSelectedTriggerId,
     setStatusMessage,
     updateAttachment,
     updateCharacter,
     updateCollider,
-    updateDynamicLight
+    updateDynamicLight,
+    updateSceneTrigger
   ]);
 
   // Synchronize Engine whenever project changes
@@ -274,6 +309,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     engineRef.current?.setShowColliderHelpers(!isPlaying && showColliderHelpers);
   }, [isPlaying, showColliderHelpers, project.activeSceneId, project.scenes]);
+
+  useEffect(() => {
+    engineRef.current?.setShowTriggerHelpers(!isPlaying && showTriggerHelpers);
+  }, [isPlaying, showTriggerHelpers, project.activeSceneId, project.scenes]);
 
   useEffect(() => {
     engineRef.current?.setShowLightHelpers(!isPlaying);
@@ -338,6 +377,12 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
+    if (gizmoTargetKind === "trigger" && selectedTriggerId) {
+      engine.setGizmoMode(gizmoMode === "rotate" ? "translate" : gizmoMode);
+      engine.setGizmoTarget({ kind: "trigger", triggerId: selectedTriggerId });
+      return;
+    }
+
     if (!activeChar || activeChar.controllerMode === "third_person") {
       engine.clearGizmo();
       return;
@@ -365,7 +410,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     selectedAttachmentId,
     selectedCharacterId,
     selectedColliderId,
-    selectedLightId
+    selectedLightId,
+    selectedTriggerId
   ]);
 
   const getActiveCharacter = useCallback(() => {
@@ -381,22 +427,36 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const togglePlay = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
+    const state = useProjectStore.getState();
+    const activeScene =
+      state.project.scenes.find((s) => s.id === state.project.activeSceneId) ??
+      state.project.scenes[0];
     const activeChar = getActiveCharacter();
     if (isPlaying) {
       engine.stopPlayback();
-      if (activeChar) {
+      if (state.project.meta.genre !== "rpg_3d" && activeChar) {
         engine.setControllerMode("vn_stage", activeChar.id);
       }
       setPlaying(false);
     } else {
       setPlaying(true);
-      if (activeChar) {
-        engine.setControllerMode("vn_stage", activeChar.id);
-      }
+      const thirdPersonChar = activeScene?.characters.find(
+        (c) => c.controllerMode === "third_person"
+      );
       engine.resetGameplayState();
-      engine.startDialogue();
+      if (thirdPersonChar) {
+        engine.setControllerMode("third_person", thirdPersonChar.id);
+        engine.setAiSimulationActive(true);
+        setAiSimulationActive(true);
+        setStatusMessage("Modo Juego RPG 3D activo (WASD + Shift + Espacio · E para interactuar)");
+      } else {
+        if (activeChar) {
+          engine.setControllerMode("vn_stage", activeChar.id);
+        }
+        engine.startDialogue();
+      }
     }
-  }, [getActiveCharacter, isPlaying, setPlaying]);
+  }, [getActiveCharacter, isPlaying, setAiSimulationActive, setPlaying, setStatusMessage]);
 
   const toggleThirdPerson = useCallback(() => {
     const engine = engineRef.current;
@@ -409,7 +469,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     engine.setControllerMode(nextMode, activeChar.id);
     setStatusMessage(
       nextMode === "third_person"
-        ? "Modo Exploración 3ª Persona activo (WASD + Shift + Espacio)"
+        ? "Modo Exploración 3ª Persona activo (WASD + Shift + Espacio · E para interactuar)"
         : "Modo Escenario VN restaurado."
     );
   }, [getActiveCharacter, setPlaying, setStatusMessage]);
@@ -424,6 +484,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [getActiveCharacter, selectedCharacterId]
   );
+
+  const snapCameraToView = useCallback((view: CameraAxisView) => {
+    engineRef.current?.snapCameraToView(view);
+  }, []);
 
   const toggleAiSimulation = useCallback(() => {
     const next = !aiSimulationActive;
@@ -477,6 +541,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const triggerEvent = useCallback((eventId: string) => {
     return engineRef.current?.triggerEvent(eventId) ?? false;
+  }, []);
+
+  const interactWithNearbyTrigger = useCallback(() => {
+    return engineRef.current?.interactWithNearbyTrigger() ?? false;
+  }, []);
+
+  const useInventoryItem = useCallback((itemId: string) => {
+    return engineRef.current?.useInventoryItem(itemId) ?? false;
   }, []);
 
   const forceFsmState = useCallback((charId: string, stateId: string) => {
@@ -552,6 +624,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setShowColliderHelpersState(visible);
   }, []);
 
+  const setShowTriggerHelpers = useCallback((visible: boolean) => {
+    setShowTriggerHelpersState(visible);
+  }, []);
+
   const setShowGrid = useCallback((visible: boolean) => {
     setShowGridState(visible);
   }, []);
@@ -566,6 +642,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (state.gizmoTargetKind === "collider" && state.selectedColliderId) {
       engine.focusTarget({ kind: "collider", colliderId: state.selectedColliderId });
+      return;
+    }
+    if (state.gizmoTargetKind === "trigger" && state.selectedTriggerId) {
+      engine.focusTarget({ kind: "trigger", triggerId: state.selectedTriggerId });
       return;
     }
     const activeChar = getActiveCharacter();
@@ -601,6 +681,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cinematicBanner,
       runtimeVars,
       runtimeQuests,
+      runtimeInventory,
+      nearbyTrigger,
       notifications,
       fsmStates,
       neuralTelemetry,
@@ -608,11 +690,13 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       renderStats,
       audioMuted,
       showColliderHelpers,
+      showTriggerHelpers,
       showGrid,
       saveSlots,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
+      snapCameraToView,
       focusSelected,
       toggleAiSimulation,
       resetGameplayState,
@@ -626,10 +710,13 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       chooseDialogue,
       getDialogueBacklog,
       triggerEvent,
+      interactWithNearbyTrigger,
+      useInventoryItem,
       forceFsmState,
       syncResetCamera,
       toggleAudioMute,
       setShowColliderHelpers,
+      setShowTriggerHelpers,
       setShowGrid,
       playSfx,
       playVoiceBlip,
@@ -645,6 +732,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cinematicBanner,
       runtimeVars,
       runtimeQuests,
+      runtimeInventory,
+      nearbyTrigger,
       notifications,
       fsmStates,
       neuralTelemetry,
@@ -652,11 +741,13 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       renderStats,
       audioMuted,
       showColliderHelpers,
+      showTriggerHelpers,
       showGrid,
       saveSlots,
       togglePlay,
       toggleThirdPerson,
       applyQuickCamera,
+      snapCameraToView,
       focusSelected,
       toggleAiSimulation,
       resetGameplayState,
@@ -670,10 +761,13 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       chooseDialogue,
       getDialogueBacklog,
       triggerEvent,
+      interactWithNearbyTrigger,
+      useInventoryItem,
       forceFsmState,
       syncResetCamera,
       toggleAudioMute,
       setShowColliderHelpers,
+      setShowTriggerHelpers,
       setShowGrid,
       playSfx,
       playVoiceBlip,

@@ -227,6 +227,11 @@ export const EngineToolbar: React.FC<EngineToolbarProps> = ({
               Colis.
             </span>
           )}
+          {gizmoTargetKind === "trigger" && (
+            <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-200 ring-1 ring-emerald-400/40">
+              Trigger
+            </span>
+          )}
         </div>
 
         {/* Space & Snap */}

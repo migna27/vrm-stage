@@ -48,6 +48,13 @@ export interface NeuralTelemetryEvent {
   inferenceMs: number;
 }
 
+export interface NearbyTriggerInfo {
+  triggerId: string;
+  name: string;
+  promptLabel: string;
+  distance: number;
+}
+
 export interface RenderStats {
   drawCalls: number;
   triangles: number;
@@ -75,6 +82,8 @@ export interface EngineEventMap {
   // Phase 2 events
   variablesChanged: Record<string, GameVariableValue>;
   questsChanged: QuestDefinition[];
+  inventoryChanged: Record<string, number>;
+  nearbyTriggerChanged: NearbyTriggerInfo | null;
   gameNotification: GameNotification;
   fsmStateChanged: FsmStateChangeEvent;
   neuralTelemetry: NeuralTelemetryEvent;

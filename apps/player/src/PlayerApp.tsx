@@ -3,6 +3,9 @@ import {
   createSampleProject,
   type ControllerMode,
   type DialogueChoice,
+  type GameVariableValue,
+  type ItemDefinition,
+  type ProjectGenre,
   type QuestDefinition,
   type ScreenFadeMode,
   type VRMStageProject
@@ -12,6 +15,7 @@ import {
   type BacklogEntry,
   type DialogueDisplayState,
   type GameNotification,
+  type NearbyTriggerInfo,
   type SaveSlotEntry
 } from "@vrmstage/engine-core";
 
@@ -52,7 +56,10 @@ function hydrateEmbeddedAssets(
 export const PlayerApp: React.FC = () => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<VRMStageEngine | null>(null);
+  const loadedProjectRef = useRef<VRMStageProject | null>(null);
   const [title, setTitle] = useState("VRMStage Player");
+  const [genre, setGenre] = useState<ProjectGenre | undefined>(undefined);
+  const [hasThirdPersonPlayer, setHasThirdPersonPlayer] = useState(false);
   const [started, setStarted] = useState(false);
   const [dialogue, setDialogue] = useState<DialogueDisplayState>({
     active: false,
@@ -64,6 +71,7 @@ export const PlayerApp: React.FC = () => {
   const [autoMode, setAutoMode] = useState(false);
   const [skipMode, setSkipMode] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
+  const [showInventory, setShowInventory] = useState(false);
   const [backlog, setBacklog] = useState<BacklogEntry[]>([]);
   const [screenFade, setScreenFade] = useState<ScreenFadeMode>("none");
   const [videoOverlay, setVideoOverlay] = useState<{ active: boolean; url?: string }>({
@@ -71,6 +79,10 @@ export const PlayerApp: React.FC = () => {
   });
   const [mode, setMode] = useState<ControllerMode>("vn_stage");
   const [quests, setQuests] = useState<QuestDefinition[]>([]);
+  const [variables, setVariables] = useState<Record<string, GameVariableValue>>({});
+  const [items, setItems] = useState<ItemDefinition[]>([]);
+  const [inventory, setInventory] = useState<Record<string, number>>({});
+  const [nearbyTrigger, setNearbyTrigger] = useState<NearbyTriggerInfo | null>(null);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
@@ -118,6 +130,9 @@ export const PlayerApp: React.FC = () => {
         }
       }),
       engine.events.on("questsChanged", (nextQuests) => setQuests(nextQuests)),
+      engine.events.on("variablesChanged", (nextVars) => setVariables(nextVars)),
+      engine.events.on("inventoryChanged", (nextInv) => setInventory(nextInv)),
+      engine.events.on("nearbyTriggerChanged", (nextNearby) => setNearbyTrigger(nextNearby)),
       engine.events.on("gameNotification", (notif) => {
         setNotifications((prev) => [...prev.slice(-2), notif]);
         setTimeout(() => {
@@ -127,7 +142,15 @@ export const PlayerApp: React.FC = () => {
     ];
 
     const applyProject = (proj: VRMStageProject) => {
+      loadedProjectRef.current = proj;
       setTitle(proj.meta.title);
+      setGenre(proj.meta.genre);
+      setItems(proj.items ?? []);
+      const activeScene =
+        proj.scenes.find((s) => s.id === proj.activeSceneId) ?? proj.scenes[0];
+      const has3p = Boolean(activeScene?.characters.some((c) => c.controllerMode === "third_person"));
+      setHasThirdPersonPlayer(has3p);
+      setMode(has3p ? "third_person" : "vn_stage");
       document.title = proj.meta.title;
       engine.syncProject(proj, true);
       setSaveSlots(engine.saves.listSlots());
@@ -198,10 +221,24 @@ export const PlayerApp: React.FC = () => {
 
   const handleStart = () => {
     setStarted(true);
-    engineRef.current?.playSfx("confirm");
-    engineRef.current?.resetGameplayState();
-    engineRef.current?.setAiSimulationActive(true);
-    engineRef.current?.startDialogue();
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.playSfx("confirm");
+    engine.resetGameplayState();
+    engine.setAiSimulationActive(true);
+    const proj = loadedProjectRef.current;
+    const activeScene =
+      proj?.scenes.find((s) => s.id === proj.activeSceneId) ?? proj?.scenes[0];
+    const thirdPersonChar = activeScene?.characters.find(
+      (c) => c.controllerMode === "third_person"
+    );
+    if (genre === "rpg_3d" || (hasThirdPersonPlayer && genre !== "vn_3d")) {
+      if (thirdPersonChar) {
+        engine.setControllerMode("third_person", thirdPersonChar.id);
+      }
+      return;
+    }
+    engine.startDialogue();
   };
 
   const handleToggleAudio = () => {
@@ -261,11 +298,14 @@ export const PlayerApp: React.FC = () => {
         } else if (savesModalOpen) {
           e.preventDefault();
           setSavesModalOpen(false);
+        } else if (showInventory) {
+          e.preventDefault();
+          setShowInventory(false);
         }
         return;
       }
 
-      if (!started || !dialogue.active || showBacklog || savesModalOpen || mode === "third_person") {
+      if (!started || !dialogue.active || showBacklog || savesModalOpen || showInventory) {
         return;
       }
 
@@ -295,11 +335,27 @@ export const PlayerApp: React.FC = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dialogue, handleAdvance, handleChoose, mode, savesModalOpen, showBacklog, started]);
+  }, [dialogue, handleAdvance, handleChoose, savesModalOpen, showBacklog, showInventory, started]);
 
   const hasAnySave = saveSlots.some((s) => s.data !== null);
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
   const isTyping = dialogue.active && visibleChars < dialogue.text.length;
+  const ownedItems = Object.entries(inventory)
+    .filter(([, qty]) => qty > 0)
+    .map(([id, qty]) => ({
+      id,
+      qty,
+      def: items.find((i) => i.id === id)
+    }));
+  const totalItemCount = ownedItems.reduce((sum, entry) => sum + entry.qty, 0);
+  const hasRpgHud =
+    items.length > 0 ||
+    ownedItems.length > 0 ||
+    ["hp", "mp", "oro", "nivel", "exp"].some((k) => k in variables);
+  const hpVal = typeof variables.hp === "number" ? variables.hp : null;
+  const maxHpVal =
+    typeof variables.maxHp === "number" && variables.maxHp > 0 ? variables.maxHp : 100;
+  const mpVal = typeof variables.mp === "number" ? variables.mp : null;
 
   return (
     <div className="relative flex h-screen w-screen items-center justify-center overflow-hidden bg-black">
@@ -329,7 +385,9 @@ export const PlayerApp: React.FC = () => {
               onClick={handleStart}
               className="cursor-pointer rounded-xl bg-sky-500 px-6 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-sky-400"
             >
-              ▶ Iniciar Historia
+              {genre === "rpg_3d" || (hasThirdPersonPlayer && genre !== "vn_3d")
+                ? "▶ Iniciar Aventura"
+                : "▶ Iniciar Historia"}
             </button>
             {hasAnySave && (
               <button
@@ -367,9 +425,59 @@ export const PlayerApp: React.FC = () => {
           >
             {audioMuted ? "Audio OFF" : "Audio ON"}
           </button>
+          {hasRpgHud && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-slate-950/82 px-3 py-1.5 text-[11px] text-slate-100 backdrop-blur">
+              {hpVal !== null && (
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-bold text-rose-300">HP</span>
+                  <div className="h-2 w-16 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className={`h-full transition-all ${
+                        hpVal / maxHpVal < 0.3 ? "bg-rose-500" : "bg-emerald-400"
+                      }`}
+                      style={{ width: `${Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100))}%` }}
+                    />
+                  </div>
+                  <span className="font-mono text-[10px] tabular-nums text-slate-200">
+                    {hpVal}/{maxHpVal}
+                  </span>
+                </div>
+              )}
+              {mpVal !== null && (
+                <div className="flex items-center gap-1">
+                  <span className="font-mono text-[10px] font-bold text-sky-300">MP</span>
+                  <span className="font-mono text-[10px] tabular-nums text-sky-100">{mpVal}</span>
+                </div>
+              )}
+              {variables.nivel !== undefined && (
+                <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                  Nv.{String(variables.nivel)}
+                </span>
+              )}
+              {variables.oro !== undefined && (
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                  Oro {String(variables.oro)}
+                </span>
+              )}
+              {variables.exp !== undefined && (
+                <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+                  EXP {String(variables.exp)}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowInventory(true)}
+                className="cursor-pointer rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                Mochila ({totalItemCount})
+              </button>
+            </div>
+          )}
           {mode === "third_person" && (
             <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-1.5 text-xs text-slate-200 backdrop-blur">
-              <span className="hidden sm:inline">WASD / Gamepad: Mover · Shift: Correr · Espacio: Saltar</span>
+              <span className="hidden sm:inline">
+                WASD / Gamepad: Mover · Shift: Correr · Espacio: Saltar · E: Interactuar
+              </span>
               <button
                 onClick={() => setTouchControlsVisible((v) => !v)}
                 className={`cursor-pointer rounded border px-2 py-0.5 text-[11px] font-medium ${
@@ -391,6 +499,21 @@ export const PlayerApp: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {started && nearbyTrigger && !dialogue.active && (
+        <div className="pointer-events-auto absolute inset-x-0 bottom-20 z-20 flex justify-center px-4 sm:bottom-8">
+          <button
+            type="button"
+            onClick={() => engineRef.current?.interactWithNearbyTrigger()}
+            className="flex cursor-pointer items-center gap-2.5 rounded-full border border-amber-400/65 bg-slate-950/88 px-4 py-2 text-xs font-semibold text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-950/75"
+          >
+            <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 shadow">
+              E
+            </kbd>
+            <span>{nearbyTrigger.promptLabel}</span>
+          </button>
         </div>
       )}
 
@@ -444,6 +567,15 @@ export const PlayerApp: React.FC = () => {
 
           {/* Action buttons */}
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-slate-700/60 bg-slate-950/60 p-2 backdrop-blur-sm">
+            {nearbyTrigger && !dialogue.active && (
+              <button
+                type="button"
+                onClick={() => engineRef.current?.interactWithNearbyTrigger()}
+                className="flex h-12 items-center justify-center rounded-xl border border-amber-400/70 bg-amber-500/25 px-3 text-xs font-bold text-amber-100 active:bg-amber-500/45"
+              >
+                Interactuar (E)
+              </button>
+            )}
             <button
               onPointerDown={() => pushVirtualInput({ run: true })}
               onPointerUp={() => pushVirtualInput({ run: false })}
@@ -664,6 +796,74 @@ export const PlayerApp: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showInventory && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-6 backdrop-blur-sm">
+          <div className="flex max-h-[75vh] w-full max-w-md flex-col rounded-2xl border border-amber-400/35 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-amber-300">Mochila ({totalItemCount})</h2>
+              <button
+                type="button"
+                onClick={() => setShowInventory(false)}
+                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+              >
+                Cerrar
+              </button>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1 text-xs">
+              {ownedItems.length === 0 ? (
+                <div className="py-6 text-center text-slate-400">Tu mochila está vacía.</div>
+              ) : (
+                ownedItems.map(({ id, qty, def }) => {
+                  const canUse = Boolean(
+                    def && (def.kind === "consumable" || (def.statEffects?.length ?? 0) > 0)
+                  );
+                  const kindLabel =
+                    def?.kind === "consumable"
+                      ? "Consumible"
+                      : def?.kind === "key"
+                        ? "Llave"
+                        : def?.kind === "equipment"
+                          ? "Equipo"
+                          : def?.kind === "material"
+                            ? "Material"
+                            : "Ítem";
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-semibold text-slate-100">
+                            {def?.name ?? id}
+                          </span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
+                            {kindLabel}
+                          </span>
+                          <span className="font-mono text-[10px] text-amber-300">×{qty}</span>
+                        </div>
+                        {def?.description && (
+                          <p className="mt-0.5 text-[10.5px] text-slate-400">{def.description}</p>
+                        )}
+                      </div>
+                      {canUse && (
+                        <button
+                          type="button"
+                          onClick={() => engineRef.current?.useInventoryItem(id)}
+                          className="cursor-pointer rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-300"
+                        >
+                          Usar
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

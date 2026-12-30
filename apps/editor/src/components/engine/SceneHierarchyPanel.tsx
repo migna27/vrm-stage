@@ -10,6 +10,7 @@ import {
   Film,
   Layers,
   Lightbulb,
+  MapPin,
   Plus,
   Search,
   Sparkles,
@@ -37,6 +38,7 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     selectedAttachmentId,
     selectedLightId,
     selectedColliderId,
+    selectedTriggerId,
     gizmoTargetKind,
     setActiveScene,
     addScene,
@@ -46,6 +48,7 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     setSelectedAttachmentId,
     setSelectedLightId,
     setSelectedColliderId,
+    setSelectedTriggerId,
     setGizmoTargetKind,
     setActiveTab,
     addCharacter,
@@ -55,6 +58,10 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     updateAttachment,
     removeAttachment,
     updateLighting,
+    addSceneTrigger,
+    updateSceneTrigger,
+    duplicateSceneTrigger,
+    removeSceneTrigger,
     setStatusMessage
   } = useProjectStore();
   const { syncResetCamera, focusSelected } = useEngine();
@@ -64,6 +71,7 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
   const [actorsOpen, setActorsOpen] = useState(true);
   const [lightsOpen, setLightsOpen] = useState(true);
   const [collidersOpen, setCollidersOpen] = useState(false);
+  const [triggersOpen, setTriggersOpen] = useState(true);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const q = filter.trim().toLowerCase();
@@ -81,6 +89,12 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
   );
   const filteredColliders = (activeScene.physics.colliders ?? []).filter(
     (col) => !q || col.name.toLowerCase().includes(q) || col.shape.toLowerCase().includes(q)
+  );
+  const filteredTriggers = (activeScene.triggers ?? []).filter(
+    (tr) =>
+      !q ||
+      tr.name.toLowerCase().includes(q) ||
+      (tr.promptLabel ?? "").toLowerCase().includes(q)
   );
 
   return (
@@ -540,6 +554,120 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
                       >
                         <Crosshair className="h-2.5 w-2.5" />
                       </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Triggers / Zonas 3D */}
+        <div>
+          <div className="flex items-center justify-between px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => setTriggersOpen((v) => !v)}
+              className="flex flex-1 cursor-pointer items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-200"
+            >
+              {triggersOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              <span>Triggers ({filteredTriggers.length})</span>
+            </button>
+            <button
+              type="button"
+              title="Añadir Trigger / Zona 3D"
+              aria-label="Añadir Trigger 3D"
+              onClick={() => {
+                addSceneTrigger();
+                setTriggersOpen(true);
+                setActiveTab("gameplay");
+              }}
+              className="cursor-pointer rounded p-0.5 text-emerald-400 hover:bg-slate-800 hover:text-emerald-200"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {triggersOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {filteredTriggers.length === 0 ? (
+                <div className="px-2 py-1 text-[10px] text-slate-500">Sin zonas trigger</div>
+              ) : (
+                filteredTriggers.map((tr) => {
+                  const isTrSelected =
+                    gizmoTargetKind === "trigger" && selectedTriggerId === tr.id;
+                  return (
+                    <div
+                      key={tr.id}
+                      className={`group flex items-center justify-between gap-1 rounded px-2 py-0.5 transition ${
+                        isTrSelected
+                          ? "bg-emerald-500/20 text-emerald-100 ring-1 ring-emerald-400/45"
+                          : "text-slate-300 hover:bg-slate-800/50"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTriggerId(tr.id);
+                          setGizmoTargetKind("trigger");
+                          setActiveTab("gameplay");
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                      >
+                        <MapPin
+                          className="h-3 w-3 shrink-0"
+                          style={{ color: tr.enabled ? tr.color || "#10b981" : "#475569" }}
+                        />
+                        <span className={`truncate ${!tr.enabled ? "opacity-50" : ""}`}>
+                          {tr.name}
+                        </span>
+                        <span className="ml-auto font-mono text-[8.5px] text-slate-500">
+                          {tr.kind === "interact" ? "E" : "⇄"}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          title="Enfocar trigger (F)"
+                          onClick={() => {
+                            setSelectedTriggerId(tr.id);
+                            setGizmoTargetKind("trigger");
+                            setTimeout(focusSelected, 10);
+                          }}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-emerald-200 group-hover:inline-flex"
+                        >
+                          <Crosshair className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={tr.enabled ? "Desactivar trigger" : "Activar trigger"}
+                          onClick={() =>
+                            updateSceneTrigger(tr.id, (prev) => ({
+                              ...prev,
+                              enabled: !prev.enabled
+                            }))
+                          }
+                          className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-slate-100"
+                        >
+                          {tr.enabled ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          title="Duplicar trigger"
+                          onClick={() => duplicateSceneTrigger(tr.id)}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-500 hover:text-emerald-300 group-hover:inline-flex"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar trigger"
+                          onClick={() => removeSceneTrigger(tr.id)}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-500 hover:text-rose-300 group-hover:inline-flex"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })

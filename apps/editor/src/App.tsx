@@ -18,6 +18,7 @@ import { EngineToolbar } from "./components/engine/EngineToolbar";
 import { SceneHierarchyPanel } from "./components/engine/SceneHierarchyPanel";
 import { BottomEngineDock } from "./components/engine/BottomEngineDock";
 import { ViewportOverlayControls } from "./components/engine/ViewportOverlayControls";
+import { InspectorTransformHeader } from "./components/engine/InspectorTransformHeader";
 import { EngineTutorialModal } from "./components/engine/EngineTutorialModal";
 import { EngineStatusBar } from "./components/engine/EngineStatusBar";
 import {
@@ -65,6 +66,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
     selectedAttachmentId,
     selectedLightId,
     selectedColliderId,
+    selectedTriggerId,
     isPlaying,
     fps,
     statusMessage,
@@ -113,7 +115,13 @@ const StudioShell: React.FC<StudioShellProps> = ({
     removeCharacter,
     updateCharacter,
     duplicateAttachment,
-    removeAttachment
+    updateAttachment,
+    removeAttachment,
+    updateDynamicLight,
+    updateCollider,
+    updateSceneTrigger,
+    duplicateSceneTrigger,
+    removeSceneTrigger
   } = useProjectStore();
 
   const {
@@ -122,11 +130,15 @@ const StudioShell: React.FC<StudioShellProps> = ({
     screenFade,
     videoOverlay,
     cinematicBanner,
+    runtimeVars,
     runtimeQuests,
+    runtimeInventory,
+    nearbyTrigger,
     notifications,
     renderStats,
     audioMuted,
     showColliderHelpers,
+    showTriggerHelpers,
     showGrid,
     saveSlots,
     togglePlay,
@@ -134,15 +146,19 @@ const StudioShell: React.FC<StudioShellProps> = ({
     toggleAiSimulation,
     resetGameplayState,
     applyQuickCamera,
+    snapCameraToView,
     focusSelected,
     captureThumbnail,
     setTalking,
     advanceDialogue,
     chooseDialogue,
     getDialogueBacklog,
+    interactWithNearbyTrigger,
+    useInventoryItem,
     syncResetCamera,
     toggleAudioMute,
     setShowColliderHelpers,
+    setShowTriggerHelpers,
     setShowGrid,
     playSfx,
     playVoiceBlip,
@@ -249,6 +265,10 @@ const StudioShell: React.FC<StudioShellProps> = ({
     gizmoTargetKind === "collider" && selectedColliderId
       ? activeScene?.physics.colliders.find((c) => c.id === selectedColliderId) ?? null
       : null;
+  const activeTrigger =
+    gizmoTargetKind === "trigger" && selectedTriggerId
+      ? activeScene?.triggers?.find((t) => t.id === selectedTriggerId) ?? null
+      : null;
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
   const activePanel = getPanelDescriptor(activeTab);
   const errorCount = consoleLogs.filter((l) => l.level === "error").length;
@@ -257,27 +277,48 @@ const StudioShell: React.FC<StudioShellProps> = ({
     ? `Luz › ${activeLight.name}`
     : activeCollider
       ? `Colisionador › ${activeCollider.name}`
-      : activeAttachment
-        ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
-        : activeChar?.name ?? "Ninguno";
+      : activeTrigger
+        ? `Trigger › ${activeTrigger.name}`
+        : activeAttachment
+          ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
+          : activeChar?.name ?? "Ninguno";
   const selectionPosition: [number, number, number] | null = activeLight
     ? activeLight.position
     : activeCollider
       ? activeCollider.position
-      : activeAttachment
-        ? activeAttachment.position
-        : activeChar?.position ?? null;
+      : activeTrigger
+        ? activeTrigger.position
+        : activeAttachment
+          ? activeAttachment.position
+          : activeChar?.position ?? null;
 
   const handleDuplicateSelected = useCallback(() => {
+    if (gizmoTargetKind === "trigger" && selectedTriggerId) {
+      duplicateSceneTrigger(selectedTriggerId);
+      return;
+    }
     if (!activeChar) return;
     if (gizmoTargetKind === "attachment" && selectedAttachmentId) {
       duplicateAttachment(activeChar.id, selectedAttachmentId);
     } else if (gizmoTargetKind === "character") {
       duplicateCharacter(activeChar.id);
     }
-  }, [activeChar, duplicateAttachment, duplicateCharacter, gizmoTargetKind, selectedAttachmentId]);
+  }, [
+    activeChar,
+    duplicateAttachment,
+    duplicateCharacter,
+    duplicateSceneTrigger,
+    gizmoTargetKind,
+    selectedAttachmentId,
+    selectedTriggerId
+  ]);
 
   const handleDeleteSelected = useCallback(() => {
+    if (gizmoTargetKind === "trigger" && selectedTriggerId) {
+      removeSceneTrigger(selectedTriggerId);
+      setStatusMessage("Trigger eliminado.");
+      return;
+    }
     if (!activeChar) return;
     if (gizmoTargetKind === "attachment" && selectedAttachmentId) {
       removeAttachment(activeChar.id, selectedAttachmentId);
@@ -293,7 +334,9 @@ const StudioShell: React.FC<StudioShellProps> = ({
     gizmoTargetKind,
     removeAttachment,
     removeCharacter,
+    removeSceneTrigger,
     selectedAttachmentId,
+    selectedTriggerId,
     setGizmoTargetKind,
     setStatusMessage
   ]);
@@ -507,7 +550,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
         canRedo={canRedo}
         undoLabel={undoLabel}
         redoLabel={redoLabel}
-        hasSelection={Boolean(activeChar || activeLight || activeCollider)}
+        hasSelection={Boolean(activeChar || activeLight || activeCollider || activeTrigger)}
         canRemoveScene={project.scenes.length > 1}
         gizmoSpace={gizmoSpace}
         gizmoSnapEnabled={gizmoSnapEnabled}
@@ -631,6 +674,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
                 gizmoSnapEnabled={gizmoSnapEnabled}
                 showGrid={showGrid}
                 showColliderHelpers={showColliderHelpers}
+                showTriggerHelpers={showTriggerHelpers}
                 showStats={layout.showViewportStats}
                 fps={fps}
                 renderStats={renderStats}
@@ -639,10 +683,12 @@ const StudioShell: React.FC<StudioShellProps> = ({
                 tutorialActive={tutorialOpen && tutorialAnchor === "viewport"}
                 onToggleGrid={handleToggleGrid}
                 onToggleColliders={() => setShowColliderHelpers(!showColliderHelpers)}
+                onToggleTriggers={() => setShowTriggerHelpers(!showTriggerHelpers)}
                 onToggleStats={() => updateLayout({ showViewportStats: !layout.showViewportStats })}
                 onSetCameraFov={setCameraFov}
                 onSetCameraSpeed={setCameraSpeed}
                 onFocusSelected={focusSelected}
+                onSnapCameraView={snapCameraToView}
                 onResetCamera={() => syncResetCamera(project)}
               />
             )}
@@ -676,7 +722,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
               </div>
             )}
 
-            {/* Playable Visual Novel + 3rd Person Overlay */}
+            {/* Playable Visual Novel + 3rd Person + RPG Overlay */}
             <VisualNovelOverlay
               dialogue={dialogueState}
               backlog={getDialogueBacklog()}
@@ -684,12 +730,18 @@ const StudioShell: React.FC<StudioShellProps> = ({
               videoOverlay={videoOverlay}
               controllerMode={currentMode}
               quests={runtimeQuests}
+              variables={runtimeVars}
+              items={project.items}
+              inventory={runtimeInventory}
+              nearbyTrigger={nearbyTrigger}
               notifications={notifications}
               showHud={isPlaying}
               onAdvance={advanceDialogue}
               onChoose={chooseDialogue}
               onTalkingChange={setTalking}
               onReturnToStage={toggleThirdPerson}
+              onInteractTrigger={interactWithNearbyTrigger}
+              onUseItem={useInventoryItem}
               onVoiceBlip={playVoiceBlip}
               onChoiceSfx={() => playSfx("select")}
               saveSlots={saveSlots}
@@ -755,6 +807,51 @@ const StudioShell: React.FC<StudioShellProps> = ({
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
+
+              {/* Fixed Contextual Transform Header */}
+              <InspectorTransformHeader
+                targetKind={gizmoTargetKind}
+                character={activeChar ?? null}
+                attachment={activeAttachment}
+                light={activeLight}
+                collider={activeCollider}
+                trigger={activeTrigger}
+                canDelete={
+                  gizmoTargetKind === "trigger"
+                    ? Boolean(activeTrigger)
+                    : gizmoTargetKind === "attachment"
+                      ? Boolean(activeAttachment)
+                      : gizmoTargetKind === "character"
+                        ? Boolean(activeChar && activeScene && activeScene.characters.length > 1)
+                        : false
+                }
+                onFocus={focusSelected}
+                onDuplicate={
+                  gizmoTargetKind === "character" ||
+                  gizmoTargetKind === "attachment" ||
+                  gizmoTargetKind === "trigger"
+                    ? handleDuplicateSelected
+                    : undefined
+                }
+                onDelete={handleDeleteSelected}
+                onUpdateCharacter={(updater) => {
+                  if (activeChar) updateCharacter(activeChar.id, updater);
+                }}
+                onUpdateAttachment={(updater) => {
+                  if (activeChar && activeAttachment) {
+                    updateAttachment(activeChar.id, activeAttachment.id, updater);
+                  }
+                }}
+                onUpdateLight={(updater) => {
+                  if (activeLight) updateDynamicLight(activeLight.id, updater);
+                }}
+                onUpdateCollider={(updater) => {
+                  if (activeCollider) updateCollider(activeCollider.id, updater);
+                }}
+                onUpdateTrigger={(updater) => {
+                  if (activeTrigger) updateSceneTrigger(activeTrigger.id, updater);
+                }}
+              />
 
               {/* Registry-driven Tabs */}
               <nav

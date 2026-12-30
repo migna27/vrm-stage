@@ -251,7 +251,7 @@ export function parseStoryDSL(
           });
         }
       } else if (cmd === "if") {
-        const m = /^([a-zA-Z0-9_]+)\s*(==|!=|>=|<=|>|<)\s*("[^"]*"|[^\s]+)\s+goto\s+([a-zA-Z0-9_-]+)(?:\s+else\s+([a-zA-Z0-9_-]+))?$/.exec(rest);
+        const m = /^([a-zA-Z0-9_:-]+)\s*(==|!=|>=|<=|>|<)\s*("[^"]*"|[^\s]+)\s+goto\s+([a-zA-Z0-9_-]+)(?:\s+else\s+([a-zA-Z0-9_-]+))?$/.exec(rest);
         if (!m) {
           errors.push({ line: lineNum, message: 'Sintaxis esperada: @if var == valor goto destino [else otro]' });
         } else {
@@ -265,6 +265,31 @@ export function parseStoryDSL(
             },
             trueNodeId: m[4],
             falseNodeId: m[5]
+          });
+        }
+      } else if (cmd === "give_item" || cmd === "remove_item") {
+        const tokens = rest.split(/\s+/).filter(Boolean);
+        const firstIsKv = tokens[0]?.includes("=");
+        const itemId = kv.id ?? kv.item ?? (firstIsKv ? undefined : tokens[0]);
+        const qtyRaw = kv.qty ?? (!firstIsKv && tokens[1] && !tokens[1].includes("=") ? tokens[1] : undefined);
+        const quantity = qtyRaw !== undefined ? Number(qtyRaw) : 1;
+        if (!itemId) {
+          errors.push({
+            line: lineNum,
+            message: `Sintaxis esperada: @${cmd} <itemId> [cantidad]`
+          });
+        } else if (!Number.isFinite(quantity) || quantity <= 0) {
+          errors.push({
+            line: lineNum,
+            message: `La cantidad en @${cmd} debe ser un número positivo.`
+          });
+        } else {
+          nodes.push({
+            id: nextId("item"),
+            type: "item",
+            action: cmd === "give_item" ? "give" : "remove",
+            itemId,
+            quantity: Math.round(quantity)
           });
         }
       } else if (cmd === "quest") {
@@ -397,7 +422,7 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   for (const node of graph.nodes) {
     const isCustomLabel =
       referencedTargets.has(node.id) ||
-      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene)_\d+$/.test(node.id);
+      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene|item)_\d+$/.test(node.id);
     if (isCustomLabel) {
       out.push("");
       out.push(`label ${node.id}:`);
@@ -474,6 +499,12 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
         } else {
           out.push(`@quest ${node.action} ${node.questId}`);
         }
+        break;
+      }
+      case "item": {
+        const cmd = node.action === "give" ? "@give_item" : "@remove_item";
+        const qty = node.quantity ?? 1;
+        out.push(qty !== 1 ? `${cmd} ${node.itemId} ${qty}` : `${cmd} ${node.itemId}`);
         break;
       }
       case "audio": {

@@ -17,6 +17,7 @@ export interface DialogueActionHandler {
   onCheckCondition?: (condition: ConditionExpr) => boolean;
   onMutateVariable?: (mutation: VariableMutation) => void;
   onQuestAction?: (node: Extract<DialogueNode, { type: "quest" }>) => void;
+  onItemAction?: (node: Extract<DialogueNode, { type: "item" }>) => void;
   onAudio?: (node: Extract<DialogueNode, { type: "audio" }>) => void;
   onChangeScene?: (node: Extract<DialogueNode, { type: "scene" }>) => void;
   onEnd?: (dialogueId?: string) => void;
@@ -189,6 +190,10 @@ export class DialogueRunner {
 
         case "quest":
           this.handler.onQuestAction?.(node);
+          break;
+
+        case "item":
+          this.handler.onItemAction?.(node);
           break;
 
         case "audio":

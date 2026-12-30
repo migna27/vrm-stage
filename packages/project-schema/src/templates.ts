@@ -124,7 +124,8 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
     scenes: [
       {
         ...commonScene,
-        characters: []
+        characters: [],
+        triggers: []
       }
     ],
     dialogues: [
@@ -144,6 +145,8 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
     variables: {},
     quests: [],
     events: [],
+    items: [],
+    startingInventory: {},
     stateMachines: [],
     neuralBehaviors: []
   };
@@ -234,6 +237,45 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
       nivel: 1,
       exp: 0
     };
+    baseProject.items = [
+      {
+        id: "pocion_vida",
+        name: "Poción de Vida",
+        description: "Restaura 30 puntos de salud (HP).",
+        kind: "consumable",
+        stackable: true,
+        maxStack: 99,
+        statEffects: [{ variable: "hp", op: "add", value: 30 }]
+      },
+      {
+        id: "llave_antigua",
+        name: "Llave Antigua",
+        description: "Llave especial para desbloquear zonas o eventos.",
+        kind: "key",
+        stackable: true,
+        maxStack: 10
+      }
+    ];
+    baseProject.startingInventory = {
+      pocion_vida: 2
+    };
+    baseProject.scenes[0].triggers = [
+      {
+        id: "trig_guia",
+        name: "Hablar con Guía",
+        enabled: true,
+        once: false,
+        kind: "interact",
+        position: [-1.4, 0, -1.0],
+        radius: 1.9,
+        promptLabel: "Hablar con el Guía",
+        color: "#f59e0b",
+        actions: [
+          { type: "complete_objective", questId: "quest_inicio", objectiveId: "obj_hablar_guia" },
+          { type: "start_dialogue", dialogueId: "main_story" }
+        ]
+      }
+    ];
     baseProject.quests = [
       {
         id: "quest_inicio",

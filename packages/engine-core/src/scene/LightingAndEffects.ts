@@ -10,6 +10,7 @@ import type {
   PostFxConfig,
   SceneCollider,
   SceneParticlePreset,
+  SceneTrigger,
   StagePresetId
 } from "@vrmstage/project-schema";
 import {
@@ -161,6 +162,8 @@ export class LightingAndEffects {
   private envGroup: THREE.Group;
   private colliderHelperGroup: THREE.Group;
   private colliderMeshes = new Map<string, THREE.Mesh>();
+  private triggerHelperGroup: THREE.Group;
+  private triggerMeshes = new Map<string, THREE.Group>();
   private showLightHelpers = false;
   private editorGrid: THREE.GridHelper;
   private loadedEnvAssetId: string | undefined;
@@ -239,6 +242,8 @@ export class LightingAndEffects {
     this.scene.add(this.dynamicLightGroup);
     this.colliderHelperGroup = new THREE.Group();
     this.scene.add(this.colliderHelperGroup);
+    this.triggerHelperGroup = new THREE.Group();
+    this.scene.add(this.triggerHelperGroup);
     this.editorGrid = new THREE.GridHelper(24, 24, "#38bdf8", "#334155");
     this.editorGrid.position.y = 0.006;
     const gridMaterials = Array.isArray(this.editorGrid.material)
@@ -792,6 +797,10 @@ export class LightingAndEffects {
     return this.colliderMeshes.get(colliderId) ?? null;
   }
 
+  getTriggerObject(triggerId: string): THREE.Object3D | null {
+    return this.triggerMeshes.get(triggerId) ?? null;
+  }
+
   getPickableLightHandles(): THREE.Object3D[] {
     if (!this.showLightHelpers) return [];
     const handles: THREE.Object3D[] = [];
@@ -805,6 +814,74 @@ export class LightingAndEffects {
   getPickableColliderHandles(): THREE.Object3D[] {
     if (!this.colliderHelperGroup.visible) return [];
     return Array.from(this.colliderMeshes.values());
+  }
+
+  getPickableTriggerHandles(): THREE.Object3D[] {
+    if (!this.triggerHelperGroup.visible) return [];
+    return Array.from(this.triggerMeshes.values());
+  }
+
+  syncTriggerHelpers(triggers: SceneTrigger[], visible: boolean): void {
+    this.clearGroup(this.triggerHelperGroup);
+    this.triggerMeshes.clear();
+    this.triggerHelperGroup.visible = visible;
+    if (!visible || triggers.length === 0) return;
+
+    for (const tr of triggers) {
+      const r = Math.max(0.3, tr.radius);
+      const color = tr.color || (tr.kind === "interact" ? "#f59e0b" : "#10b981");
+      const group = new THREE.Group();
+      group.position.set(tr.position[0], tr.position[1], tr.position[2]);
+      group.scale.set(r, 1, r);
+      group.name = `trigger_helper_${tr.id}`;
+      group.userData = { pickKind: "trigger", id: tr.id };
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.88, 1.0, 36),
+        new THREE.MeshBasicMaterial({
+          color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: tr.enabled ? 0.75 : 0.25,
+          depthWrite: false
+        })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.03;
+      ring.userData = { pickKind: "trigger", id: tr.id };
+      group.add(ring);
+
+      const cylinder = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.0, 1.0, 1.35, 24, 1, true),
+        new THREE.MeshBasicMaterial({
+          color,
+          wireframe: true,
+          transparent: true,
+          opacity: tr.enabled ? 0.35 : 0.14,
+          depthWrite: false
+        })
+      );
+      cylinder.position.y = 0.675;
+      cylinder.userData = { pickKind: "trigger", id: tr.id };
+      group.add(cylinder);
+
+      const beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.18, 0),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: tr.enabled ? 0.85 : 0.3,
+          depthWrite: false
+        })
+      );
+      beacon.position.y = 0.75;
+      beacon.scale.set(1 / r, 1, 1 / r);
+      beacon.userData = { pickKind: "trigger", id: tr.id };
+      group.add(beacon);
+
+      this.triggerHelperGroup.add(group);
+      this.triggerMeshes.set(tr.id, group);
+    }
   }
 
   syncColliderHelpers(colliders: SceneCollider[], visible: boolean): void {
@@ -859,6 +936,8 @@ export class LightingAndEffects {
     this.lightAnchors.clear();
     this.clearGroup(this.colliderHelperGroup);
     this.colliderMeshes.clear();
+    this.clearGroup(this.triggerHelperGroup);
+    this.triggerMeshes.clear();
     this.clearGroup(this.envGroup);
     this.editorGrid.geometry.dispose();
     const gridMat = this.editorGrid.material;

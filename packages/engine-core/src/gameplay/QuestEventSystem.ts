@@ -5,21 +5,27 @@ import type {
   GameAction,
   GameEventRule,
   GameVariableValue,
+  ItemDefinition,
   LightingPresetId,
   QuestDefinition,
   SceneParticlePreset,
+  SceneTrigger,
   ScreenFadeMode,
   SfxPresetId,
   VariableMutation,
   VRMStageProject
 } from "@vrmstage/project-schema";
+import type { NearbyTriggerInfo } from "../EventBus.js";
 import type { LoadedCharacterRuntime } from "../vrm/VrmCharacterManager.js";
 
 export function evaluateCondition(
   expr: ConditionExpr,
-  vars: Record<string, GameVariableValue>
+  vars: Record<string, GameVariableValue>,
+  inventory?: Record<string, number>
 ): boolean {
-  const actual = vars[expr.variable];
+  const actual = expr.variable.startsWith("item:")
+    ? (inventory?.[expr.variable.slice(5)] ?? 0)
+    : vars[expr.variable];
   const expected = expr.value;
   switch (expr.op) {
     case "==":
@@ -60,6 +66,8 @@ export function applyVariableMutation(
 export interface QuestEventCallbacks {
   onVariablesChanged: (vars: Record<string, GameVariableValue>) => void;
   onQuestsChanged: (quests: QuestDefinition[]) => void;
+  onInventoryChanged?: (inventory: Record<string, number>) => void;
+  onNearbyTriggerChanged?: (nearby: NearbyTriggerInfo | null) => void;
   onNotify: (message: string, kind: "info" | "quest" | "event") => void;
   onStartDialogue: (dialogueId: string, startNodeId?: string) => void;
   onPlayCinematic: (cinematicId: string) => void;
@@ -82,14 +90,18 @@ function cloneQuest(q: QuestDefinition): QuestDefinition {
 }
 
 /**
- * Runtime manager for Phase 2 variables, quests, objectives, and conditional event rules.
+ * Runtime manager for variables, quests, RPG items/inventory, 3D scene triggers, and conditional event rules.
  */
 export class QuestEventSystem {
   private variables: Record<string, GameVariableValue> = {};
   private quests: QuestDefinition[] = [];
   private events: GameEventRule[] = [];
+  private itemDefs: ItemDefinition[] = [];
+  private inventory: Record<string, number> = {};
   private firedOnceIds = new Set<string>();
   private proximityInside = new Set<string>();
+  private triggerInside = new Set<string>();
+  private activeNearbyTrigger: NearbyTriggerInfo | null = null;
   private callbacks: QuestEventCallbacks;
   private initialized = false;
 
@@ -105,22 +117,54 @@ export class QuestEventSystem {
     return this.quests.map(cloneQuest);
   }
 
-  exportState(): { variables: Record<string, GameVariableValue>; quests: QuestDefinition[] } {
+  getInventory(): Record<string, number> {
+    return { ...this.inventory };
+  }
+
+  getItemCount(itemId: string): number {
+    return this.inventory[itemId] ?? 0;
+  }
+
+  getActiveNearbyTrigger(): NearbyTriggerInfo | null {
+    return this.activeNearbyTrigger ? { ...this.activeNearbyTrigger } : null;
+  }
+
+  exportState(): {
+    variables: Record<string, GameVariableValue>;
+    quests: QuestDefinition[];
+    inventory: Record<string, number>;
+  } {
     return {
       variables: this.getVariables(),
-      quests: this.getQuests()
+      quests: this.getQuests(),
+      inventory: this.getInventory()
     };
   }
 
-  importState(state: { variables: Record<string, GameVariableValue>; quests: QuestDefinition[] }): void {
+  importState(state: {
+    variables: Record<string, GameVariableValue>;
+    quests: QuestDefinition[];
+    inventory?: Record<string, number>;
+  }): void {
     this.initialized = true;
     this.variables = { ...(state.variables ?? {}) };
     this.quests = (state.quests ?? []).map(cloneQuest);
+    this.inventory = {};
+    for (const [id, qty] of Object.entries(state.inventory ?? {})) {
+      if (Number.isFinite(qty) && qty > 0) {
+        this.inventory[id] = Math.floor(qty);
+      }
+    }
     this.callbacks.onVariablesChanged(this.getVariables());
     this.callbacks.onQuestsChanged(this.getQuests());
+    this.callbacks.onInventoryChanged?.(this.getInventory());
   }
 
   syncDefinitions(project: VRMStageProject, forceReset = false): void {
+    this.itemDefs = (project.items ?? []).map((item) => ({
+      ...item,
+      statEffects: item.statEffects ? item.statEffects.map((e) => ({ ...e })) : undefined
+    }));
     this.events = (project.events ?? []).map((e) => ({
       ...e,
       trigger: { ...e.trigger },
@@ -162,13 +206,26 @@ export class QuestEventSystem {
     this.evaluateBoundObjectives();
     this.callbacks.onVariablesChanged(this.getVariables());
     this.callbacks.onQuestsChanged(this.getQuests());
+    this.callbacks.onInventoryChanged?.(this.getInventory());
   }
 
   resetRuntime(project: VRMStageProject): void {
     this.initialized = true;
     this.firedOnceIds.clear();
     this.proximityInside.clear();
+    this.triggerInside.clear();
+    this.activeNearbyTrigger = null;
     this.variables = { ...(project.variables ?? {}) };
+    this.itemDefs = (project.items ?? []).map((item) => ({
+      ...item,
+      statEffects: item.statEffects ? item.statEffects.map((e) => ({ ...e })) : undefined
+    }));
+    this.inventory = {};
+    for (const [id, qty] of Object.entries(project.startingInventory ?? {})) {
+      if (Number.isFinite(qty) && qty > 0) {
+        this.inventory[id] = Math.floor(qty);
+      }
+    }
     this.quests = (project.quests ?? []).map((q) => {
       const cloned = cloneQuest(q);
       if (cloned.autoStart && cloned.status === "locked") {
@@ -186,6 +243,8 @@ export class QuestEventSystem {
     this.evaluateBoundObjectives();
     this.callbacks.onVariablesChanged(this.getVariables());
     this.callbacks.onQuestsChanged(this.getQuests());
+    this.callbacks.onInventoryChanged?.(this.getInventory());
+    this.callbacks.onNearbyTriggerChanged?.(null);
 
     for (const rule of this.events) {
       if (rule.trigger.type === "on_scene_start") {
@@ -195,7 +254,7 @@ export class QuestEventSystem {
   }
 
   checkCondition(expr: ConditionExpr): boolean {
-    return evaluateCondition(expr, this.variables);
+    return evaluateCondition(expr, this.variables, this.inventory);
   }
 
   mutateVariable(mut: VariableMutation): void {
@@ -212,6 +271,68 @@ export class QuestEventSystem {
         }
       }
     }
+  }
+
+  giveItem(itemId: string, quantity = 1, notify = true): void {
+    const qty = Math.max(1, Math.floor(quantity));
+    const def = this.itemDefs.find((i) => i.id === itemId);
+    const current = this.inventory[itemId] ?? 0;
+    const isStackable = def?.stackable ?? true;
+    const maxStack = def?.maxStack && def.maxStack > 0 ? def.maxStack : 99;
+    const next = isStackable ? Math.min(maxStack, current + qty) : 1;
+    this.inventory[itemId] = next;
+    this.callbacks.onInventoryChanged?.(this.getInventory());
+    if (notify) {
+      this.callbacks.onNotify(`+${next - current || qty} ${def?.name ?? itemId}`, "info");
+    }
+    this.evaluateBoundObjectives();
+  }
+
+  removeItem(itemId: string, quantity = 1, notify = false): boolean {
+    const qty = Math.max(1, Math.floor(quantity));
+    const current = this.inventory[itemId] ?? 0;
+    if (current < qty) return false;
+    const next = current - qty;
+    if (next <= 0) {
+      delete this.inventory[itemId];
+    } else {
+      this.inventory[itemId] = next;
+    }
+    this.callbacks.onInventoryChanged?.(this.getInventory());
+    if (notify) {
+      const def = this.itemDefs.find((i) => i.id === itemId);
+      this.callbacks.onNotify(`-${qty} ${def?.name ?? itemId}`, "info");
+    }
+    this.evaluateBoundObjectives();
+    return true;
+  }
+
+  useItem(itemId: string): boolean {
+    const current = this.inventory[itemId] ?? 0;
+    if (current <= 0) return false;
+    const def = this.itemDefs.find((i) => i.id === itemId);
+    if (!def) return false;
+    const hasEffects = Boolean(def.statEffects && def.statEffects.length > 0);
+    if (def.kind !== "consumable" && !hasEffects) return false;
+
+    for (const eff of def.statEffects ?? []) {
+      this.mutateVariable(eff);
+      if (eff.variable === "hp" && typeof this.variables.maxHp === "number") {
+        const clamped = Math.min(this.variables.maxHp, Math.max(0, Number(this.variables.hp ?? 0)));
+        if (clamped !== this.variables.hp) {
+          this.variables.hp = clamped;
+          this.callbacks.onVariablesChanged(this.getVariables());
+        }
+      }
+    }
+
+    if (def.kind === "consumable") {
+      this.removeItem(itemId, 1, false);
+    }
+
+    this.callbacks.onPlaySfx?.("magic_sparkle");
+    this.callbacks.onNotify(`Usado: ${def.name}`, "info");
+    return true;
   }
 
   startQuest(questId: string): void {
@@ -315,6 +436,85 @@ export class QuestEventSystem {
     }
   }
 
+  updateSceneTriggers(
+    triggers: SceneTrigger[],
+    playerChar: LoadedCharacterRuntime | undefined,
+    dialogueActive: boolean
+  ): void {
+    if (!playerChar) {
+      if (this.activeNearbyTrigger !== null) {
+        this.activeNearbyTrigger = null;
+        this.callbacks.onNearbyTriggerChanged?.(null);
+      }
+      return;
+    }
+
+    const px = playerChar.container.position.x;
+    const py = playerChar.container.position.y;
+    const pz = playerChar.container.position.z;
+
+    let closest: NearbyTriggerInfo | null = null;
+    for (const tr of triggers) {
+      if (!tr.enabled) continue;
+      const dist = Math.hypot(px - tr.position[0], py - tr.position[1], pz - tr.position[2]);
+      const inside = dist <= tr.radius;
+
+      if (tr.kind === "enter") {
+        const wasInside = this.triggerInside.has(tr.id);
+        if (inside && !wasInside) {
+          this.triggerInside.add(tr.id);
+          if (!(tr.once && this.firedOnceIds.has(tr.id))) {
+            if (tr.once) this.firedOnceIds.add(tr.id);
+            this.executeActions(tr.actions);
+          }
+        } else if (!inside && wasInside) {
+          this.triggerInside.delete(tr.id);
+        }
+      } else if (tr.kind === "interact") {
+        if (
+          !dialogueActive &&
+          inside &&
+          !(tr.once && this.firedOnceIds.has(tr.id)) &&
+          (!closest || dist < closest.distance)
+        ) {
+          closest = {
+            triggerId: tr.id,
+            name: tr.name,
+            promptLabel: tr.promptLabel?.trim() || tr.name,
+            distance: Number(dist.toFixed(2))
+          };
+        }
+      }
+    }
+
+    const prev = this.activeNearbyTrigger;
+    const changed =
+      prev?.triggerId !== closest?.triggerId ||
+      prev?.promptLabel !== closest?.promptLabel ||
+      prev?.name !== closest?.name;
+    this.activeNearbyTrigger = closest;
+    if (changed) {
+      this.callbacks.onNearbyTriggerChanged?.(closest ? { ...closest } : null);
+    }
+  }
+
+  interactWithNearbyTrigger(triggers: SceneTrigger[]): boolean {
+    if (!this.activeNearbyTrigger) return false;
+    const tr = triggers.find((item) => item.id === this.activeNearbyTrigger?.triggerId);
+    if (!tr || !tr.enabled) return false;
+    if (tr.once && this.firedOnceIds.has(tr.id)) return false;
+
+    if (tr.once) {
+      this.firedOnceIds.add(tr.id);
+      this.activeNearbyTrigger = null;
+      this.callbacks.onNearbyTriggerChanged?.(null);
+    }
+
+    this.callbacks.onPlaySfx?.("confirm");
+    this.executeActions(tr.actions);
+    return true;
+  }
+
   private evaluateBoundObjectives(): void {
     let anyChanged = false;
     for (const quest of this.quests) {
@@ -326,7 +526,8 @@ export class QuestEventSystem {
         if (
           evaluateCondition(
             { variable: obj.bindVariable, op: obj.bindOp, value: obj.bindValue },
-            this.variables
+            this.variables,
+            this.inventory
           )
         ) {
           obj.completed = true;
@@ -365,7 +566,9 @@ export class QuestEventSystem {
   private tryExecuteRule(rule: GameEventRule): void {
     if (!rule.enabled) return;
     if (rule.once && this.firedOnceIds.has(rule.id)) return;
-    const allPass = rule.conditions.every((c) => evaluateCondition(c, this.variables));
+    const allPass = rule.conditions.every((c) =>
+      evaluateCondition(c, this.variables, this.inventory)
+    );
     if (!allPass) return;
 
     if (rule.once) {
@@ -383,6 +586,12 @@ export class QuestEventSystem {
             op: action.op,
             value: action.value
           });
+          break;
+        case "give_item":
+          this.giveItem(action.itemId, action.quantity ?? 1, true);
+          break;
+        case "remove_item":
+          this.removeItem(action.itemId, action.quantity ?? 1, false);
           break;
         case "start_quest":
           this.startQuest(action.questId);

@@ -37,6 +37,8 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
       return "fuchsia";
     case "quest":
       return "amber";
+    case "item":
+      return "amber";
     case "audio":
       return "sky";
     case "scene":
@@ -97,6 +99,9 @@ export const DialogueHybridPanel: React.FC = () => {
       } else if (node.type === "quest") {
         title = `Misión`;
         subtitle = `${node.action}: ${node.questId}`;
+      } else if (node.type === "item") {
+        title = node.action === "give" ? "Dar Ítem" : "Quitar Ítem";
+        subtitle = `${node.itemId} ×${node.quantity ?? 1}`;
       } else if (node.type === "audio") {
         title = "Audio";
         subtitle = node.bgm ? `BGM: ${node.bgm}` : node.sfx ? `SFX: ${node.sfx}` : "Audio";
@@ -191,7 +196,7 @@ export const DialogueHybridPanel: React.FC = () => {
   };
 
   const addNode = (
-    kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest" | "audio" | "scene"
+    kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest" | "item" | "audio" | "scene"
   ) => {
     const id = `${kind}_${Date.now().toString(36)}`;
     const defaultChar = activeScene?.characters[0];
@@ -239,6 +244,14 @@ export const DialogueHybridPanel: React.FC = () => {
         action: q?.objectives?.[0] ? "complete_objective" : "start",
         questId: q?.id ?? "quest_explore",
         objectiveId: q?.objectives?.[0]?.id
+      };
+    } else if (kind === "item") {
+      node = {
+        id,
+        type: "item",
+        action: "give",
+        itemId: project.items?.[0]?.id ?? "pocion_vida",
+        quantity: 1
       };
     } else if (kind === "audio") {
       node = {
@@ -377,6 +390,12 @@ export const DialogueHybridPanel: React.FC = () => {
                   Misión: <strong>{selectedGraphNode.questId}</strong> ({selectedGraphNode.action})
                 </div>
               )}
+              {selectedGraphNode.type === "item" && (
+                <div className="text-slate-300">
+                  Ítem: <strong>{selectedGraphNode.itemId}</strong> ({selectedGraphNode.action === "give" ? "+" : "-"}
+                  {selectedGraphNode.quantity ?? 1})
+                </div>
+              )}
               {selectedGraphNode.type === "set_var" && (
                 <div className="text-slate-300">
                   {selectedGraphNode.variable} {selectedGraphNode.op} {String(selectedGraphNode.value)}
@@ -413,7 +432,7 @@ export const DialogueHybridPanel: React.FC = () => {
       {/* VISUAL BLOCK EDITOR */}
       {mode === "visual" && (
         <>
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
             <button className="studio-btn-primary" onClick={() => addNode("say")}>
               + Diálogo
             </button>
@@ -431,6 +450,9 @@ export const DialogueHybridPanel: React.FC = () => {
             </button>
             <button className="studio-btn" onClick={() => addNode("quest")}>
               + Misión
+            </button>
+            <button className="studio-btn" onClick={() => addNode("item")}>
+              + Ítem
             </button>
             <button className="studio-btn" onClick={() => addNode("audio")}>
               + Audio
@@ -613,6 +635,65 @@ export const DialogueHybridPanel: React.FC = () => {
                     {node.objectiveId && (
                       <span className="font-mono text-emerald-300"> · {node.objectiveId}</span>
                     )}
+                  </div>
+                )}
+                {node.type === "item" && (
+                  <div className="grid grid-cols-[100px_1fr_56px] gap-1.5">
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.action}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "item"
+                              ? { ...n, action: e.target.value as "give" | "remove" }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="give">Dar ítem</option>
+                      <option value="remove">Quitar ítem</option>
+                    </select>
+                    <div>
+                      <input
+                        className="studio-input font-mono text-[10px]"
+                        list={`dlg-items-${node.id}`}
+                        placeholder="item_id"
+                        value={node.itemId}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "item"
+                                ? { ...n, itemId: e.target.value }
+                                : n
+                            )
+                          )
+                        }
+                      />
+                      <datalist id={`dlg-items-${node.id}`}>
+                        {(project.items ?? []).map((it) => (
+                          <option key={it.id} value={it.id}>
+                            {it.name}
+                          </option>
+                        ))}
+                      </datalist>
+                    </div>
+                    <input
+                      type="number"
+                      min={1}
+                      className="studio-input font-mono text-[10px]"
+                      value={node.quantity ?? 1}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "item"
+                              ? { ...n, quantity: Math.max(1, Number(e.target.value) || 1) }
+                              : n
+                          )
+                        )
+                      }
+                    />
                   </div>
                 )}
                 {node.type === "audio" && (

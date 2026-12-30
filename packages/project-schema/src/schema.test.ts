@@ -344,5 +344,84 @@ Hana [happy]: "¡Escucha la música!"
     expect(rpg.variables?.hp).toBe(100);
     expect(rpg.quests?.length).toBe(1);
     expect(rpg.stateMachines?.length).toBe(1);
+    expect(rpg.items?.length).toBe(2);
+    expect(rpg.startingInventory?.pocion_vida).toBe(2);
+    expect(rpg.scenes[0].triggers?.length).toBe(1);
+    expect(rpg.scenes[0].triggers?.[0].kind).toBe("interact");
+  });
+
+  it("round-trips RPG item DSL directives and @if item:<id> conditions", () => {
+    const rpgDsl = `
+@give_item pocion_vida 2
+@remove_item pocion_vida
+@if item:llave_antigua >= 1 goto abierta else cerrada
+label abierta:
+Guía [happy]: "Puedes pasar."
+label cerrada:
+Guía [sad]: "Necesitas la llave."
+`;
+    const parsed = parseStoryDSL(rpgDsl, "rpg_dlg", "RPG DSL");
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.graph.nodes[0]).toMatchObject({
+      type: "item",
+      action: "give",
+      itemId: "pocion_vida",
+      quantity: 2
+    });
+    expect(parsed.graph.nodes[1]).toMatchObject({
+      type: "item",
+      action: "remove",
+      itemId: "pocion_vida",
+      quantity: 1
+    });
+    expect(parsed.graph.nodes[2]).toMatchObject({
+      type: "branch",
+      condition: { variable: "item:llave_antigua", op: ">=", value: 1 },
+      trueNodeId: "abierta",
+      falseNodeId: "cerrada"
+    });
+
+    const serialized = serializeStoryDSL(parsed.graph);
+    expect(serialized).toContain("@give_item pocion_vida 2");
+    expect(serialized).toContain("@remove_item pocion_vida");
+    expect(serialized).toContain("@if item:llave_antigua >= 1 goto abierta else cerrada");
+
+    const reparsed = parseStoryDSL(serialized, "rpg_dlg", "RPG DSL");
+    expect(reparsed.errors).toHaveLength(0);
+    expect(reparsed.graph.nodes).toHaveLength(parsed.graph.nodes.length);
+  });
+
+  it("warns on invalid scene trigger radius and missing itemId references", () => {
+    const project = createNewProject({ title: "RPG Check", genre: "rpg_3d" });
+    project.scenes[0].triggers?.push({
+      id: "bad_trig",
+      name: "Bad Trigger",
+      enabled: true,
+      kind: "enter",
+      position: [0, 0, 0],
+      radius: 0,
+      actions: [{ type: "give_item", itemId: "missing_trig_item", quantity: 1 }]
+    });
+    project.dialogues[0].nodes.push({
+      id: "bad_item_node",
+      type: "item",
+      action: "give",
+      itemId: "missing_dlg_item",
+      quantity: 1
+    });
+    project.events?.push({
+      id: "bad_item_ev",
+      name: "Bad Item Event",
+      enabled: true,
+      trigger: { type: "manual" },
+      conditions: [],
+      actions: [{ type: "remove_item", itemId: "missing_ev_item", quantity: 1 }]
+    });
+
+    const issues = validateProject(project);
+    expect(issues.some((i) => i.severity === "warning" && i.path.includes("bad_trig.radius"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_trig_item"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_dlg_item"))).toBe(true);
+    expect(issues.some((i) => i.severity === "warning" && i.message.includes("missing_ev_item"))).toBe(true);
   });
 });

@@ -1,9 +1,12 @@
 import React, { useRef, useState } from "react";
 import {
   Activity,
+  Backpack,
   BrainCircuit,
   CheckCircle2,
   Cpu,
+  Crosshair,
+  MapPin,
   Play,
   Plus,
   RotateCcw,
@@ -24,7 +27,9 @@ import {
   type GameAction,
   type GameEventTrigger,
   type GameVariableValue,
+  type ItemKind,
   type LightingPresetId,
+  type SceneTriggerKind,
   type TinyMlpPresetId
 } from "@vrmstage/project-schema";
 import { PROCEDURAL_ANIM_LIST } from "@vrmstage/engine-core";
@@ -66,17 +71,21 @@ export const GameplayAiPanel: React.FC = () => {
   const {
     runtimeVars,
     runtimeQuests,
+    runtimeInventory,
     fsmStates,
     neuralTelemetry,
     toggleAiSimulation,
     resetGameplayState,
     triggerEvent,
+    useInventoryItem,
+    focusSelected,
     forceFsmState
   } = useEngine();
 
   const {
     project,
     selectedCharacterId,
+    selectedTriggerId,
     aiSimulationActive,
     setProjectVariable,
     removeProjectVariable,
@@ -86,22 +95,36 @@ export const GameplayAiPanel: React.FC = () => {
     addEventRule,
     updateEventRule,
     removeEventRule,
+    addSceneTrigger,
+    updateSceneTrigger,
+    removeSceneTrigger,
+    setSelectedTriggerId,
+    setGizmoTargetKind,
+    addItem,
+    updateItem,
+    removeItem,
+    setStartingInventoryItem,
     upsertStateMachine,
     upsertNeuralBehavior,
     addAsset,
     setStatusMessage
   } = useProjectStore();
 
-  const [subTab, setSubTab] = useState<"quests" | "events" | "ai">("quests");
+  const [subTab, setSubTab] = useState<"quests" | "rpg" | "events" | "ai">("quests");
   const [newVarName, setNewVarName] = useState("");
   const [newVarVal, setNewVarVal] = useState("0");
   const [newQuestTitle, setNewQuestTitle] = useState("");
+  const [newItemName, setNewItemName] = useState("");
+  const [newItemKind, setNewItemKind] = useState<ItemKind>("consumable");
   const [newObjText, setNewObjText] = useState<Record<string, string>>({});
   const [showPytorchTip, setShowPytorchTip] = useState(false);
   const onnxInputRef = useRef<HTMLInputElement>(null);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const characters = activeScene?.characters ?? [];
+  const triggers = activeScene?.triggers ?? [];
+  const items = project.items ?? [];
+  const startingInventory = project.startingInventory ?? {};
   const targetCharId =
     characters.find((c) => c.id === selectedCharacterId)?.id ?? characters[0]?.id ?? "sora";
 
@@ -168,8 +191,9 @@ export const GameplayAiPanel: React.FC = () => {
         onChange={setSubTab}
         options={[
           { id: "quests", label: "Misiones", icon: <ScrollText className="h-3.5 w-3.5" /> },
+          { id: "rpg", label: "RPG", icon: <Backpack className="h-3.5 w-3.5" /> },
           { id: "events", label: "Eventos", icon: <Zap className="h-3.5 w-3.5" /> },
-          { id: "ai", label: "FSM / IA", icon: <BrainCircuit className="h-3.5 w-3.5" /> }
+          { id: "ai", label: "FSM/IA", icon: <BrainCircuit className="h-3.5 w-3.5" /> }
         ]}
       />
 
@@ -383,7 +407,585 @@ export const GameplayAiPanel: React.FC = () => {
         </div>
       )}
 
-      {/* SUBTAB 2: EVENTS */}
+      {/* SUBTAB 2: RPG (TRIGGERS 3D & ITEMS / INVENTORY) */}
+      {subTab === "rpg" && (
+        <div className="flex-1 space-y-3 overflow-y-auto pr-0.5 text-[11px]">
+          {/* Scene Triggers 3D */}
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<MapPin className="h-3.5 w-3.5" />}
+              title={`Triggers / Zonas 3D (${triggers.length})`}
+              accent="emerald"
+              right={
+                <button
+                  type="button"
+                  onClick={() => addSceneTrigger()}
+                  className="studio-btn py-0.5 px-2 text-[10px]"
+                >
+                  <Plus className="h-3 w-3 text-emerald-400" /> Zona
+                </button>
+              }
+            />
+
+            {triggers.length === 0 ? (
+              <p className="text-[10px] text-slate-500">
+                Sin zonas interactivas en esta escena. Añade un trigger para hablar con NPCs, recoger objetos o cambiar de escena.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {triggers.map((tr) => {
+                  const firstAct = tr.actions[0];
+                  const isSel = selectedTriggerId === tr.id;
+                  return (
+                    <div
+                      key={tr.id}
+                      className={`space-y-1.5 rounded-lg border p-2 ${
+                        isSel
+                          ? "border-emerald-400/60 bg-emerald-950/20"
+                          : "border-slate-800 bg-slate-950/70"
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={tr.enabled}
+                          onChange={(e) =>
+                            updateSceneTrigger(tr.id, (prev) => ({
+                              ...prev,
+                              enabled: e.target.checked
+                            }))
+                          }
+                          className="accent-emerald-400"
+                        />
+                        <input
+                          className="min-w-0 flex-1 bg-transparent text-[11px] font-semibold text-slate-100 outline-none"
+                          value={tr.name}
+                          onChange={(e) =>
+                            updateSceneTrigger(tr.id, (prev) => ({ ...prev, name: e.target.value }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          title="Seleccionar y enfocar en 3D"
+                          onClick={() => {
+                            setSelectedTriggerId(tr.id);
+                            setGizmoTargetKind("trigger");
+                            setTimeout(focusSelected, 10);
+                          }}
+                          className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                        >
+                          <Crosshair className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar trigger"
+                          onClick={() => removeSceneTrigger(tr.id)}
+                          className="cursor-pointer rounded p-1 text-slate-500 hover:text-rose-400"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                        <select
+                          className="studio-input"
+                          value={tr.kind}
+                          onChange={(e) =>
+                            updateSceneTrigger(tr.id, (prev) => ({
+                              ...prev,
+                              kind: e.target.value as SceneTriggerKind
+                            }))
+                          }
+                        >
+                          <option value="interact">Interactuar [E]</option>
+                          <option value="enter">Al entrar</option>
+                        </select>
+                        <input
+                          type="number"
+                          step={0.1}
+                          min={0.3}
+                          max={12}
+                          className="studio-input font-mono"
+                          title="Radio de la zona (m)"
+                          value={tr.radius}
+                          onChange={(e) =>
+                            updateSceneTrigger(tr.id, (prev) => ({
+                              ...prev,
+                              radius: Math.max(0.3, Number(e.target.value) || 0.3)
+                            }))
+                          }
+                        />
+                      </div>
+
+                      {tr.kind === "interact" && (
+                        <input
+                          className="studio-input text-[10px]"
+                          placeholder="Etiqueta [E], ej: Hablar con NPC"
+                          value={tr.promptLabel ?? ""}
+                          onChange={(e) =>
+                            updateSceneTrigger(tr.id, (prev) => ({
+                              ...prev,
+                              promptLabel: e.target.value
+                            }))
+                          }
+                        />
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                        <label className="flex cursor-pointer items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(tr.once)}
+                            onChange={(e) =>
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                once: e.target.checked
+                              }))
+                            }
+                            className="accent-emerald-400"
+                          />
+                          Solo 1 vez
+                        </label>
+                        <input
+                          type="color"
+                          aria-label="Color de la zona"
+                          value={tr.color || (tr.kind === "interact" ? "#f59e0b" : "#10b981")}
+                          onChange={(e) =>
+                            updateSceneTrigger(tr.id, (prev) => ({ ...prev, color: e.target.value }))
+                          }
+                          className="h-4 w-7 cursor-pointer rounded border border-slate-700 bg-transparent"
+                        />
+                      </div>
+
+                      <div className="space-y-1 border-t border-slate-800/80 pt-1.5">
+                        <select
+                          className="studio-input text-[10px]"
+                          value={firstAct?.type ?? "notify"}
+                          onChange={(e) => {
+                            const type = e.target.value as GameAction["type"];
+                            let nextAction: GameAction;
+                            if (type === "start_dialogue") {
+                              nextAction = {
+                                type,
+                                dialogueId: project.dialogues[0]?.id ?? "main_story"
+                              };
+                            } else if (type === "give_item") {
+                              nextAction = {
+                                type,
+                                itemId: items[0]?.id ?? "pocion_vida",
+                                quantity: 1
+                              };
+                            } else if (type === "remove_item") {
+                              nextAction = {
+                                type,
+                                itemId: items[0]?.id ?? "pocion_vida",
+                                quantity: 1
+                              };
+                            } else if (type === "change_scene") {
+                              nextAction = {
+                                type,
+                                sceneId: project.scenes[0]?.id ?? "scene_main",
+                                fade: "fade_black"
+                              };
+                            } else if (type === "complete_objective") {
+                              const q = quests[0];
+                              nextAction = {
+                                type,
+                                questId: q?.id ?? "quest_inicio",
+                                objectiveId: q?.objectives[0]?.id ?? "obj_1"
+                              };
+                            } else if (type === "play_cinematic") {
+                              nextAction = {
+                                type,
+                                cinematicId: project.cinematics[0]?.id ?? ""
+                              };
+                            } else if (type === "set_var") {
+                              nextAction = {
+                                type,
+                                variable: Object.keys(variables)[0] ?? "oro",
+                                op: "add",
+                                value: 10
+                              };
+                            } else {
+                              nextAction = { type: "notify", message: "¡Trigger activado!" };
+                            }
+                            updateSceneTrigger(tr.id, (prev) => ({
+                              ...prev,
+                              actions: [nextAction, ...prev.actions.slice(1)]
+                            }));
+                          }}
+                        >
+                          <option value="start_dialogue">Iniciar Diálogo</option>
+                          <option value="give_item">Dar Ítem RPG</option>
+                          <option value="remove_item">Quitar Ítem RPG</option>
+                          <option value="change_scene">Cambiar Escena</option>
+                          <option value="complete_objective">Completar Objetivo</option>
+                          <option value="set_var">Modificar Variable</option>
+                          <option value="play_cinematic">Reproducir Cinemática</option>
+                          <option value="notify">Mostrar Notificación</option>
+                        </select>
+
+                        {firstAct?.type === "start_dialogue" && (
+                          <select
+                            className="studio-input text-[10px]"
+                            value={firstAct.dialogueId}
+                            onChange={(e) =>
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                actions: [
+                                  { ...firstAct, dialogueId: e.target.value },
+                                  ...prev.actions.slice(1)
+                                ]
+                              }))
+                            }
+                          >
+                            {project.dialogues.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name} ({d.id})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {(firstAct?.type === "give_item" || firstAct?.type === "remove_item") && (
+                          <div className="grid grid-cols-[1fr_60px] gap-1">
+                            <input
+                              className="studio-input font-mono text-[10px]"
+                              list={`items-dl-${tr.id}`}
+                              value={firstAct.itemId}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, itemId: e.target.value },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            />
+                            <datalist id={`items-dl-${tr.id}`}>
+                              {items.map((it) => (
+                                <option key={it.id} value={it.id}>
+                                  {it.name}
+                                </option>
+                              ))}
+                            </datalist>
+                            <input
+                              type="number"
+                              min={1}
+                              className="studio-input font-mono text-[10px]"
+                              value={firstAct.quantity ?? 1}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, quantity: Math.max(1, Number(e.target.value) || 1) },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            />
+                          </div>
+                        )}
+                        {firstAct?.type === "change_scene" && (
+                          <select
+                            className="studio-input text-[10px]"
+                            value={firstAct.sceneId}
+                            onChange={(e) =>
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                actions: [
+                                  { ...firstAct, sceneId: e.target.value },
+                                  ...prev.actions.slice(1)
+                                ]
+                              }))
+                            }
+                          >
+                            {project.scenes.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name} ({s.id})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {firstAct?.type === "notify" && (
+                          <input
+                            className="studio-input text-[10px]"
+                            value={firstAct.message}
+                            onChange={(e) =>
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                actions: [
+                                  { type: "notify", message: e.target.value },
+                                  ...prev.actions.slice(1)
+                                ]
+                              }))
+                            }
+                          />
+                        )}
+                        {firstAct?.type === "set_var" && (
+                          <div className="grid grid-cols-[1fr_54px_60px] gap-1">
+                            <input
+                              className="studio-input font-mono text-[10px]"
+                              value={firstAct.variable}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, variable: e.target.value },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            />
+                            <select
+                              className="studio-input font-mono text-[10px]"
+                              value={firstAct.op}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, op: e.target.value as "set" | "add" | "toggle" },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            >
+                              <option value="add">+</option>
+                              <option value="set">=</option>
+                              <option value="toggle">!</option>
+                            </select>
+                            <input
+                              className="studio-input font-mono text-[10px]"
+                              value={String(firstAct.value)}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, value: parseInputScalar(e.target.value) },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </StudioCard>
+
+          {/* Items Database & Starting Inventory */}
+          <StudioCard>
+            <StudioSectionTitle
+              icon={<Backpack className="h-3.5 w-3.5" />}
+              title={`Ítems RPG (${items.length})`}
+              accent="amber"
+            />
+
+            <div className="space-y-2">
+              {items.map((item) => {
+                const liveQty = runtimeInventory[item.id] ?? 0;
+                const startQty = startingInventory[item.id] ?? 0;
+                const eff = item.statEffects?.[0];
+                return (
+                  <div
+                    key={item.id}
+                    className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        className="min-w-0 flex-1 bg-transparent text-[11px] font-semibold text-slate-100 outline-none"
+                        value={item.name}
+                        onChange={(e) =>
+                          updateItem(item.id, (prev) => ({ ...prev, name: e.target.value }))
+                        }
+                      />
+                      <span
+                        className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[9px] text-amber-200"
+                        title="Cantidad en vivo durante el playtest"
+                      >
+                        ×{liveQty}
+                      </span>
+                      {liveQty > 0 && (item.kind === "consumable" || (item.statEffects?.length ?? 0) > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => useInventoryItem(item.id)}
+                          className="cursor-pointer rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300 hover:bg-emerald-500/35"
+                        >
+                          Usar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.id)}
+                        className="cursor-pointer text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-[1fr_68px] gap-1.5 text-[10px]">
+                      <select
+                        className="studio-input"
+                        value={item.kind}
+                        onChange={(e) =>
+                          updateItem(item.id, (prev) => ({
+                            ...prev,
+                            kind: e.target.value as ItemKind
+                          }))
+                        }
+                      >
+                        <option value="consumable">Consumible</option>
+                        <option value="key">Llave</option>
+                        <option value="equipment">Equipo</option>
+                        <option value="material">Material</option>
+                      </select>
+                      <label className="flex items-center gap-1 rounded border border-slate-800 bg-slate-900 px-1.5 text-[9.5px] text-slate-400">
+                        Ini
+                        <input
+                          type="number"
+                          min={0}
+                          max={99}
+                          className="w-full bg-transparent text-right font-mono text-slate-100 outline-none"
+                          value={startQty}
+                          onChange={(e) =>
+                            setStartingInventoryItem(item.id, Number(e.target.value) || 0)
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <input
+                      className="studio-input text-[10px]"
+                      placeholder="Descripción del ítem..."
+                      value={item.description}
+                      onChange={(e) =>
+                        updateItem(item.id, (prev) => ({ ...prev, description: e.target.value }))
+                      }
+                    />
+
+                    {item.kind === "consumable" && (
+                      <div className="grid grid-cols-[1fr_54px_56px] gap-1 text-[10px]">
+                        <input
+                          className="studio-input font-mono"
+                          placeholder="var (ej: hp)"
+                          value={eff?.variable ?? "hp"}
+                          onChange={(e) =>
+                            updateItem(item.id, (prev) => ({
+                              ...prev,
+                              statEffects: [
+                                {
+                                  variable: e.target.value,
+                                  op: eff?.op ?? "add",
+                                  value: eff?.value ?? 20
+                                }
+                              ]
+                            }))
+                          }
+                        />
+                        <select
+                          className="studio-input font-mono"
+                          value={eff?.op ?? "add"}
+                          onChange={(e) =>
+                            updateItem(item.id, (prev) => ({
+                              ...prev,
+                              statEffects: [
+                                {
+                                  variable: eff?.variable ?? "hp",
+                                  op: e.target.value as "set" | "add" | "toggle",
+                                  value: eff?.value ?? 20
+                                }
+                              ]
+                            }))
+                          }
+                        >
+                          <option value="add">+</option>
+                          <option value="set">=</option>
+                        </select>
+                        <input
+                          type="number"
+                          className="studio-input font-mono"
+                          value={Number(eff?.value ?? 20)}
+                          onChange={(e) =>
+                            updateItem(item.id, (prev) => ({
+                              ...prev,
+                              statEffects: [
+                                {
+                                  variable: eff?.variable ?? "hp",
+                                  op: eff?.op ?? "add",
+                                  value: Number(e.target.value) || 0
+                                }
+                              ]
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+                    <div className="font-mono text-[8.5px] text-slate-500">
+                      ID: {item.id} · DSL: @give_item {item.id} · Cond: item:{item.id} &gt;= 1
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex gap-1.5 pt-1">
+              <input
+                className="studio-input flex-1"
+                placeholder="Nuevo ítem..."
+                value={newItemName}
+                onChange={(e) => setNewItemName(e.target.value)}
+              />
+              <select
+                className="studio-input w-24 text-[10px]"
+                value={newItemKind}
+                onChange={(e) => setNewItemKind(e.target.value as ItemKind)}
+              >
+                <option value="consumable">Consum.</option>
+                <option value="key">Llave</option>
+                <option value="equipment">Equipo</option>
+                <option value="material">Mat.</option>
+              </select>
+              <button
+                type="button"
+                className="studio-btn-primary shrink-0"
+                onClick={() => {
+                  const name = newItemName.trim();
+                  if (!name) return;
+                  const slug =
+                    name
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, "_")
+                      .replace(/^_|_$/g, "") || `item_${Date.now().toString(36)}`;
+                  const id = items.some((i) => i.id === slug)
+                    ? `${slug}_${Date.now().toString(36).slice(-3)}`
+                    : slug;
+                  addItem({
+                    id,
+                    name,
+                    description: "",
+                    kind: newItemKind,
+                    stackable: true,
+                    maxStack: 99,
+                    statEffects:
+                      newItemKind === "consumable"
+                        ? [{ variable: "hp", op: "add", value: 25 }]
+                        : undefined
+                  });
+                  setNewItemName("");
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </StudioCard>
+        </div>
+      )}
+
+      {/* SUBTAB 3: EVENTS */}
       {subTab === "events" && (
         <div className="flex-1 space-y-2.5 overflow-y-auto pr-0.5 text-[11px]">
           <button
@@ -578,6 +1180,14 @@ export const GameplayAiPanel: React.FC = () => {
                         nextAction = { type, characterId: targetCharId, animation: "wave", expression: "happy" };
                       } else if (type === "set_var") {
                         nextAction = { type, variable: "afinidad", op: "add", value: 1 };
+                      } else if (type === "give_item") {
+                        nextAction = { type, itemId: items[0]?.id ?? "pocion_vida", quantity: 1 };
+                      } else if (type === "remove_item") {
+                        nextAction = { type, itemId: items[0]?.id ?? "pocion_vida", quantity: 1 };
+                      } else if (type === "start_dialogue") {
+                        nextAction = { type, dialogueId: project.dialogues[0]?.id ?? "main_story" };
+                      } else if (type === "change_scene") {
+                        nextAction = { type, sceneId: project.scenes[0]?.id ?? "scene_main", fade: "fade_black" };
                       } else {
                         nextAction = { type: "notify", message: "¡Evento ejecutado!" };
                       }
@@ -588,6 +1198,10 @@ export const GameplayAiPanel: React.FC = () => {
                     }}
                   >
                     <option value="notify">Mostrar Notificación</option>
+                    <option value="start_dialogue">Iniciar Diálogo</option>
+                    <option value="give_item">Dar Ítem RPG</option>
+                    <option value="remove_item">Quitar Ítem RPG</option>
+                    <option value="change_scene">Cambiar Escena</option>
                     <option value="set_light">Cambiar Iluminación</option>
                     <option value="set_particles">Cambiar Partículas</option>
                     <option value="set_anim">Animación de Personaje</option>
@@ -606,6 +1220,80 @@ export const GameplayAiPanel: React.FC = () => {
                         }))
                       }
                     />
+                  )}
+                  {(firstAction?.type === "give_item" || firstAction?.type === "remove_item") && (
+                    <div className="grid grid-cols-[1fr_60px] gap-1">
+                      <input
+                        className="studio-input font-mono text-[10px]"
+                        value={firstAction.itemId}
+                        onChange={(e) =>
+                          updateEventRule(rule.id, (r) => ({
+                            ...r,
+                            actions: [
+                              { ...firstAction, itemId: e.target.value },
+                              ...r.actions.slice(1)
+                            ]
+                          }))
+                        }
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        className="studio-input font-mono text-[10px]"
+                        value={firstAction.quantity ?? 1}
+                        onChange={(e) =>
+                          updateEventRule(rule.id, (r) => ({
+                            ...r,
+                            actions: [
+                              { ...firstAction, quantity: Math.max(1, Number(e.target.value) || 1) },
+                              ...r.actions.slice(1)
+                            ]
+                          }))
+                        }
+                      />
+                    </div>
+                  )}
+                  {firstAction?.type === "start_dialogue" && (
+                    <select
+                      className="studio-input text-[10px]"
+                      value={firstAction.dialogueId}
+                      onChange={(e) =>
+                        updateEventRule(rule.id, (r) => ({
+                          ...r,
+                          actions: [
+                            { ...firstAction, dialogueId: e.target.value },
+                            ...r.actions.slice(1)
+                          ]
+                        }))
+                      }
+                    >
+                      {project.dialogues.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.id})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {firstAction?.type === "change_scene" && (
+                    <select
+                      className="studio-input text-[10px]"
+                      value={firstAction.sceneId}
+                      onChange={(e) =>
+                        updateEventRule(rule.id, (r) => ({
+                          ...r,
+                          actions: [
+                            { ...firstAction, sceneId: e.target.value },
+                            ...r.actions.slice(1)
+                          ]
+                        }))
+                      }
+                    >
+                      {project.scenes.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.id})
+                        </option>
+                      ))}
+                    </select>
                   )}
                   {firstAction?.type === "set_light" && (
                     <select

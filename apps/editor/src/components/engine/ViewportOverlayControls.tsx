@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Activity, Box, Camera, Crosshair, Grid3x3, RotateCcw } from "lucide-react";
-import type { RenderStats } from "@vrmstage/engine-core";
+import { Activity, Box, Camera, Crosshair, Grid3x3, MapPin, RotateCcw } from "lucide-react";
+import type { CameraAxisView, RenderStats } from "@vrmstage/engine-core";
 import type { EditorGizmoMode, EditorGizmoSpace } from "../../store/useProjectStore";
+import { ViewportAxisGizmo } from "./ViewportAxisGizmo";
 
 export interface ViewportOverlayControlsProps {
   sceneName: string;
@@ -12,6 +13,7 @@ export interface ViewportOverlayControlsProps {
   gizmoSnapEnabled: boolean;
   showGrid: boolean;
   showColliderHelpers: boolean;
+  showTriggerHelpers: boolean;
   showStats: boolean;
   fps: number;
   renderStats: RenderStats | null;
@@ -20,10 +22,12 @@ export interface ViewportOverlayControlsProps {
   tutorialActive: boolean;
   onToggleGrid: () => void;
   onToggleColliders: () => void;
+  onToggleTriggers: () => void;
   onToggleStats: () => void;
   onSetCameraFov: (fov: number) => void;
   onSetCameraSpeed: (speed: number) => void;
   onFocusSelected: () => void;
+  onSnapCameraView: (view: CameraAxisView) => void;
   onResetCamera: () => void;
 }
 
@@ -43,6 +47,7 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
   gizmoSnapEnabled,
   showGrid,
   showColliderHelpers,
+  showTriggerHelpers,
   showStats,
   fps,
   renderStats,
@@ -51,10 +56,12 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
   tutorialActive,
   onToggleGrid,
   onToggleColliders,
+  onToggleTriggers,
   onToggleStats,
   onSetCameraFov,
   onSetCameraSpeed,
   onFocusSelected,
+  onSnapCameraView,
   onResetCamera
 }) => {
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -120,6 +127,17 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
         >
           <Box className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="hidden md:inline">Colis.</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={showTriggerHelpers}
+          title="Mostrar u ocultar zonas Trigger 3D"
+          onClick={onToggleTriggers}
+          className="engine-tool-btn px-1.5 text-[10px]"
+        >
+          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden md:inline">Triggers</span>
         </button>
 
         <button
@@ -221,6 +239,9 @@ export const ViewportOverlayControls: React.FC<ViewportOverlayControlsProps> = (
           )}
         </div>
       </div>
+
+      {/* Interactive 3D Axis Orientation Gizmo (ViewCube) */}
+      <ViewportAxisGizmo onSnapView={onSnapCameraView} onResetCamera={onResetCamera} />
 
       {/* Bottom-right: GPU Telemetry HUD */}
       {showStats && (

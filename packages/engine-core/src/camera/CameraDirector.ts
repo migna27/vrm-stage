@@ -3,6 +3,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CameraEasing, CameraShot, Vec3 } from "@vrmstage/project-schema";
 import type { LoadedCharacterRuntime } from "../vrm/VrmCharacterManager.js";
 
+export type CameraAxisView = "front" | "back" | "left" | "right" | "top" | "iso";
+
 interface ActiveTransition {
   fromPos: THREE.Vector3;
   toPos: THREE.Vector3;
@@ -78,6 +80,45 @@ export class CameraDirector {
         preset: "custom",
         position: [destination.x, destination.y, destination.z],
         target: [point.x, point.y, point.z],
+        fov: this.camera.fov
+      },
+      undefined,
+      durationSec,
+      "easeInOut"
+    );
+  }
+
+  snapToAxisView(view: CameraAxisView, durationSec = 0.35): void {
+    const target = this.controls.target.clone();
+    const dist = Math.min(12, Math.max(1.2, this.camera.position.distanceTo(target)));
+    const dir = new THREE.Vector3();
+    switch (view) {
+      case "front":
+        dir.set(0, 0.14, 1);
+        break;
+      case "back":
+        dir.set(0, 0.14, -1);
+        break;
+      case "right":
+        dir.set(1, 0.14, 0);
+        break;
+      case "left":
+        dir.set(-1, 0.14, 0);
+        break;
+      case "top":
+        dir.set(0, 0.995, 0.1);
+        break;
+      case "iso":
+        dir.set(0.65, 0.45, 0.65);
+        break;
+    }
+    dir.normalize();
+    const destination = target.clone().addScaledVector(dir, dist);
+    this.transitionTo(
+      {
+        preset: "custom",
+        position: [destination.x, destination.y, destination.z],
+        target: [target.x, target.y, target.z],
         fov: this.camera.fov
       },
       undefined,

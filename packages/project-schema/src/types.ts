@@ -420,8 +420,38 @@ export type GameEventTrigger =
   | { type: "on_fsm_state"; characterId: string; stateId: string }
   | { type: "manual" };
 
+export type ItemKind = "consumable" | "key" | "equipment" | "material";
+
+export interface ItemDefinition {
+  id: string;
+  name: string;
+  description: string;
+  kind: ItemKind;
+  icon?: string;
+  stackable?: boolean;
+  maxStack?: number;
+  statEffects?: VariableMutation[];
+}
+
+export type SceneTriggerKind = "interact" | "enter";
+
+export interface SceneTrigger {
+  id: string;
+  name: string;
+  enabled: boolean;
+  once?: boolean;
+  kind: SceneTriggerKind;
+  position: Vec3;
+  radius: number;
+  promptLabel?: string;
+  color?: string;
+  actions: GameAction[];
+}
+
 export type GameAction =
   | { type: "set_var"; variable: string; op: "set" | "add" | "toggle"; value: GameVariableValue }
+  | { type: "give_item"; itemId: string; quantity?: number }
+  | { type: "remove_item"; itemId: string; quantity?: number }
   | { type: "start_quest"; questId: string }
   | { type: "complete_objective"; questId: string; objectiveId: string }
   | { type: "complete_quest"; questId: string }
@@ -615,6 +645,13 @@ export type DialogueNode =
     }
   | {
       id: string;
+      type: "item";
+      action: "give" | "remove";
+      itemId: string;
+      quantity?: number;
+    }
+  | {
+      id: string;
       type: "audio";
       bgm?: BgmPresetId;
       sfx?: SfxPresetId;
@@ -647,6 +684,7 @@ export interface SaveSlotData {
   dialogueNodeIndex?: number;
   variables: Record<string, GameVariableValue>;
   quests: QuestDefinition[];
+  inventory?: Record<string, number>;
   characterStates: SaveSlotCharacterState[];
 }
 
@@ -667,6 +705,7 @@ export interface SceneDefinition {
   postFx: PostFxConfig;
   sceneParticles: SceneParticlePreset;
   physics: PhysicsWorldConfig;
+  triggers?: SceneTrigger[];
   audio?: SceneAudioConfig;
   initialCamera: CameraShot;
   activeDialogueId: string;
@@ -698,6 +737,8 @@ export interface VRMStageProject {
   variables?: Record<string, GameVariableValue>;
   quests?: QuestDefinition[];
   events?: GameEventRule[];
+  items?: ItemDefinition[];
+  startingInventory?: Record<string, number>;
   stateMachines?: StateMachineDefinition[];
   neuralBehaviors?: NeuralBehaviorConfig[];
 }

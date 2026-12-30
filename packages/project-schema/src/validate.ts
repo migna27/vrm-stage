@@ -1,4 +1,4 @@
-import type { VRMStageProject } from "./types.js";
+import type { GameAction, VRMStageProject } from "./types.js";
 
 export interface ValidationIssue {
   path: string;
@@ -38,6 +38,55 @@ export function validateProject(project: unknown): ValidationIssue[] {
   const dialogueIds = new Set((p.dialogues ?? []).map((d) => d.id));
   const cinematicIds = new Set((p.cinematics ?? []).map((c) => c.id));
   const questIds = new Set((p.quests ?? []).map((q) => q.id));
+  const itemIds = new Set((p.items ?? []).map((i) => i.id));
+
+  const validateActions = (actions: GameAction[] | undefined, basePath: string) => {
+    for (const action of actions ?? []) {
+      if (action.type === "change_scene" && !sceneIds.has(action.sceneId)) {
+        issues.push({
+          path: basePath,
+          severity: "error",
+          message: `La acción change_scene apunta a la escena inexistente '${action.sceneId}'.`
+        });
+      }
+      if (action.type === "start_dialogue" && !dialogueIds.has(action.dialogueId)) {
+        issues.push({
+          path: basePath,
+          severity: "error",
+          message: `La acción start_dialogue apunta al diálogo inexistente '${action.dialogueId}'.`
+        });
+      }
+      if (action.type === "play_cinematic" && !cinematicIds.has(action.cinematicId)) {
+        issues.push({
+          path: basePath,
+          severity: "error",
+          message: `La acción play_cinematic apunta a la cinemática inexistente '${action.cinematicId}'.`
+        });
+      }
+      if (
+        (action.type === "start_quest" ||
+          action.type === "complete_objective" ||
+          action.type === "complete_quest") &&
+        !questIds.has(action.questId)
+      ) {
+        issues.push({
+          path: basePath,
+          severity: "error",
+          message: `La acción ${action.type} apunta a la misión inexistente '${action.questId}'.`
+        });
+      }
+      if (
+        (action.type === "give_item" || action.type === "remove_item") &&
+        !itemIds.has(action.itemId)
+      ) {
+        issues.push({
+          path: basePath,
+          severity: "warning",
+          message: `La acción ${action.type} referencia un ítem inexistente: '${action.itemId}'.`
+        });
+      }
+    }
+  };
 
   for (const scene of p.scenes ?? []) {
     if (scene.environmentAssetId && !assetIds.has(scene.environmentAssetId)) {
@@ -66,6 +115,16 @@ export function validateProject(project: unknown): ValidationIssue[] {
           message: `El colisionador '${col.name}' tiene dimensiones inválidas (deben ser > 0).`
         });
       }
+    }
+    for (const tr of scene.triggers ?? []) {
+      if (!Number.isFinite(tr.radius) || tr.radius <= 0) {
+        issues.push({
+          path: `$.scenes.${scene.id}.triggers.${tr.id}.radius`,
+          severity: "warning",
+          message: `El trigger '${tr.name}' tiene un radio inválido (debe ser > 0).`
+        });
+      }
+      validateActions(tr.actions, `$.scenes.${scene.id}.triggers.${tr.id}.actions`);
     }
     for (const char of scene.characters ?? []) {
       if (char.assetId !== "builtin:demo-humanoid" && !assetIds.has(char.assetId)) {
@@ -135,6 +194,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
           path: `$.dialogues.${dlg.id}.${node.id}.questId`,
           severity: "error",
           message: `La misión '${node.questId}' no existe en quests.`
+        });
+      }
+      if (node.type === "item" && !itemIds.has(node.itemId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.itemId`,
+          severity: "warning",
+          message: `El ítem '${node.itemId}' no existe en items.`
         });
       }
       if (node.type === "play_cinematic" && !cinematicIds.has(node.cinematicId)) {
@@ -209,41 +275,7 @@ export function validateProject(project: unknown): ValidationIssue[] {
   }
 
   for (const ev of p.events ?? []) {
-    for (const action of ev.actions ?? []) {
-      if (action.type === "change_scene" && !sceneIds.has(action.sceneId)) {
-        issues.push({
-          path: `$.events.${ev.id}.actions`,
-          severity: "error",
-          message: `La acción change_scene apunta a la escena inexistente '${action.sceneId}'.`
-        });
-      }
-      if (action.type === "start_dialogue" && !dialogueIds.has(action.dialogueId)) {
-        issues.push({
-          path: `$.events.${ev.id}.actions`,
-          severity: "error",
-          message: `La acción start_dialogue apunta al diálogo inexistente '${action.dialogueId}'.`
-        });
-      }
-      if (action.type === "play_cinematic" && !cinematicIds.has(action.cinematicId)) {
-        issues.push({
-          path: `$.events.${ev.id}.actions`,
-          severity: "error",
-          message: `La acción play_cinematic apunta a la cinemática inexistente '${action.cinematicId}'.`
-        });
-      }
-      if (
-        (action.type === "start_quest" ||
-          action.type === "complete_objective" ||
-          action.type === "complete_quest") &&
-        !questIds.has(action.questId)
-      ) {
-        issues.push({
-          path: `$.events.${ev.id}.actions`,
-          severity: "error",
-          message: `La acción ${action.type} apunta a la misión inexistente '${action.questId}'.`
-        });
-      }
-    }
+    validateActions(ev.actions, `$.events.${ev.id}.actions`);
   }
 
   for (const fsm of p.stateMachines ?? []) {

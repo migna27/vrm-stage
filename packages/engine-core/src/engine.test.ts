@@ -873,7 +873,160 @@ describe("@vrmstage/engine-core", () => {
     gizmo.attach({ kind: "collider", colliderId: "col_1" }, colliderMesh);
     expect(gizmo.getTarget()).toEqual({ kind: "collider", colliderId: "col_1" });
 
+    // Trigger target attaches and falls back to translate when rotate is requested
+    const triggerGroup = new THREE.Group();
+    scene.add(triggerGroup);
+    gizmo.setMode("rotate");
+    gizmo.attach({ kind: "trigger", triggerId: "trig_1" }, triggerGroup);
+    expect(gizmo.getTarget()).toEqual({ kind: "trigger", triggerId: "trig_1" });
+
+    // Camera axis snap preserves target and distance while aligning to requested axis
+    const targetBefore = director.controls.target.clone();
+    const distBefore = director.camera.position.distanceTo(targetBefore);
+    director.snapToAxisView("front", 0);
+    expect(director.controls.target.distanceTo(targetBefore)).toBeCloseTo(0, 3);
+    expect(director.camera.position.distanceTo(targetBefore)).toBeCloseTo(distBefore, 2);
+    expect(director.camera.position.z).toBeGreaterThan(targetBefore.z);
+
+    director.snapToAxisView("top", 0);
+    expect(director.camera.position.y).toBeGreaterThan(targetBefore.y + distBefore * 0.85);
+
+    director.snapToAxisView("right", 0);
+    expect(director.camera.position.x).toBeGreaterThan(targetBefore.x + distBefore * 0.85);
+
     gizmo.dispose();
     director.dispose();
+  });
+
+  it("supports RPG inventory, item usage HP clamping, item:<id> conditions, and 3D SceneTriggers", () => {
+    const project = createSampleProject();
+    project.variables = { hp: 85, maxHp: 100 };
+    project.items = [
+      {
+        id: "pocion",
+        name: "Poción",
+        description: "Cura 30 HP",
+        kind: "consumable",
+        stackable: true,
+        maxStack: 10,
+        statEffects: [{ variable: "hp", op: "add", value: 30 }]
+      },
+      {
+        id: "llave",
+        name: "Llave",
+        description: "Abre la puerta",
+        kind: "key"
+      }
+    ];
+    project.startingInventory = { pocion: 1 };
+
+    const inventoryEvents: Record<string, number>[] = [];
+    const nearbyEvents: (string | null)[] = [];
+    const notifications: string[] = [];
+    const dialogueStarts: string[] = [];
+
+    const sys = new QuestEventSystem({
+      onVariablesChanged: vi.fn(),
+      onQuestsChanged: vi.fn(),
+      onInventoryChanged: (inv) => inventoryEvents.push(inv),
+      onNearbyTriggerChanged: (near) => nearbyEvents.push(near?.triggerId ?? null),
+      onNotify: (msg) => notifications.push(msg),
+      onStartDialogue: (id) => dialogueStarts.push(id),
+      onPlayCinematic: vi.fn(),
+      onSetLight: vi.fn(),
+      onSetParticles: vi.fn(),
+      onSetAnim: vi.fn(),
+      onSetFsmState: vi.fn()
+    });
+
+    sys.resetRuntime(project);
+    expect(sys.getItemCount("pocion")).toBe(1);
+    expect(sys.checkCondition({ variable: "item:pocion", op: ">=", value: 1 })).toBe(true);
+    expect(sys.checkCondition({ variable: "item:llave", op: ">=", value: 1 })).toBe(false);
+
+    // Give and use consumable (clamps hp 85 + 30 -> 100 maxHp)
+    sys.giveItem("llave", 1);
+    expect(sys.checkCondition({ variable: "item:llave", op: "==", value: 1 })).toBe(true);
+    expect(sys.useItem("pocion")).toBe(true);
+    expect(sys.getVariables().hp).toBe(100);
+    expect(sys.getItemCount("pocion")).toBe(0);
+
+    // Export / import state preserves inventory
+    sys.giveItem("pocion", 3);
+    const snapshot = sys.exportState();
+    expect(snapshot.inventory.pocion).toBe(3);
+    sys.removeItem("pocion", 2);
+    expect(sys.getItemCount("pocion")).toBe(1);
+    sys.importState(snapshot);
+    expect(sys.getItemCount("pocion")).toBe(3);
+
+    // Test SceneTrigger enter (once) and interact
+    const triggers = [
+      {
+        id: "t_enter",
+        name: "Zona Entrada",
+        enabled: true,
+        once: true,
+        kind: "enter" as const,
+        position: [0, 0, 0] as [number, number, number],
+        radius: 1.5,
+        actions: [{ type: "notify" as const, message: "ENTERED_ONCE" }]
+      },
+      {
+        id: "t_talk",
+        name: "NPC",
+        enabled: true,
+        once: false,
+        kind: "interact" as const,
+        position: [0, 0, 0] as [number, number, number],
+        radius: 2.0,
+        promptLabel: "Hablar",
+        actions: [{ type: "start_dialogue" as const, dialogueId: "main_story" }]
+      }
+    ];
+    const playerContainer = new THREE.Group();
+    playerContainer.position.set(0.5, 0, 0);
+    const playerRt = { id: "player", container: playerContainer } as unknown as LoadedCharacterRuntime;
+
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(notifications.filter((m) => m === "ENTERED_ONCE")).toHaveLength(1);
+    expect(sys.getActiveNearbyTrigger()?.triggerId).toBe("t_talk");
+    expect(sys.interactWithNearbyTrigger(triggers)).toBe(true);
+    expect(dialogueStarts).toEqual(["main_story"]);
+
+    // Leaving and re-entering should NOT re-fire once=true enter trigger
+    playerContainer.position.set(10, 0, 0);
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(sys.getActiveNearbyTrigger()).toBeNull();
+    playerContainer.position.set(0.2, 0, 0);
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(notifications.filter((m) => m === "ENTERED_ONCE")).toHaveLength(1);
+    expect(inventoryEvents.length).toBeGreaterThanOrEqual(4);
+    expect(nearbyEvents).toContain("t_talk");
+    expect(nearbyEvents).toContain(null);
+  });
+
+  it("executes DialogueRunner item nodes (give and remove)", () => {
+    const itemCalls: string[] = [];
+    const runner = new DialogueRunner({
+      onDisplay: vi.fn(),
+      onCamera: vi.fn(),
+      onAnim: vi.fn(),
+      onEffect: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSwitchMode: vi.fn(),
+      onItemAction: (n) => itemCalls.push(`${n.action}:${n.itemId}:${n.quantity ?? 1}`)
+    });
+
+    runner.start({
+      id: "dlg_items",
+      name: "Items Test",
+      nodes: [
+        { id: "i1", type: "item", action: "give", itemId: "pocion_vida", quantity: 2 },
+        { id: "i2", type: "item", action: "remove", itemId: "pocion_vida", quantity: 1 }
+      ]
+    });
+
+    expect(itemCalls).toEqual(["give:pocion_vida:2", "remove:pocion_vida:1"]);
   });
 });

@@ -15,6 +15,7 @@ import {
   type DialogueGraph,
   type GameEventRule,
   type GameVariableValue,
+  type ItemDefinition,
   type LightingConfig,
   type LightingPresetId,
   type NeuralBehaviorConfig,
@@ -27,6 +28,7 @@ import {
   type SceneDefinition,
   type SceneDynamicLight,
   type SceneParticlePreset,
+  type SceneTrigger,
   type StateMachineDefinition,
   type VRMStageProject
 } from "@vrmstage/project-schema";
@@ -34,7 +36,7 @@ import { CommandHistoryStack, createSnapshotClone } from "../patterns/CommandHis
 
 export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
 export type EditorGizmoMode = "translate" | "rotate" | "scale" | "off";
-export type EditorGizmoTargetKind = "character" | "attachment" | "light" | "collider";
+export type EditorGizmoTargetKind = "character" | "attachment" | "light" | "collider" | "trigger";
 export type EditorGizmoSpace = "local" | "world";
 export type EditorActiveView = "hub" | "editor";
 export type ConsoleLogLevel = "info" | "warn" | "error";
@@ -121,6 +123,7 @@ export interface EditorStore {
   selectedAttachmentId: string | null;
   selectedLightId: string | null;
   selectedColliderId: string | null;
+  selectedTriggerId: string | null;
   selectedCinematicId: string;
   isPlaying: boolean;
   isRecording: boolean;
@@ -152,6 +155,7 @@ export interface EditorStore {
   setSelectedAttachmentId: (id: string | null) => void;
   setSelectedLightId: (id: string | null) => void;
   setSelectedColliderId: (id: string | null) => void;
+  setSelectedTriggerId: (id: string | null) => void;
   setSelectedCinematicId: (id: string) => void;
   setPlaying: (playing: boolean) => void;
   setRecording: (recording: boolean) => void;
@@ -219,6 +223,13 @@ export interface EditorStore {
     updater: (light: SceneDynamicLight) => SceneDynamicLight
   ) => void;
   updateCollider: (colliderId: string, updater: (col: SceneCollider) => SceneCollider) => void;
+  addSceneTrigger: (partial?: Partial<SceneTrigger>) => void;
+  updateSceneTrigger: (
+    triggerId: string,
+    updater: (trigger: SceneTrigger) => SceneTrigger
+  ) => void;
+  duplicateSceneTrigger: (triggerId: string) => void;
+  removeSceneTrigger: (triggerId: string) => void;
   updatePostFx: (patch: Partial<PostFxConfig>) => void;
   setSceneParticles: (preset: SceneParticlePreset) => void;
   updatePhysics: (patch: Partial<PhysicsWorldConfig>) => void;
@@ -231,7 +242,7 @@ export interface EditorStore {
   // Dialogue
   updateDialogueGraph: (graph: DialogueGraph) => void;
 
-  // Phase 2: Variables, Quests, Events, FSMs & Neural Behaviors
+  // Phase 2: Variables, Quests, Events, Items, FSMs & Neural Behaviors
   setProjectVariable: (name: string, value: GameVariableValue) => void;
   removeProjectVariable: (name: string) => void;
   addQuest: (quest: QuestDefinition) => void;
@@ -240,6 +251,10 @@ export interface EditorStore {
   addEventRule: (rule: GameEventRule) => void;
   updateEventRule: (ruleId: string, updater: (r: GameEventRule) => GameEventRule) => void;
   removeEventRule: (ruleId: string) => void;
+  addItem: (item: ItemDefinition) => void;
+  updateItem: (itemId: string, updater: (item: ItemDefinition) => ItemDefinition) => void;
+  removeItem: (itemId: string) => void;
+  setStartingInventoryItem: (itemId: string, quantity: number) => void;
   upsertStateMachine: (fsm: StateMachineDefinition) => void;
   removeStateMachine: (fsmId: string) => void;
   upsertNeuralBehavior: (nn: NeuralBehaviorConfig) => void;
@@ -270,6 +285,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   selectedAttachmentId: null,
   selectedLightId: null,
   selectedColliderId: null,
+  selectedTriggerId: null,
   selectedCinematicId: initialProject.cinematics[0]?.id ?? "",
   isPlaying: false,
   isRecording: false,
@@ -314,6 +330,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setSelectedAttachmentId: (selectedAttachmentId) => set({ selectedAttachmentId }),
   setSelectedLightId: (selectedLightId) => set({ selectedLightId }),
   setSelectedColliderId: (selectedColliderId) => set({ selectedColliderId }),
+  setSelectedTriggerId: (selectedTriggerId) => set({ selectedTriggerId }),
   setSelectedCinematicId: (selectedCinematicId) => set({ selectedCinematicId }),
   setPlaying: (isPlaying) => set({ isPlaying }),
   setRecording: (isRecording) => set({ isRecording }),
@@ -353,6 +370,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
       selectedAttachmentId: firstChar?.attachments[0]?.id ?? null,
       selectedLightId: scene?.lighting.dynamicLights[0]?.id ?? null,
       selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
+      selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
       selectedCinematicId: project.cinematics[0]?.id ?? "",
       gizmoTargetKind: "character",
       isPlaying: false,
@@ -365,6 +383,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
     set({
       activeView: "hub",
       activeProjectId: null,
+      selectedTriggerId: null,
       isPlaying: false,
       isRecording: false,
       aiSimulationActive: false,
@@ -453,6 +472,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
         selectedAttachmentId: scene?.characters[0]?.attachments[0]?.id ?? null,
         selectedLightId: scene?.lighting.dynamicLights[0]?.id ?? null,
         selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
+        selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
         selectedCinematicId: nextProject.cinematics[0]?.id ?? "",
         gizmoTargetKind: "character",
         isPlaying: false,
@@ -683,10 +703,15 @@ export const useProjectStore = create<EditorStore>((set) => ({
         activeSceneId: sceneId
       };
       const sel = resolveValidSelection(nextProject, state.selectedCharacterId, state.selectedAttachmentId);
+      const nextScene = nextProject.scenes.find((s) => s.id === sceneId);
+      const extra = {
+        ...sel,
+        selectedTriggerId: nextScene?.triggers?.[0]?.id ?? null
+      };
       if (recordHistory) {
-        return commitProjectChange(state, "Cambiar escena", nextProject, sel);
+        return commitProjectChange(state, "Cambiar escena", nextProject, extra);
       }
-      return { project: nextProject, ...sel };
+      return { project: nextProject, ...extra };
     }),
 
   addScene: (name) =>
@@ -820,6 +845,103 @@ export const useProjectStore = create<EditorStore>((set) => ({
         }))
       )
     ),
+
+  addSceneTrigger: (partial) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const existing = scene?.triggers ?? [];
+      const idx = existing.length + 1;
+      const id = partial?.id ?? `trig_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const trigger: SceneTrigger = {
+        id,
+        name: partial?.name ?? `Trigger ${idx}`,
+        enabled: partial?.enabled ?? true,
+        once: partial?.once ?? false,
+        kind: partial?.kind ?? "interact",
+        position: partial?.position ?? [Number(((idx - 1) * 0.8 % 2.4).toFixed(2)), 0, 0],
+        radius: partial?.radius ?? 1.6,
+        promptLabel: partial?.promptLabel ?? "Interactuar",
+        color: partial?.color ?? "#f59e0b",
+        actions: partial?.actions ?? [{ type: "notify", message: "¡Trigger activado!" }]
+      };
+      return commitProjectChange(
+        state,
+        "Añadir trigger 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          triggers: [...(s.triggers ?? []), trigger]
+        })),
+        {
+          selectedTriggerId: id,
+          gizmoTargetKind: "trigger",
+          statusMessage: `Trigger creado: ${trigger.name}`
+        }
+      );
+    }),
+
+  updateSceneTrigger: (triggerId, updater) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Editar trigger 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          triggers: (s.triggers ?? []).map((t) => (t.id === triggerId ? updater(t) : t))
+        }))
+      )
+    ),
+
+  duplicateSceneTrigger: (triggerId) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const orig = scene?.triggers?.find((t) => t.id === triggerId);
+      if (!orig) return state;
+      const newId = `trig_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const clone: SceneTrigger = {
+        ...createSnapshotClone(orig),
+        id: newId,
+        name: `${orig.name} (Copia)`,
+        position: [
+          Number((orig.position[0] + 1.1).toFixed(2)),
+          orig.position[1],
+          orig.position[2]
+        ]
+      };
+      return commitProjectChange(
+        state,
+        "Duplicar trigger 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          triggers: [...(s.triggers ?? []), clone]
+        })),
+        {
+          selectedTriggerId: newId,
+          gizmoTargetKind: "trigger",
+          statusMessage: `Trigger duplicado: ${clone.name}`
+        }
+      );
+    }),
+
+  removeSceneTrigger: (triggerId) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const nextTriggers = (scene?.triggers ?? []).filter((t) => t.id !== triggerId);
+      const nextSelected =
+        state.selectedTriggerId === triggerId ? nextTriggers[0]?.id ?? null : state.selectedTriggerId;
+      return commitProjectChange(
+        state,
+        "Eliminar trigger 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          triggers: nextTriggers
+        })),
+        {
+          selectedTriggerId: nextSelected,
+          gizmoTargetKind:
+            state.gizmoTargetKind === "trigger" && !nextSelected ? "character" : state.gizmoTargetKind
+        }
+      );
+    }),
 
   updatePostFx: (patch) =>
     set((state) =>
@@ -957,6 +1079,48 @@ export const useProjectStore = create<EditorStore>((set) => ({
         events: (state.project.events ?? []).filter((r) => r.id !== ruleId)
       })
     ),
+
+  addItem: (item) =>
+    set((state) =>
+      commitProjectChange(state, "Añadir ítem RPG", {
+        ...state.project,
+        items: [...(state.project.items ?? []), item]
+      })
+    ),
+
+  updateItem: (itemId, updater) =>
+    set((state) =>
+      commitProjectChange(state, "Editar ítem RPG", {
+        ...state.project,
+        items: (state.project.items ?? []).map((i) => (i.id === itemId ? updater(i) : i))
+      })
+    ),
+
+  removeItem: (itemId) =>
+    set((state) => {
+      const nextStarting = { ...(state.project.startingInventory ?? {}) };
+      delete nextStarting[itemId];
+      return commitProjectChange(state, "Eliminar ítem RPG", {
+        ...state.project,
+        items: (state.project.items ?? []).filter((i) => i.id !== itemId),
+        startingInventory: nextStarting
+      });
+    }),
+
+  setStartingInventoryItem: (itemId, quantity) =>
+    set((state) => {
+      const nextStarting = { ...(state.project.startingInventory ?? {}) };
+      const qty = Math.floor(quantity);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        delete nextStarting[itemId];
+      } else {
+        nextStarting[itemId] = qty;
+      }
+      return commitProjectChange(state, "Editar inventario inicial", {
+        ...state.project,
+        startingInventory: nextStarting
+      });
+    }),
 
   upsertStateMachine: (fsm) =>
     set((state) => {

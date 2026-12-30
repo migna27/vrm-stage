@@ -1,8 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, FastForward, History, Save, ScrollText, Trash2, X } from "lucide-react";
+import {
+  Backpack,
+  CheckCircle2,
+  FastForward,
+  History,
+  Save,
+  ScrollText,
+  Trash2,
+  X
+} from "lucide-react";
 import type {
   ControllerMode,
   DialogueChoice,
+  GameVariableValue,
+  ItemDefinition,
   QuestDefinition,
   ScreenFadeMode
 } from "@vrmstage/project-schema";
@@ -10,6 +21,7 @@ import type {
   BacklogEntry,
   DialogueDisplayState,
   GameNotification,
+  NearbyTriggerInfo,
   SaveSlotEntry
 } from "@vrmstage/engine-core";
 
@@ -20,12 +32,18 @@ interface Props {
   videoOverlay: { active: boolean; url?: string };
   controllerMode: ControllerMode;
   quests?: QuestDefinition[];
+  variables?: Record<string, GameVariableValue>;
+  items?: ItemDefinition[];
+  inventory?: Record<string, number>;
+  nearbyTrigger?: NearbyTriggerInfo | null;
   notifications?: GameNotification[];
   showHud?: boolean;
   onAdvance: () => void;
   onChoose: (choice: DialogueChoice) => void;
   onTalkingChange: (speakerId: string | undefined, talking: boolean) => void;
   onReturnToStage?: () => void;
+  onInteractTrigger?: () => void;
+  onUseItem?: (itemId: string) => void;
   onVoiceBlip?: (speakerName?: string) => void;
   onChoiceSfx?: () => void;
   saveSlots?: SaveSlotEntry[];
@@ -42,12 +60,18 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   videoOverlay,
   controllerMode,
   quests = [],
+  variables = {},
+  items = [],
+  inventory = {},
+  nearbyTrigger = null,
   notifications = [],
   showHud = false,
   onAdvance,
   onChoose,
   onTalkingChange,
   onReturnToStage,
+  onInteractTrigger,
+  onUseItem,
   onVoiceBlip,
   onChoiceSfx,
   saveSlots = [],
@@ -61,6 +85,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   const [skipMode, setSkipMode] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
+  const [showInventory, setShowInventory] = useState(false);
 
   const isTyping = dialogue.active && visibleChars < dialogue.text.length;
 
@@ -143,11 +168,14 @@ export const VisualNovelOverlay: React.FC<Props> = ({
         } else if (showSaves) {
           e.preventDefault();
           setShowSaves(false);
+        } else if (showInventory) {
+          e.preventDefault();
+          setShowInventory(false);
         }
         return;
       }
 
-      if (!dialogue.active || showBacklog || showSaves || controllerMode === "third_person") {
+      if (!dialogue.active || showBacklog || showSaves || showInventory) {
         return;
       }
 
@@ -187,7 +215,6 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    controllerMode,
     dialogue.active,
     dialogue.choices,
     dialogue.isCinematicLine,
@@ -196,11 +223,28 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     onChoiceSfx,
     onChoose,
     showBacklog,
+    showInventory,
     showSaves,
     visibleChars
   ]);
 
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
+  const ownedItems = Object.entries(inventory)
+    .filter(([, qty]) => qty > 0)
+    .map(([id, qty]) => ({
+      id,
+      qty,
+      def: items.find((i) => i.id === id)
+    }));
+  const totalItemCount = ownedItems.reduce((sum, entry) => sum + entry.qty, 0);
+  const hasRpgHud =
+    items.length > 0 ||
+    ownedItems.length > 0 ||
+    ["hp", "mp", "oro", "nivel", "exp"].some((k) => k in variables);
+  const hpVal = typeof variables.hp === "number" ? variables.hp : null;
+  const maxHpVal =
+    typeof variables.maxHp === "number" && variables.maxHp > 0 ? variables.maxHp : 100;
+  const mpVal = typeof variables.mp === "number" ? variables.mp : null;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between">
@@ -227,18 +271,68 @@ export const VisualNovelOverlay: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Top HUD row: 3rd Person controls + Save button + Quest Tracker */}
+      {/* Top HUD row: 3rd Person controls + RPG Stats/Mochila + Save button + Quest Tracker */}
       <div className="flex items-start justify-between gap-3 p-3">
         <div className="flex flex-wrap items-center gap-2">
           {controllerMode === "third_person" && (
             <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-sky-400/30 bg-slate-950/80 px-3.5 py-2 text-xs text-slate-100 backdrop-blur-md">
               <span className="font-semibold text-sky-300">Modo 3ª Persona</span>
-              <span className="text-slate-300">WASD: Caminar · Shift: Correr · Espacio: Saltar</span>
+              <span className="text-slate-300">
+                WASD: Caminar · Shift: Correr · Espacio: Saltar · E: Interactuar
+              </span>
               {onReturnToStage && (
                 <button className="studio-btn py-1 text-[11px]" onClick={onReturnToStage}>
                   Volver a Escenario VN
                 </button>
               )}
+            </div>
+          )}
+          {(showHud || controllerMode === "third_person") && hasRpgHud && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-amber-400/30 bg-slate-950/82 px-3 py-1.5 text-[11px] text-slate-100 backdrop-blur-md">
+              {hpVal !== null && (
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-bold text-rose-300">HP</span>
+                  <div className="h-2 w-16 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className={`h-full transition-all ${
+                        hpVal / maxHpVal < 0.3 ? "bg-rose-500" : "bg-emerald-400"
+                      }`}
+                      style={{ width: `${Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100))}%` }}
+                    />
+                  </div>
+                  <span className="font-mono text-[10px] tabular-nums text-slate-200">
+                    {hpVal}/{maxHpVal}
+                  </span>
+                </div>
+              )}
+              {mpVal !== null && (
+                <div className="flex items-center gap-1">
+                  <span className="font-mono text-[10px] font-bold text-sky-300">MP</span>
+                  <span className="font-mono text-[10px] tabular-nums text-sky-100">{mpVal}</span>
+                </div>
+              )}
+              {variables.nivel !== undefined && (
+                <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                  Nv.{String(variables.nivel)}
+                </span>
+              )}
+              {variables.oro !== undefined && (
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                  Oro {String(variables.oro)}
+                </span>
+              )}
+              {variables.exp !== undefined && (
+                <span className="rounded bg-slate-800/90 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+                  EXP {String(variables.exp)}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowInventory(true)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <Backpack className="h-3 w-3" /> Mochila ({totalItemCount})
+              </button>
             </div>
           )}
           {(showHud || controllerMode === "third_person") && onSaveSlot && (
@@ -305,6 +399,22 @@ export const VisualNovelOverlay: React.FC<Props> = ({
       )}
 
       <div className="flex-1" />
+
+      {/* Interactive 3D Trigger Prompt */}
+      {nearbyTrigger && !dialogue.active && (
+        <div className="pointer-events-auto mx-auto mb-5 flex justify-center px-4">
+          <button
+            type="button"
+            onClick={() => onInteractTrigger?.()}
+            className="flex cursor-pointer items-center gap-2.5 rounded-full border border-amber-400/65 bg-slate-950/88 px-4 py-2 text-xs font-semibold text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-950/75"
+          >
+            <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 shadow">
+              E
+            </kbd>
+            <span>{nearbyTrigger.promptLabel}</span>
+          </button>
+        </div>
+      )}
 
       {/* Choice Buttons */}
       {dialogue.active && dialogue.choices.length > 0 && (
@@ -487,6 +597,76 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RPG Inventory (Mochila) Modal */}
+      {showInventory && (
+        <div className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-slate-950/80 p-6 backdrop-blur-sm">
+          <div className="flex max-h-[75vh] w-full max-w-md flex-col rounded-2xl border border-amber-400/35 bg-slate-900 p-4 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-amber-300">
+                <Backpack className="h-4 w-4" /> Mochila ({totalItemCount})
+              </h3>
+              <button className="studio-btn p-1" onClick={() => setShowInventory(false)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto pr-1 text-xs">
+              {ownedItems.length === 0 ? (
+                <div className="py-6 text-center text-slate-400">Tu mochila está vacía.</div>
+              ) : (
+                ownedItems.map(({ id, qty, def }) => {
+                  const canUse =
+                    Boolean(onUseItem) &&
+                    Boolean(
+                      def &&
+                        (def.kind === "consumable" || (def.statEffects?.length ?? 0) > 0)
+                    );
+                  const kindLabel =
+                    def?.kind === "consumable"
+                      ? "Consumible"
+                      : def?.kind === "key"
+                        ? "Llave"
+                        : def?.kind === "equipment"
+                          ? "Equipo"
+                          : def?.kind === "material"
+                            ? "Material"
+                            : "Ítem";
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-semibold text-slate-100">
+                            {def?.name ?? id}
+                          </span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
+                            {kindLabel}
+                          </span>
+                          <span className="font-mono text-[10px] text-amber-300">×{qty}</span>
+                        </div>
+                        {def?.description && (
+                          <p className="mt-0.5 text-[10.5px] text-slate-400">{def.description}</p>
+                        )}
+                      </div>
+                      {canUse && (
+                        <button
+                          type="button"
+                          onClick={() => onUseItem?.(id)}
+                          className="studio-btn-primary shrink-0 py-1 px-2.5 text-[11px]"
+                        >
+                          Usar
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

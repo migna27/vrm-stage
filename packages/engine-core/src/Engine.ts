@@ -17,7 +17,7 @@ import {
   CharacterController,
   type VirtualControllerInput
 } from "./controllers/CharacterController.js";
-import { CameraDirector } from "./camera/CameraDirector.js";
+import { CameraDirector, type CameraAxisView } from "./camera/CameraDirector.js";
 import {
   TransformGizmoController,
   type GizmoMode,
@@ -89,6 +89,7 @@ export class VRMStageEngine {
   private notifCounter = 1;
   private desiredGizmoTarget: GizmoTarget = null;
   private showColliderHelpers = true;
+  private showTriggerHelpers = true;
   private raycaster = new THREE.Raycaster();
   private pointerDownPos: { x: number; y: number } | null = null;
   private pickingEnabled = false;
@@ -109,6 +110,22 @@ export class VRMStageEngine {
     const picked = this.pickObjectAtNdc(ndcX, ndcY);
     if (picked) {
       this.events.emit("objectPicked", picked);
+    }
+  };
+  private onInteractKeyDown = (e: KeyboardEvent): void => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.code !== "KeyE") return;
+    const target = e.target as HTMLElement | null;
+    const tag = target?.tagName?.toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+      return;
+    }
+    if (this.dialogueRunner.isActive()) return;
+    const hasPlayer = this.characters
+      .getAllCharacters()
+      .some((c) => c.config.controllerMode === "third_person");
+    if (!hasPlayer) return;
+    if (this.interactWithNearbyTrigger()) {
+      e.preventDefault();
     }
   };
 
@@ -132,6 +149,7 @@ export class VRMStageEngine {
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("keydown", this.onInteractKeyDown);
 
     this.cameraDirector = new CameraDirector(this.renderer.domElement);
     this.gizmo = new TransformGizmoController(
@@ -188,6 +206,8 @@ export class VRMStageEngine {
     this.questEvents = new QuestEventSystem({
       onVariablesChanged: (vars) => this.events.emit("variablesChanged", vars),
       onQuestsChanged: (quests) => this.events.emit("questsChanged", quests),
+      onInventoryChanged: (inventory) => this.events.emit("inventoryChanged", inventory),
+      onNearbyTriggerChanged: (nearby) => this.events.emit("nearbyTriggerChanged", nearby),
       onNotify: (message, kind) =>
         this.events.emit("gameNotification", {
           id: `notif_${this.notifCounter++}`,
@@ -378,6 +398,13 @@ export class VRMStageEngine {
           this.questEvents.completeQuest(node.questId);
         }
       },
+      onItemAction: (node) => {
+        if (node.action === "give") {
+          this.questEvents.giveItem(node.itemId, node.quantity ?? 1, true);
+        } else {
+          this.questEvents.removeItem(node.itemId, node.quantity ?? 1, true);
+        }
+      },
       onAudio: (node) => {
         if (node.bgm) {
           this.audio.playBgmPreset(node.bgm);
@@ -424,6 +451,7 @@ export class VRMStageEngine {
       scene.physics.colliders,
       this.showColliderHelpers
     );
+    this.lightingAndEffects.syncTriggerHelpers(scene.triggers ?? [], this.showTriggerHelpers);
     this.characters.syncCharacters(scene.characters, project.assets);
     this.lightingAndEffects.setStagePreset(scene.stagePreset ?? "cyber_plaza");
     this.lightingAndEffects.applyLighting(scene.lighting);
@@ -459,6 +487,27 @@ export class VRMStageEngine {
     );
   }
 
+  setShowTriggerHelpers(visible: boolean): void {
+    this.showTriggerHelpers = visible;
+    this.lightingAndEffects.syncTriggerHelpers(
+      this.activeScene?.triggers ?? [],
+      this.showTriggerHelpers
+    );
+  }
+
+  snapCameraToView(view: CameraAxisView): void {
+    this.cameraDirector.snapToAxisView(view);
+  }
+
+  interactWithNearbyTrigger(): boolean {
+    if (!this.activeScene) return false;
+    return this.questEvents.interactWithNearbyTrigger(this.activeScene.triggers ?? []);
+  }
+
+  useInventoryItem(itemId: string): boolean {
+    return this.questEvents.useItem(itemId);
+  }
+
   setGizmoMode(mode: GizmoMode): void {
     this.gizmo.setMode(mode);
   }
@@ -491,7 +540,8 @@ export class VRMStageEngine {
   pickObjectAtNdc(ndcX: number, ndcY: number): GizmoTarget {
     const pickables: THREE.Object3D[] = [
       ...this.lightingAndEffects.getPickableLightHandles(),
-      ...this.lightingAndEffects.getPickableColliderHandles()
+      ...this.lightingAndEffects.getPickableColliderHandles(),
+      ...this.lightingAndEffects.getPickableTriggerHandles()
     ];
     for (const rt of this.characters.getAllCharacters()) {
       rt.container.userData = { pickKind: "character", id: rt.id };
@@ -509,6 +559,7 @@ export class VRMStageEngine {
         if (typeof id === "string") {
           if (pickKind === "light") return { kind: "light", lightId: id };
           if (pickKind === "collider") return { kind: "collider", colliderId: id };
+          if (pickKind === "trigger") return { kind: "trigger", triggerId: id };
           if (pickKind === "character") return { kind: "character", characterId: id };
         }
         cur = cur.parent;
@@ -574,6 +625,15 @@ export class VRMStageEngine {
         return true;
       }
     }
+    if (target?.kind === "trigger") {
+      const obj = this.lightingAndEffects.getTriggerObject(target.triggerId);
+      if (obj) {
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        this.cameraDirector.focusOnPoint(worldPos.add(new THREE.Vector3(0, 0.75, 0)), 3.2);
+        return true;
+      }
+    }
     if (target?.kind === "attachment") {
       const rt = this.characters.getCharacter(target.characterId);
       const pivot = rt?.attachmentManager.getAttachmentPivot(target.attachmentId);
@@ -634,6 +694,11 @@ export class VRMStageEngine {
     }
     if (target.kind === "collider") {
       const obj = this.lightingAndEffects.getColliderObject(target.colliderId);
+      this.gizmo.attach(target, obj);
+      return;
+    }
+    if (target.kind === "trigger") {
+      const obj = this.lightingAndEffects.getTriggerObject(target.triggerId);
       this.gizmo.attach(target, obj);
       return;
     }
@@ -722,6 +787,7 @@ export class VRMStageEngine {
     if (!graph) return;
     this.gizmo.detach();
     this.lightingAndEffects.syncColliderHelpers([], false);
+    this.lightingAndEffects.syncTriggerHelpers([], false);
     this.dialogueRunner.start(graph);
   }
 
@@ -780,7 +846,7 @@ export class VRMStageEngine {
   captureSaveSnapshot(slotId: string): SaveSlotData | null {
     if (!this.project || !this.activeScene) return null;
     const pos = this.dialogueRunner.getPosition();
-    const { variables, quests } = this.questEvents.exportState();
+    const { variables, quests, inventory } = this.questEvents.exportState();
     const characterStates = this.characters.getAllCharacters().map((rt) => ({
       id: rt.id,
       position: [
@@ -804,6 +870,7 @@ export class VRMStageEngine {
       dialogueNodeIndex: this.dialogueRunner.isActive() ? pos.nodeIndex : undefined,
       variables,
       quests,
+      inventory,
       characterStates
     };
     return this.saves.save(slotId, snapshot);
@@ -816,7 +883,8 @@ export class VRMStageEngine {
     }
     this.questEvents.importState({
       variables: save.variables,
-      quests: save.quests
+      quests: save.quests,
+      inventory: save.inventory
     });
     this.controller.resetBodies();
 
@@ -935,14 +1003,17 @@ export class VRMStageEngine {
     const wind = this.physics.sampleWind(this.elapsedSec, this.windScratch);
     const allChars = this.characters.getAllCharacters();
     const playerChar = allChars.find((c) => c.config.controllerMode === "third_person");
+    const dialogueActive = this.dialogueRunner.isActive();
 
-    this.controller.update(playerChar, this.cameraDirector.camera, this.physics, dt);
-    if (playerChar) {
-      this.cameraDirector.followThirdPerson(playerChar, dt);
+    if (!dialogueActive) {
+      this.controller.update(playerChar, this.cameraDirector.camera, this.physics, dt);
+      if (playerChar) {
+        this.cameraDirector.followThirdPerson(playerChar, dt);
+      }
     }
 
     const shouldRunAi =
-      this.aiSimulationActive || this.dialogueRunner.isActive() || Boolean(playerChar);
+      this.aiSimulationActive || dialogueActive || Boolean(playerChar);
     if (shouldRunAi && this.project) {
       this.aiManager.update({
         dt,
@@ -955,6 +1026,13 @@ export class VRMStageEngine {
         physics: this.physics
       });
       this.questEvents.updateProximity(allChars);
+      if (this.activeScene) {
+        this.questEvents.updateSceneTriggers(
+          this.activeScene.triggers ?? [],
+          playerChar,
+          this.dialogueRunner.isActive()
+        );
+      }
     }
 
     this.cinematicPlayer.update(dt);
@@ -977,6 +1055,7 @@ export class VRMStageEngine {
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
     this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("keydown", this.onInteractKeyDown);
     this.controller.detachInput();
     this.audio.dispose();
     this.neuralRuntime.dispose();
