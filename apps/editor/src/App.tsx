@@ -17,6 +17,9 @@ const ExportModal = React.lazy(() =>
 const TemplatePickerModal = React.lazy(() =>
   import("./components/TemplatePickerModal").then((m) => ({ default: m.TemplatePickerModal }))
 );
+const GameSettingsModal = React.lazy(() =>
+  import("./components/GameSettingsModal").then((m) => ({ default: m.GameSettingsModal }))
+);
 import { ProjectHubView } from "./components/hub/ProjectHubView";
 import { EngineMenuBar } from "./components/engine/EngineMenuBar";
 import { EngineToolbar } from "./components/engine/EngineToolbar";
@@ -181,6 +184,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
   const openProjectInputRef = useRef<HTMLInputElement>(null);
   const [dragHover, setDragHover] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [gameSettingsOpen, setGameSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [tutorialDone, setTutorialDone] = useState<boolean>(() => hasCompletedTutorial());
@@ -259,6 +263,22 @@ const StudioShell: React.FC<StudioShellProps> = ({
     const saved = await PlatformBridge.saveProjectJson(project);
     setStatusMessage(`Copia JSON exportada: ${saved}`);
   }, [project, setStatusMessage]);
+
+  const handleExportPortableArchive = useCallback(async () => {
+    try {
+      const thumb = captureThumbnail();
+      const { target, result } = await PlatformBridge.exportPortableProjectArchive(
+        project,
+        assetBlobs,
+        thumb
+      );
+      setStatusMessage(
+        `Respaldo portable exportado: ${target} (${result.assetCount} recurso(s)).`
+      );
+    } catch (err) {
+      setStatusMessage(`Error al exportar respaldo portable: ${String(err)}`);
+    }
+  }, [assetBlobs, captureThumbnail, project, setStatusMessage]);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
@@ -417,7 +437,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
         return;
       }
 
-      if (paletteOpen || exportOpen || templatesOpen || tutorialOpen || isPlaying) return;
+      if (paletteOpen || exportOpen || gameSettingsOpen || templatesOpen || tutorialOpen || isPlaying) return;
 
       if (mod && key === "d") {
         e.preventDefault();
@@ -451,6 +471,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
     currentMode,
     exportOpen,
     focusSelected,
+    gameSettingsOpen,
     handleDeleteSelected,
     handleDuplicateSelected,
     handleSaveCurrentProject,
@@ -501,23 +522,27 @@ const StudioShell: React.FC<StudioShellProps> = ({
     }
   };
 
-  const handleOpenProjectClick = async () => {
-    if (PlatformBridge.isDesktop()) {
-      try {
-        const text = await PlatformBridge.openProjectJson();
-        if (text) loadProjectFromJsonText(text);
-      } catch (err) {
-        setStatusMessage(String(err));
-      }
-      return;
-    }
+  const handleOpenProjectClick = () => {
     openProjectInputRef.current?.click();
   };
 
   const handleOpenProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    loadProjectFromJsonText(await file.text());
+    if (file.name.toLowerCase().endsWith(".zip")) {
+      try {
+        const imported = await PlatformBridge.importPortableProjectArchive(file);
+        loadProject(imported.project, imported.assetBlobs);
+        syncResetCamera(imported.project);
+        setStatusMessage(
+          `Respaldo portable importado: ${imported.project.meta.title} (${imported.assetBlobs.size} recurso(s))`
+        );
+      } catch (err) {
+        setStatusMessage(`Error al importar archivo .vrmstage.zip: ${String(err)}`);
+      }
+    } else {
+      loadProjectFromJsonText(await file.text());
+    }
     e.target.value = "";
   };
 
@@ -543,7 +568,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
       <input
         ref={openProjectInputRef}
         type="file"
-        accept=".json"
+        accept=".json,.zip"
         className="hidden"
         onChange={handleOpenProjectFile}
       />
@@ -572,9 +597,11 @@ const StudioShell: React.FC<StudioShellProps> = ({
         showViewportStats={layout.showViewportStats}
         tutorialActive={tutorialOpen && tutorialAnchor === "menubar"}
         onReturnToProjects={() => void handleReturnToProjects()}
-        onOpenProject={() => void handleOpenProjectClick()}
+        onOpenProject={handleOpenProjectClick}
         onSaveProject={() => void handleSaveCurrentProject(false)}
         onExportProjectJson={() => void handleExportProjectJson()}
+        onExportPortableArchive={() => void handleExportPortableArchive()}
+        onOpenGameSettings={() => setGameSettingsOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenExport={() => setExportOpen(true)}
         onUndo={undo}
@@ -753,6 +780,8 @@ const StudioShell: React.FC<StudioShellProps> = ({
               screenFade={screenFade}
               videoOverlay={videoOverlay}
               controllerMode={currentMode}
+              gameUi={project.gameUi}
+              genre={project.meta.genre}
               quests={runtimeQuests}
               variables={runtimeVars}
               items={project.items}
@@ -931,12 +960,24 @@ const StudioShell: React.FC<StudioShellProps> = ({
       {/* MODALS */}
       {exportOpen && (
         <React.Suspense fallback={null}>
-          <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
+          <ExportModal
+            open={exportOpen}
+            onClose={() => setExportOpen(false)}
+            onOpenGameSettings={() => setGameSettingsOpen(true)}
+          />
         </React.Suspense>
       )}
       {templatesOpen && (
         <React.Suspense fallback={null}>
           <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
+        </React.Suspense>
+      )}
+      {gameSettingsOpen && (
+        <React.Suspense fallback={null}>
+          <GameSettingsModal
+            open={gameSettingsOpen}
+            onClose={() => setGameSettingsOpen(false)}
+          />
         </React.Suspense>
       )}
       <EngineTutorialModal
@@ -950,6 +991,8 @@ const StudioShell: React.FC<StudioShellProps> = ({
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenGameSettings={() => setGameSettingsOpen(true)}
+        onExportPortableArchive={() => void handleExportPortableArchive()}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenUpdates={onOpenUpdates}
         onOpenTutorial={() => setTutorialOpen(true)}

@@ -74,4 +74,29 @@ describe("ProjectRepository", () => {
       repo.importProjectJson({ schemaVersion: "9.9.9" } as unknown as typeof proj)
     ).rejects.toThrow("Proyecto inválido");
   });
+
+  it("persists asset blobs and thumbnail when importing portable archive payloads", async () => {
+    const repo = new ProjectRepository(new MemoryProjectStorageBackend());
+    const proj = createNewProject({ id: "arch_1", title: "Con Recursos", genre: "rpg_3d" });
+    const blob = new Blob(["avatar-bytes"], { type: "application/octet-stream" });
+    proj.assets.push({
+      id: "asset_arch",
+      name: "hero.vrm",
+      kind: "vrm",
+      url: "./assets/hero.vrm",
+      addedAt: "2026-12-30T00:00:00.000Z"
+    });
+    const thumb = "data:image/jpeg;base64,R0lGOD";
+
+    const summary = await repo.importProjectJson(proj, {
+      assetBlobs: new Map([["asset_arch", blob]]),
+      thumbnailDataUrl: thumb
+    });
+    expect(summary.thumbnailDataUrl).toBe(thumb);
+
+    const reopened = await repo.openProject(summary.id);
+    expect(reopened).not.toBeNull();
+    expect(reopened!.assetBlobs.get("asset_arch")).toBeDefined();
+    expect(reopened!.record.thumbnailDataUrl).toBe(thumb);
+  });
 });

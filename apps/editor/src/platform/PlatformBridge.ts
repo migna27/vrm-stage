@@ -1,12 +1,9 @@
 import type { AssetEntry, AssetKind, VRMStageProject } from "@vrmstage/project-schema";
-import {
-  buildLauncherScripts,
-  buildStandalonePlayableHtml,
-  buildWebPlayableZip,
-  collectExportableAssets,
-  injectProjectIntoPlayerHtml,
-  type StandaloneHtmlExportResult,
-  type WebZipExportResult
+import type {
+  PortableArchiveExportResult,
+  PortableArchiveImportResult,
+  StandaloneHtmlExportResult,
+  WebZipExportResult
 } from "./GameExporter";
 
 export function isTauriDesktop(): boolean {
@@ -117,8 +114,9 @@ export const PlatformBridge = {
     project: VRMStageProject,
     assetBlobs: Map<string, Blob>
   ): Promise<{ target: string; result: StandaloneHtmlExportResult }> {
+    const exporter = await import("./GameExporter");
     const templateHtml = await this.loadStandalonePlayerTemplate();
-    const result = await buildStandalonePlayableHtml(templateHtml, project, assetBlobs);
+    const result = await exporter.buildStandalonePlayableHtml(templateHtml, project, assetBlobs);
     const blob = new Blob([result.html], { type: "text/html;charset=utf-8" });
     const target = await this.saveBinaryBlob(blob, result.fileName);
     return { target, result };
@@ -128,13 +126,38 @@ export const PlatformBridge = {
     project: VRMStageProject,
     assetBlobs: Map<string, Blob>
   ): Promise<{ target: string; result: WebZipExportResult }> {
+    const exporter = await import("./GameExporter");
     const templateHtml = await this.loadStandalonePlayerTemplate();
-    const result = await buildWebPlayableZip(templateHtml, project, assetBlobs);
+    const result = await exporter.buildWebPlayableZip(templateHtml, project, assetBlobs);
     const copy = new Uint8Array(result.zipBytes.byteLength);
     copy.set(result.zipBytes);
     const blob = new Blob([copy], { type: "application/zip" });
     const target = await this.saveBinaryBlob(blob, result.fileName);
     return { target, result };
+  },
+
+  async exportPortableProjectArchive(
+    project: VRMStageProject,
+    assetBlobs: Map<string, Blob>,
+    thumbnailDataUrl?: string | null
+  ): Promise<{ target: string; result: PortableArchiveExportResult }> {
+    const exporter = await import("./GameExporter");
+    const result = await exporter.buildPortableProjectArchive(
+      project,
+      assetBlobs,
+      thumbnailDataUrl
+    );
+    const copy = new Uint8Array(result.zipBytes.byteLength);
+    copy.set(result.zipBytes);
+    const blob = new Blob([copy], { type: "application/zip" });
+    const target = await this.saveBinaryBlob(blob, result.fileName);
+    return { target, result };
+  },
+
+  async importPortableProjectArchive(file: File): Promise<PortableArchiveImportResult> {
+    const exporter = await import("./GameExporter");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return exporter.parsePortableProjectArchive(bytes);
   },
 
   async exportDesktopPlayableFolder(
@@ -144,14 +167,15 @@ export const PlatformBridge = {
     if (!isTauriDesktop()) {
       throw new Error("La exportación directa a carpeta solo está disponible en la app de escritorio.");
     }
-    const bundle = await collectExportableAssets(project, assetBlobs);
+    const exporter = await import("./GameExporter");
+    const bundle = await exporter.collectExportableAssets(project, assetBlobs);
     const json = JSON.stringify(bundle.portableProject, null, 2);
-    const scripts = buildLauncherScripts(project.meta.title);
+    const scripts = exporter.buildLauncherScripts(project.meta.title);
 
     let standaloneHtml: string | null = null;
     try {
       const templateHtml = await this.loadStandalonePlayerTemplate();
-      const built = await buildStandalonePlayableHtml(templateHtml, project, assetBlobs);
+      const built = await exporter.buildStandalonePlayableHtml(templateHtml, project, assetBlobs);
       standaloneHtml = built.html;
     } catch {
       standaloneHtml = null;
@@ -194,10 +218,5 @@ export const PlatformBridge = {
     }
     const res = await this.exportWebPlayableZip(project, assetBlobs);
     return { target: res.target, mode: "web_bundle" };
-  },
-
-  /** Builds a standalone HTML string synchronously from an existing template */
-  injectProjectHtml(templateHtml: string, project: VRMStageProject): string {
-    return injectProjectIntoPlayerHtml(templateHtml, project);
   }
 };

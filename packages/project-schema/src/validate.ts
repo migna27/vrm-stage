@@ -330,5 +330,27 @@ export function validateProject(project: unknown): ValidationIssue[] {
     }
   }
 
+  if (p.gameUi) {
+    if (p.gameUi.titleCoverAssetId && !assetIds.has(p.gameUi.titleCoverAssetId)) {
+      issues.push({
+        path: "$.gameUi.titleCoverAssetId",
+        severity: "warning",
+        message: `La imagen de portada '${p.gameUi.titleCoverAssetId}' no existe en assets.`
+      });
+    }
+    if (
+      p.gameUi.dialogueOpacity !== undefined &&
+      (!Number.isFinite(p.gameUi.dialogueOpacity) ||
+        p.gameUi.dialogueOpacity < 0.2 ||
+        p.gameUi.dialogueOpacity > 1)
+    ) {
+      issues.push({
+        path: "$.gameUi.dialogueOpacity",
+        severity: "warning",
+        message: `La opacidad del diálogo debe estar entre 0.2 y 1.0.`
+      });
+    }
+  }
+
   return issues;
 }

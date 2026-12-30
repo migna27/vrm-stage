@@ -9,13 +9,18 @@ import {
   Trash2,
   X
 } from "lucide-react";
-import type {
-  ControllerMode,
-  DialogueChoice,
-  GameVariableValue,
-  ItemDefinition,
-  QuestDefinition,
-  ScreenFadeMode
+import {
+  GAME_UI_THEME_STYLES,
+  getTextSpeedTiming,
+  resolveGameUiConfig,
+  type ControllerMode,
+  type DialogueChoice,
+  type GameUiConfig,
+  type GameVariableValue,
+  type ItemDefinition,
+  type ProjectGenre,
+  type QuestDefinition,
+  type ScreenFadeMode
 } from "@vrmstage/project-schema";
 import type {
   BacklogEntry,
@@ -31,6 +36,8 @@ interface Props {
   screenFade: ScreenFadeMode;
   videoOverlay: { active: boolean; url?: string };
   controllerMode: ControllerMode;
+  gameUi?: GameUiConfig;
+  genre?: ProjectGenre;
   quests?: QuestDefinition[];
   variables?: Record<string, GameVariableValue>;
   items?: ItemDefinition[];
@@ -59,6 +66,8 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   screenFade,
   videoOverlay,
   controllerMode,
+  gameUi,
+  genre,
   quests = [],
   variables = {},
   items = [],
@@ -87,14 +96,19 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   const [showSaves, setShowSaves] = useState(false);
   const [showInventory, setShowInventory] = useState(false);
 
+  const ui = resolveGameUiConfig(gameUi, genre);
+  const theme = GAME_UI_THEME_STYLES[ui.themePreset];
+  const speed = getTextSpeedTiming(ui.textSpeed);
   const isTyping = dialogue.active && visibleChars < dialogue.text.length;
 
   useEffect(() => {
-    setVisibleChars(dialogue.choices.length > 0 ? dialogue.text.length : 0);
+    setVisibleChars(
+      dialogue.choices.length > 0 || speed.intervalMs === 0 ? dialogue.text.length : 0
+    );
     if (!dialogue.active || dialogue.choices.length > 0) {
       setSkipMode(false);
     }
-  }, [dialogue.text, dialogue.active, dialogue.choices.length]);
+  }, [dialogue.text, dialogue.active, dialogue.choices.length, speed.intervalMs]);
 
   useEffect(() => {
     if (!skipMode || !dialogue.active || dialogue.choices.length > 0 || dialogue.isCinematicLine) {
@@ -124,16 +138,20 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     if (visibleChars >= dialogue.text.length) {
       onTalkingChange(undefined, false);
       if (autoMode && !skipMode && !dialogue.isCinematicLine) {
-        const t = setTimeout(() => onAdvance(), 1700);
+        const t = setTimeout(() => onAdvance(), speed.autoDelayMs);
         return () => clearTimeout(t);
       }
+      return;
+    }
+    if (speed.intervalMs === 0) {
+      setVisibleChars(dialogue.text.length);
       return;
     }
     onTalkingChange(dialogue.speakerId, true);
     const timer = setTimeout(() => {
       onVoiceBlip?.(dialogue.speakerName);
-      setVisibleChars((c) => Math.min(dialogue.text.length, c + 2));
-    }, 24);
+      setVisibleChars((c) => Math.min(dialogue.text.length, c + speed.charsPerTick));
+    }, speed.intervalMs);
     return () => clearTimeout(timer);
   }, [
     dialogue.active,
@@ -145,6 +163,9 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     visibleChars,
     autoMode,
     skipMode,
+    speed.autoDelayMs,
+    speed.charsPerTick,
+    speed.intervalMs,
     onAdvance,
     onTalkingChange,
     onVoiceBlip
@@ -426,7 +447,12 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                 onChoiceSfx?.();
                 onChoose(ch);
               }}
-              className="rounded-xl border border-sky-400/50 bg-slate-950/85 px-5 py-3 text-left text-sm font-medium text-slate-100 shadow-lg backdrop-blur-md transition hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer"
+              style={{
+                backgroundColor: `rgba(${theme.panelBgRgb}, ${ui.dialogueOpacity})`,
+                borderColor: ui.accentColor,
+                color: theme.textColor
+              }}
+              className="rounded-xl border px-5 py-3 text-left text-sm font-medium shadow-lg backdrop-blur-md transition hover:brightness-125 cursor-pointer"
             >
               ▸ {ch.label}
             </button>
@@ -436,29 +462,62 @@ export const VisualNovelOverlay: React.FC<Props> = ({
 
       {/* Visual Novel Dialogue Box */}
       {dialogue.active && (
-        <div className="pointer-events-auto mx-auto mb-5 w-full max-w-3xl px-4">
+        <div
+          className={
+            ui.dialogueLayout === "cinematic"
+              ? "pointer-events-auto w-full px-0 mb-0"
+              : ui.dialogueLayout === "floating"
+                ? "pointer-events-auto mx-auto mb-8 w-full max-w-2xl px-4"
+                : "pointer-events-auto mx-auto mb-5 w-full max-w-3xl px-4"
+          }
+        >
           <div
             onClick={handleBoxClick}
-            className="relative cursor-pointer rounded-2xl border border-slate-600/50 bg-slate-950/82 p-5 shadow-2xl backdrop-blur-md"
+            style={{
+              backgroundColor: `rgba(${theme.panelBgRgb}, ${ui.dialogueOpacity})`,
+              borderColor: theme.borderColor,
+              color: theme.textColor
+            }}
+            className={
+              ui.dialogueLayout === "cinematic"
+                ? "relative cursor-pointer rounded-none border border-x-0 border-b-0 px-8 py-5 shadow-2xl backdrop-blur-md"
+                : ui.dialogueLayout === "floating"
+                  ? "relative cursor-pointer rounded-2xl border p-5 shadow-[0_16px_48px_rgba(0,0,0,0.6)] backdrop-blur-md"
+                  : "relative cursor-pointer rounded-2xl border p-5 shadow-2xl backdrop-blur-md"
+            }
           >
             {dialogue.speakerName && (
-              <div className="absolute -top-4 left-5 rounded-lg border border-sky-400/50 bg-gradient-to-r from-sky-500 to-indigo-500 px-3.5 py-1 text-xs font-bold tracking-wide text-slate-950 shadow">
+              <div
+                style={{ backgroundColor: ui.accentColor }}
+                className="absolute -top-4 left-5 rounded-lg px-3.5 py-1 text-xs font-bold tracking-wide text-[#0b1120] shadow"
+              >
                 {dialogue.speakerName}
               </div>
             )}
 
-            <div className="min-h-[3.2rem] pt-1 text-sm leading-relaxed text-slate-100">
+            <div className="min-h-[3.2rem] pt-1 text-sm leading-relaxed">
               {dialogue.text.slice(0, visibleChars)}
-              {isTyping && <span className="ml-0.5 inline-block animate-pulse text-sky-400">▍</span>}
+              {isTyping && (
+                <span
+                  style={{ color: ui.accentColor }}
+                  className="ml-0.5 inline-block animate-pulse"
+                >
+                  ▍
+                </span>
+              )}
             </div>
 
             {!dialogue.isCinematicLine && dialogue.choices.length === 0 && (
-              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+              <div
+                style={{ color: theme.mutedTextColor }}
+                className="mt-2 flex items-center justify-between text-[11px]"
+              >
                 <div className="flex items-center gap-2">
                   <button
                     className={`inline-flex items-center gap-1 rounded px-2 py-0.5 transition cursor-pointer ${
-                      autoMode ? "bg-sky-500/25 text-sky-300" : "hover:bg-slate-800"
+                      autoMode ? "bg-white/15 font-semibold" : "hover:bg-white/10"
                     }`}
+                    style={autoMode ? { color: ui.accentColor } : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       setAutoMode((v) => !v);
@@ -468,7 +527,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                   </button>
                   <button
                     className={`inline-flex items-center gap-1 rounded px-2 py-0.5 transition cursor-pointer ${
-                      skipMode ? "bg-amber-500/25 text-amber-300" : "hover:bg-slate-800"
+                      skipMode ? "bg-amber-500/25 text-amber-300" : "hover:bg-white/10"
                     }`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -478,7 +537,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                     <FastForward className="h-3 w-3" /> Skip {skipMode ? "ON" : "OFF"}
                   </button>
                   <button
-                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 hover:bg-slate-800 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 hover:bg-white/10 cursor-pointer"
                     onClick={(e) => {
                       e.stopPropagation();
                       setShowBacklog(true);
@@ -488,7 +547,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                   </button>
                   {onSaveSlot && (
                     <button
-                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 hover:bg-slate-800 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 hover:bg-white/10 cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
                         onRefreshSaves?.();
@@ -499,7 +558,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                     </button>
                   )}
                 </div>
-                <span className="text-sky-300">
+                <span style={{ color: ui.accentColor }}>
                   {isTyping ? "Clic / Espacio para completar" : "Clic / Espacio para continuar ▾"}
                 </span>
               </div>

@@ -748,7 +748,35 @@ export interface VRMStageProject {
   startingInventory?: Record<string, number>;
   stateMachines?: StateMachineDefinition[];
   neuralBehaviors?: NeuralBehaviorConfig[];
+  gameUi?: GameUiConfig;
 }
+
+export type GameUiThemePreset = "midnight_glass" | "sakura_vn" | "rpg_gold" | "cyber_neon";
+export type GameDialogueLayout = "bottom" | "floating" | "cinematic";
+export type GameTextSpeed = "slow" | "normal" | "fast" | "instant";
+
+export interface GameUiConfig {
+  themePreset: GameUiThemePreset;
+  accentColor: string;
+  dialogueLayout: GameDialogueLayout;
+  dialogueOpacity: number;
+  textSpeed: GameTextSpeed;
+  titleSubtitle?: string;
+  startButtonLabel?: string;
+  titleCoverAssetId?: string;
+  showTitleAuthor?: boolean;
+}
+
+export const DEFAULT_GAME_UI_CONFIG: GameUiConfig = {
+  themePreset: "midnight_glass",
+  accentColor: "#38bdf8",
+  dialogueLayout: "bottom",
+  dialogueOpacity: 0.86,
+  textSpeed: "normal",
+  titleSubtitle: "",
+  startButtonLabel: "Iniciar Historia",
+  showTitleAuthor: true
+};
 
 export const DEFAULT_SHADER_OVERRIDE: ShaderOverrideConfig = {
   preset: "original",

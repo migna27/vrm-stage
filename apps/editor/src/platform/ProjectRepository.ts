@@ -394,7 +394,10 @@ export class ProjectRepository {
     await this.backend.deleteRecord(id);
   }
 
-  async importProjectJson(project: VRMStageProject): Promise<SavedProjectSummary> {
+  async importProjectJson(
+    project: VRMStageProject,
+    opts?: { assetBlobs?: Map<string, Blob>; thumbnailDataUrl?: string }
+  ): Promise<SavedProjectSummary> {
     const errors = validateProject(project).filter((i) => i.severity === "error");
     if (errors.length > 0) {
       throw new Error(`Proyecto inválido: ${errors[0].message}`);
@@ -413,8 +416,17 @@ export class ProjectRepository {
       createdAt: nextProject.meta.createdAt || now,
       updatedAt: now
     };
-    const summary = buildSummary(nextProject, id, nextProject.meta.createdAt!, now);
-    await this.backend.putRecord({ ...summary, project: nextProject }, new Map());
+    const summary = buildSummary(
+      nextProject,
+      id,
+      nextProject.meta.createdAt!,
+      now,
+      opts?.thumbnailDataUrl
+    );
+    await this.backend.putRecord(
+      { ...summary, project: nextProject },
+      opts?.assetBlobs ?? new Map()
+    );
     return summary;
   }
 }

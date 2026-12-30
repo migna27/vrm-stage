@@ -149,7 +149,40 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
     items: [],
     startingInventory: {},
     stateMachines: [],
-    neuralBehaviors: []
+    neuralBehaviors: [],
+    gameUi:
+      genre === "vn_3d"
+        ? {
+            themePreset: "sakura_vn",
+            accentColor: "#f472b6",
+            dialogueLayout: "bottom",
+            dialogueOpacity: 0.88,
+            textSpeed: "normal",
+            titleSubtitle: "Novela Visual 3D",
+            startButtonLabel: "Iniciar Historia",
+            showTitleAuthor: true
+          }
+        : genre === "rpg_3d"
+          ? {
+              themePreset: "rpg_gold",
+              accentColor: "#f59e0b",
+              dialogueLayout: "floating",
+              dialogueOpacity: 0.86,
+              textSpeed: "normal",
+              titleSubtitle: "Aventura RPG 3D",
+              startButtonLabel: "Iniciar Aventura",
+              showTitleAuthor: true
+            }
+          : {
+              themePreset: "midnight_glass",
+              accentColor: "#38bdf8",
+              dialogueLayout: "bottom",
+              dialogueOpacity: 0.86,
+              textSpeed: "normal",
+              titleSubtitle: "",
+              startButtonLabel: "Jugar",
+              showTitleAuthor: true
+            }
   };
 
   if (genre === "vn_3d") {

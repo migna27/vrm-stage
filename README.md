@@ -5,7 +5,7 @@
 ## Características principales
 
 - **Ventana de Proyectos y Guardado Persistente**:
-  - Arranca en un **Hub de Proyectos** (sin proyectos demo forzados) con búsqueda, filtros por género, miniaturas automáticas, duplicado, renombrado, eliminación confirmada e importación/exportación `.vrmproj.json`.
+  - Arranca en un **Hub de Proyectos** (sin proyectos demo forzados) con búsqueda, filtros por género, miniaturas automáticas, duplicado, renombrado, eliminación confirmada e importación/exportación **`.vrmproj.json`** y respaldos portables **`.vrmstage.zip`** (proyecto + recursos locales + miniatura).
   - Asistente de creación con bases limpias para **Novela Visual 3D**, **RPG 3D** y **Proyecto en blanco** (más ejemplos opcionales), guardado con `Ctrl+S` y autoguardado persistente en `IndexedDB` (incluyendo assets locales).
 - **Estudio de Personajes VRM**:
   - Importa avatares `.vrm` (0.x y 1.0), props/escenarios `.glb`/`.gltf`, animaciones `.vrma`, audio `.mp3/.wav/.ogg/.m4a`, video `.webm/.mp4`, texturas y modelos `.onnx`.
@@ -28,6 +28,7 @@
   - **Triggers / Zonas 3D** interactuables (`[E]` o al entrar), **base de ítems RPG**, inventario/mochila y **HUD de estadísticas** (`HP/MP/Oro/Nivel`) tanto en editor como en el player exportado (`@give_item`, `@remove_item`, `@if item:<id>`).
   - **FSM** pre-hechas (5 plantillas) con grafo visual en vivo y **redes neuronales** (MLP integrado + soporte `.onnx` vía `onnxruntime-web`).
 - **Exportación de Juegos**:
+  - **Ajustes del Juego y Temas UI**: portada personalizada (título, subtítulo, autor, imagen de portada), 4 temas visuales (`Cristal Nocturno`, `Novela Sakura`, `Crónica RPG`, `Cyber Neón`), disposición de diálogo, opacidad y velocidad de texto, además de menú de **Opciones** integrado en el player (volúmenes BGM/SFX, velocidad, pantalla completa y volver al título).
   - **HTML Único (`.html`)**: juego offline autocontenido con motor, proyecto y assets embebidos en base64.
   - **Paquete Web / itch.io (`.zip`)**: `index.html`, `project.vrmproj.json`, `assets/` y lanzadores para Windows, macOS y Linux.
   - **Carpeta Jugable (Escritorio)**: bundle completo con runtime integrado, `Jugar-Offline.html` y diagnóstico previo (`validateProject`).

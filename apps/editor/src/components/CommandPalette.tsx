@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Archive,
   Box,
   BrainCircuit,
   Camera,
@@ -13,6 +14,7 @@ import {
   LayoutTemplate,
   Magnet,
   Package,
+  Palette,
   PanelLeft,
   Play,
   Redo2,
@@ -51,6 +53,8 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onOpenExport: () => void;
+  onOpenGameSettings?: () => void;
+  onExportPortableArchive?: () => void;
   onOpenTemplates?: () => void;
   onOpenUpdates?: () => void;
   onOpenTutorial?: () => void;
@@ -82,6 +86,8 @@ export const CommandPalette: React.FC<Props> = ({
   open,
   onClose,
   onOpenExport,
+  onOpenGameSettings,
+  onExportPortableArchive,
   onOpenTemplates,
   onOpenUpdates,
   onOpenTutorial,
@@ -373,6 +379,28 @@ export const CommandPalette: React.FC<Props> = ({
           );
         }
       },
+      ...(onOpenGameSettings
+        ? [
+            {
+              id: "proj:game_settings",
+              category: "Edición y Proyecto" as const,
+              label: "Ajustes del juego, portada y tema UI",
+              icon: <Palette className="h-3.5 w-3.5 text-amber-300" />,
+              run: onOpenGameSettings
+            }
+          ]
+        : []),
+      ...(onExportPortableArchive
+        ? [
+            {
+              id: "proj:export_archive",
+              category: "Edición y Proyecto" as const,
+              label: "Exportar respaldo portable (.vrmstage.zip)",
+              icon: <Archive className="h-3.5 w-3.5 text-emerald-300" />,
+              run: onExportPortableArchive
+            }
+          ]
+        : []),
       {
         id: "proj:export",
         category: "Edición y Proyecto",
@@ -464,7 +492,9 @@ export const CommandPalette: React.FC<Props> = ({
     gizmoSpace,
     isPlaying,
     loadProject,
+    onExportPortableArchive,
     onOpenExport,
+    onOpenGameSettings,
     onOpenTemplates,
     onOpenTutorial,
     onOpenUpdates,

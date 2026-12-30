@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { createSampleProject } from "@vrmstage/project-schema";
 import {
+  buildPortableProjectArchive,
   buildStandalonePlayableHtml,
   buildWebPlayableZip,
   injectProjectIntoPlayerHtml,
+  parsePortableProjectArchive,
   sanitizeAssetFileName
 } from "./GameExporter";
 
@@ -91,5 +93,39 @@ describe("GameExporter", () => {
     const parsedProj = JSON.parse(strFromU8(extracted["project.vrmproj.json"]));
     const swordAsset = parsedProj.assets.find((a: { id: string }) => a.id === assetId);
     expect(swordAsset.url).toBe("./assets/sword.glb");
+  });
+
+  it("round-trips portable .vrmstage.zip archives with blobs and thumbnail, rejecting missing manifest", async () => {
+    const project = createSampleProject();
+    const rawBytes = new Uint8Array([9, 8, 7, 6, 5, 4]);
+    const assetId = "local_tex_cover";
+    project.assets.push({
+      id: assetId,
+      name: "cover.png",
+      kind: "texture",
+      url: "blob:http://localhost/cover",
+      addedAt: "2026-12-30T00:00:00.000Z"
+    });
+    const blobs = new Map<string, Blob>([[assetId, new Blob([rawBytes], { type: "image/png" })]]);
+    const thumb = "data:image/jpeg;base64,QUJD";
+
+    const archive = await buildPortableProjectArchive(project, blobs, thumb);
+    expect(archive.fileName.endsWith(".vrmstage.zip")).toBe(true);
+    expect(archive.assetCount).toBe(1);
+
+    const rawEntries = unzipSync(archive.zipBytes);
+    expect(rawEntries["project.vrmproj.json"]).toBeDefined();
+    expect(rawEntries["manifest.json"]).toBeDefined();
+    expect(rawEntries["thumbnail.txt"]).toBeDefined();
+
+    const imported = parsePortableProjectArchive(archive.zipBytes);
+    expect(imported.project.meta.title).toBe(project.meta.title);
+    expect(imported.thumbnailDataUrl).toBe(thumb);
+    const restoredBlob = imported.assetBlobs.get(assetId);
+    expect(restoredBlob).toBeDefined();
+    expect(new Uint8Array(await restoredBlob!.arrayBuffer())).toEqual(rawBytes);
+
+    const brokenZip = zipSync({ "README.txt": strToU8("no manifest here") });
+    expect(() => parsePortableProjectArchive(brokenZip)).toThrow("project.vrmproj.json");
   });
 });

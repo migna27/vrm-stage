@@ -1080,4 +1080,16 @@ describe("@vrmstage/engine-core", () => {
     expect(onComplete).toHaveBeenCalledWith("cine_tl");
     expect(player.isPlaying()).toBe(false);
   });
+
+  it("updates and clamps AudioManager volumes at runtime via setVolumes", () => {
+    const audio = new AudioManager();
+    audio.setVolumes(0.25, 0.85);
+    expect(audio.getState().bgmVolume).toBeCloseTo(0.25, 5);
+    expect(audio.getState().sfxVolume).toBeCloseTo(0.85, 5);
+
+    audio.setVolumes(-0.5, 2.4);
+    expect(audio.getState().bgmVolume).toBe(0);
+    expect(audio.getState().sfxVolume).toBe(1);
+    audio.dispose();
+  });
 });

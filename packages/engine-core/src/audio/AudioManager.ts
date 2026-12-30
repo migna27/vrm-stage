@@ -142,6 +142,14 @@ export class AudioManager {
     }
   }
 
+  setVolumes(bgmVolume: number, sfxVolume: number): void {
+    this.bgmVolume = clamp01(bgmVolume);
+    this.sfxVolume = clamp01(sfxVolume);
+    if (this.bgmEl) {
+      this.bgmEl.volume = this.muted ? 0 : this.bgmVolume;
+    }
+  }
+
   configure(config: SceneAudioConfig | undefined, assets: AssetEntry[] = []): void {
     if (!config) {
       this.bgmPreset = "none";

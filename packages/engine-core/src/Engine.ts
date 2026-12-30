@@ -791,6 +791,14 @@ export class VRMStageEngine {
     return this.audio.isMuted();
   }
 
+  setAudioVolumes(bgmVolume: number, sfxVolume: number): void {
+    this.audio.setVolumes(bgmVolume, sfxVolume);
+  }
+
+  getAudioState() {
+    return this.audio.getState();
+  }
+
   startDialogue(dialogueId?: string, startNodeId?: string): void {
     if (!this.project || !this.activeScene) return;
     const id = dialogueId ?? this.activeScene.activeDialogueId;

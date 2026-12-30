@@ -39,6 +39,8 @@ export interface EngineMenuBarProps {
   onOpenProject: () => void;
   onSaveProject: () => void;
   onExportProjectJson: () => void;
+  onExportPortableArchive: () => void;
+  onOpenGameSettings: () => void;
   onOpenTemplates: () => void;
   onOpenExport: () => void;
   onUndo: () => void;
@@ -90,6 +92,8 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
   onOpenProject,
   onSaveProject,
   onExportProjectJson,
+  onExportPortableArchive,
+  onOpenGameSettings,
   onOpenTemplates,
   onOpenExport,
   onUndo,
@@ -127,9 +131,11 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
         { id: "hub", label: "Volver a Proyectos", onSelect: onReturnToProjects },
         { id: "sep0", label: "", separator: true },
         { id: "save", label: "Guardar proyecto", shortcut: "Ctrl+S", onSelect: onSaveProject },
-        { id: "open", label: "Importar proyecto (.json)...", onSelect: onOpenProject },
+        { id: "open", label: "Importar proyecto (.json / .vrmstage.zip)...", onSelect: onOpenProject },
         { id: "export-json", label: "Exportar copia JSON...", onSelect: onExportProjectJson },
+        { id: "export-zip", label: "Exportar respaldo portable (.vrmstage.zip)...", onSelect: onExportPortableArchive },
         { id: "sep1", label: "", separator: true },
+        { id: "game-settings", label: "Ajustes del juego y UI...", onSelect: onOpenGameSettings },
         { id: "templates", label: "Cargar ejemplo...", onSelect: onOpenTemplates },
         { id: "sep2", label: "", separator: true },
         { id: "export", label: "Exportar juego...", onSelect: onOpenExport }

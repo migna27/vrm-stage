@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Archive,
   BookOpen,
   Box,
   Copy,
@@ -152,16 +153,32 @@ export const ProjectHubView: React.FC<ProjectHubViewProps> = ({
     }
   };
 
-  const handleImportClick = async () => {
-    if (PlatformBridge.isDesktop()) {
+  const handleImportFile = async (file: File) => {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".zip")) {
       try {
-        const text = await PlatformBridge.openProjectJson();
-        if (text) await handleImportJsonText(text);
+        const imported = await PlatformBridge.importPortableProjectArchive(file);
+        const summary = await projectRepository.importProjectJson(imported.project, {
+          assetBlobs: imported.assetBlobs,
+          thumbnailDataUrl: imported.thumbnailDataUrl
+        });
+        await refreshList();
+        setHubMessage(
+          `Respaldo portable importado: ${summary.title} (${imported.assetBlobs.size} recurso(s))`
+        );
       } catch (err) {
-        setHubMessage(String(err));
+        setHubMessage(`Error al importar archivo .vrmstage.zip: ${String(err)}`);
       }
       return;
     }
+    if (lower.endsWith(".json")) {
+      await handleImportJsonText(await file.text());
+      return;
+    }
+    setHubMessage("Selecciona o arrastra un archivo .vrmproj.json o .vrmstage.zip.");
+  };
+
+  const handleImportClick = () => {
     importInputRef.current?.click();
   };
 
@@ -178,6 +195,23 @@ export const ProjectHubView: React.FC<ProjectHubViewProps> = ({
     if (!loaded) return;
     const saved = await PlatformBridge.saveProjectJson(loaded.record.project);
     setHubMessage(`Copia exportada: ${saved}`);
+  };
+
+  const handleExportPortable = async (id: string) => {
+    const loaded = await projectRepository.openProject(id);
+    if (!loaded) return;
+    try {
+      const { target, result } = await PlatformBridge.exportPortableProjectArchive(
+        loaded.record.project,
+        loaded.assetBlobs,
+        loaded.record.thumbnailDataUrl
+      );
+      setHubMessage(
+        `Respaldo portable exportado: ${target} (${result.assetCount} recurso(s)).`
+      );
+    } catch (err) {
+      setHubMessage(`Error al exportar respaldo portable: ${String(err)}`);
+    }
   };
 
   const handleRenameSubmit = async (id: string) => {
@@ -229,22 +263,18 @@ export const ProjectHubView: React.FC<ProjectHubViewProps> = ({
         setDragHover(false);
         const file = e.dataTransfer.files?.[0];
         if (!file) return;
-        if (!file.name.toLowerCase().endsWith(".json")) {
-          setHubMessage("Arrastra un archivo .vrmproj.json para importar un proyecto.");
-          return;
-        }
-        await handleImportJsonText(await file.text());
+        await handleImportFile(file);
       }}
     >
       <input
         ref={importInputRef}
         type="file"
-        accept=".json"
+        accept=".json,.zip"
         className="hidden"
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
-          await handleImportJsonText(await file.text());
+          await handleImportFile(file);
           e.target.value = "";
         }}
       />
@@ -562,6 +592,15 @@ export const ProjectHubView: React.FC<ProjectHubViewProps> = ({
                             </button>
                             <button
                               type="button"
+                              title="Exportar respaldo portable con recursos (.vrmstage.zip)"
+                              aria-label={`Exportar ${proj.title} como respaldo portable`}
+                              onClick={() => void handleExportPortable(proj.id)}
+                              className="engine-tool-btn p-1.5 text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-200"
+                            >
+                              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
                               title="Eliminar proyecto"
                               aria-label={`Eliminar ${proj.title}`}
                               onClick={() => setDeleteCandidate(proj)}
@@ -584,7 +623,7 @@ export const ProjectHubView: React.FC<ProjectHubViewProps> = ({
       {/* Drag Overlay */}
       {dragHover && (
         <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center rounded-2xl border-2 border-dashed border-amber-400 bg-[#12100b]/80 text-sm font-semibold text-amber-200 backdrop-blur-sm">
-          Suelta tu archivo .vrmproj.json para importarlo a tu lista de proyectos
+          Suelta tu archivo .vrmproj.json o .vrmstage.zip para importarlo a tu lista de proyectos
         </div>
       )}
 

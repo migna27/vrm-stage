@@ -7,15 +7,21 @@ import {
   FolderOpen,
   FolderOutput,
   Package,
+  Palette,
   X
 } from "lucide-react";
-import { validateProject } from "@vrmstage/project-schema";
+import {
+  GAME_UI_THEME_STYLES,
+  resolveGameUiConfig,
+  validateProject
+} from "@vrmstage/project-schema";
 import { useProjectStore } from "../store/useProjectStore";
 import { PlatformBridge } from "../platform/PlatformBridge";
 
 interface Props {
   open: boolean;
   onClose: () => void;
+  onOpenGameSettings?: () => void;
 }
 
 function formatBytes(bytes: number): string {
@@ -24,7 +30,7 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
-export const ExportModal: React.FC<Props> = ({ open, onClose }) => {
+export const ExportModal: React.FC<Props> = ({ open, onClose, onOpenGameSettings }) => {
   const { project, assetBlobs, setStatusMessage } = useProjectStore();
   const [exportingMode, setExportingMode] = useState<"html" | "zip" | "folder" | null>(null);
   const [result, setResult] = useState<string | null>(null);
@@ -32,6 +38,8 @@ export const ExportModal: React.FC<Props> = ({ open, onClose }) => {
   const [exportedFolderPath, setExportedFolderPath] = useState<string | null>(null);
 
   const issues = useMemo(() => (open ? validateProject(project) : []), [open, project]);
+  const ui = resolveGameUiConfig(project.gameUi, project.meta.genre);
+  const uiTheme = GAME_UI_THEME_STYLES[ui.themePreset];
   const errors = issues.filter((i) => i.severity === "error");
   const warnings = issues.filter((i) => i.severity === "warning");
 
@@ -142,6 +150,28 @@ export const ExportModal: React.FC<Props> = ({ open, onClose }) => {
           </div>
           <div>
             <strong>Peso estimado de assets:</strong> {formatBytes(localStats.totalBytes)}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2 sm:col-span-2">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 rounded-full ring-1 ring-white/25"
+                style={{ backgroundColor: ui.accentColor }}
+              />
+              <strong>Tema UI:</strong> {uiTheme.label} · velocidad <strong>{ui.textSpeed}</strong>
+            </span>
+            {onOpenGameSettings && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenGameSettings();
+                }}
+                className="studio-btn py-1 text-[10.5px]"
+              >
+                <Palette className="h-3 w-3 text-amber-300" />
+                Personalizar portada y UI
+              </button>
+            )}
           </div>
         </div>
 

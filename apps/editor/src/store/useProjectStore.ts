@@ -6,6 +6,7 @@ import {
   DEFAULT_SHADER_OVERRIDE,
   DEFAULT_SPRING_PHYSICS,
   LIGHTING_PRESETS,
+  resolveGameUiConfig,
   type AssetEntry,
   type BoneAttachment,
   type CameraBookmark,
@@ -16,6 +17,7 @@ import {
   type ControllerMode,
   type DialogueGraph,
   type GameEventRule,
+  type GameUiConfig,
   type GameVariableValue,
   type ItemDefinition,
   type LightingConfig,
@@ -23,6 +25,7 @@ import {
   type NeuralBehaviorConfig,
   type PhysicsWorldConfig,
   type PostFxConfig,
+  type ProjectMeta,
   type QuestDefinition,
   type RenderSettings,
   type SceneAudioConfig,
@@ -189,8 +192,10 @@ export interface EditorStore {
   pushConsoleLog: (level: ConsoleLogLevel, scope: string, message: string) => void;
   clearConsoleLogs: () => void;
 
-  loadProject: (project: VRMStageProject) => void;
+  loadProject: (project: VRMStageProject, assetBlobs?: Map<string, Blob>) => void;
   updateMetaTitle: (title: string) => void;
+  updateProjectMeta: (patch: Partial<ProjectMeta>) => void;
+  updateGameUi: (patch: Partial<GameUiConfig>) => void;
   updateRenderSettings: (patch: Partial<RenderSettings>) => void;
 
   // Asset Library
@@ -470,7 +475,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
     })),
   clearConsoleLogs: () => set({ consoleLogs: [] }),
 
-  loadProject: (project) =>
+  loadProject: (project, assetBlobs) =>
     set((state) => {
       projectHistory.clear();
       const resolvedId = project.meta.id ?? state.activeProjectId ?? undefined;
@@ -483,6 +488,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
         nextProject.scenes[0];
       return {
         project: nextProject,
+        ...(assetBlobs ? { assetBlobs: new Map(assetBlobs) } : {}),
         activeProjectId: resolvedId ?? state.activeProjectId,
         selectedCharacterId: scene?.characters[0]?.id ?? "",
         selectedAttachmentId: scene?.characters[0]?.attachments[0]?.id ?? null,
@@ -504,6 +510,23 @@ export const useProjectStore = create<EditorStore>((set) => ({
         meta: { ...state.project.meta, title }
       })
     ),
+
+  updateProjectMeta: (patch) =>
+    set((state) =>
+      commitProjectChange(state, "Editar metadatos del juego", {
+        ...state.project,
+        meta: { ...state.project.meta, ...patch }
+      })
+    ),
+
+  updateGameUi: (patch) =>
+    set((state) => {
+      const current = resolveGameUiConfig(state.project.gameUi, state.project.meta.genre);
+      return commitProjectChange(state, "Ajustar tema y portada del juego", {
+        ...state.project,
+        gameUi: { ...current, ...patch }
+      });
+    }),
 
   updateRenderSettings: (patch) =>
     set((state) =>

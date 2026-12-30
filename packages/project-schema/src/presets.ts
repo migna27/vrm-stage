@@ -1,9 +1,14 @@
-import type {
-  FsmPresetId,
-  NeuralBehaviorConfig,
-  StateMachineDefinition,
-  TinyMlpPresetId,
-  TinyMlpWeights
+import {
+  DEFAULT_GAME_UI_CONFIG,
+  type FsmPresetId,
+  type GameTextSpeed,
+  type GameUiConfig,
+  type GameUiThemePreset,
+  type NeuralBehaviorConfig,
+  type ProjectGenre,
+  type StateMachineDefinition,
+  type TinyMlpPresetId,
+  type TinyMlpWeights
 } from "./types.js";
 
 export interface FsmPresetMeta {
@@ -375,5 +380,125 @@ export function createFsmFromPreset(
         ],
         transitions: []
       };
+  }
+}
+
+export interface GameUiThemeStyle {
+  label: string;
+  description: string;
+  defaultAccent: string;
+  panelBgRgb: string;
+  borderColor: string;
+  textColor: string;
+  mutedTextColor: string;
+  titleBackdrop: string;
+}
+
+export const GAME_UI_THEME_STYLES: Record<GameUiThemePreset, GameUiThemeStyle> = {
+  midnight_glass: {
+    label: "Cristal Nocturno",
+    description: "Vidrio oscuro cinematográfico",
+    defaultAccent: "#38bdf8",
+    panelBgRgb: "9, 14, 26",
+    borderColor: "rgba(148, 163, 184, 0.32)",
+    textColor: "#f1f5f9",
+    mutedTextColor: "#94a3b8",
+    titleBackdrop:
+      "radial-gradient(circle at 50% 35%, rgba(56,189,248,0.22), rgba(7,10,18,0.92) 72%)"
+  },
+  sakura_vn: {
+    label: "Novela Sakura",
+    description: "Estética cálida para Novela Visual 3D",
+    defaultAccent: "#f472b6",
+    panelBgRgb: "28, 16, 30",
+    borderColor: "rgba(244, 114, 182, 0.38)",
+    textColor: "#fdf2f8",
+    mutedTextColor: "#f9a8d4",
+    titleBackdrop:
+      "radial-gradient(circle at 50% 35%, rgba(244,114,182,0.24), rgba(18,10,20,0.92) 72%)"
+  },
+  rpg_gold: {
+    label: "Crónica RPG",
+    description: "Marco dorado cálido para RPG 3D",
+    defaultAccent: "#f59e0b",
+    panelBgRgb: "23, 18, 13",
+    borderColor: "rgba(245, 158, 11, 0.42)",
+    textColor: "#fef3c7",
+    mutedTextColor: "#fcd34d",
+    titleBackdrop:
+      "radial-gradient(circle at 50% 35%, rgba(245,158,11,0.24), rgba(15,12,8,0.93) 72%)"
+  },
+  cyber_neon: {
+    label: "Cyber Neón",
+    description: "Alto contraste futurista y neón",
+    defaultAccent: "#22d3ee",
+    panelBgRgb: "6, 12, 22",
+    borderColor: "rgba(34, 211, 238, 0.48)",
+    textColor: "#ecfeff",
+    mutedTextColor: "#67e8f9",
+    titleBackdrop:
+      "radial-gradient(circle at 50% 35%, rgba(34,211,238,0.24), rgba(4,8,16,0.94) 72%)"
+  }
+};
+
+export const GAME_UI_THEME_LIST: {
+  id: GameUiThemePreset;
+  label: string;
+  description: string;
+  defaultAccent: string;
+}[] = (Object.keys(GAME_UI_THEME_STYLES) as GameUiThemePreset[]).map((id) => ({
+  id,
+  label: GAME_UI_THEME_STYLES[id].label,
+  description: GAME_UI_THEME_STYLES[id].description,
+  defaultAccent: GAME_UI_THEME_STYLES[id].defaultAccent
+}));
+
+export function resolveGameUiConfig(
+  gameUi?: Partial<GameUiConfig>,
+  genre?: ProjectGenre
+): GameUiConfig {
+  const defaultPreset: GameUiThemePreset =
+    genre === "vn_3d" ? "sakura_vn" : genre === "rpg_3d" ? "rpg_gold" : "midnight_glass";
+  const preset =
+    gameUi?.themePreset && gameUi.themePreset in GAME_UI_THEME_STYLES
+      ? gameUi.themePreset
+      : defaultPreset;
+  const style = GAME_UI_THEME_STYLES[preset];
+  const rawOpacity =
+    typeof gameUi?.dialogueOpacity === "number" && Number.isFinite(gameUi.dialogueOpacity)
+      ? gameUi.dialogueOpacity
+      : DEFAULT_GAME_UI_CONFIG.dialogueOpacity;
+  const clampedOpacity = Math.max(0.5, Math.min(1, rawOpacity));
+  return {
+    ...DEFAULT_GAME_UI_CONFIG,
+    themePreset: preset,
+    accentColor: gameUi?.accentColor || style.defaultAccent,
+    dialogueLayout: gameUi?.dialogueLayout ?? (genre === "rpg_3d" ? "floating" : "bottom"),
+    dialogueOpacity: clampedOpacity,
+    textSpeed: gameUi?.textSpeed ?? DEFAULT_GAME_UI_CONFIG.textSpeed,
+    titleSubtitle: gameUi?.titleSubtitle ?? "",
+    startButtonLabel:
+      gameUi?.startButtonLabel ??
+      (genre === "rpg_3d" ? "Iniciar Aventura" : "Iniciar Historia"),
+    titleCoverAssetId: gameUi?.titleCoverAssetId,
+    showTitleAuthor: gameUi?.showTitleAuthor ?? true
+  };
+}
+
+export function getTextSpeedTiming(speed: GameTextSpeed): {
+  intervalMs: number;
+  charsPerTick: number;
+  autoDelayMs: number;
+} {
+  switch (speed) {
+    case "slow":
+      return { intervalMs: 36, charsPerTick: 1, autoDelayMs: 2200 };
+    case "fast":
+      return { intervalMs: 14, charsPerTick: 3, autoDelayMs: 1200 };
+    case "instant":
+      return { intervalMs: 0, charsPerTick: 9999, autoDelayMs: 1500 };
+    case "normal":
+    default:
+      return { intervalMs: 24, charsPerTick: 2, autoDelayMs: 1700 };
   }
 }

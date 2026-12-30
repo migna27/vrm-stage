@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createSampleProject } from "./sampleProject.js";
 import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
-import { createFsmFromPreset } from "./presets.js";
+import { createFsmFromPreset, getTextSpeedTiming, resolveGameUiConfig } from "./presets.js";
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
 import { createNewProject, createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
 import { POSE_EDITABLE_BONES, POSE_PRESET_LIST } from "./poses.js";
@@ -442,6 +442,40 @@ Guía [sad]: "Necesitas la llave."
     const issues = validateProject(vn);
     expect(
       issues.some((i) => i.severity === "warning" && i.path.includes("cam_broken"))
+    ).toBe(true);
+  });
+
+  it("seeds genre-specific gameUi defaults, clamps opacity, exposes text timings, and validates cover/opacity", () => {
+    const vn = createNewProject({ title: "VN UI", genre: "vn_3d" });
+    const rpg = createNewProject({ title: "RPG UI", genre: "rpg_3d" });
+    const blank = createNewProject({ title: "Blank UI", genre: "blank" });
+
+    expect(vn.gameUi?.themePreset).toBe("sakura_vn");
+    expect(rpg.gameUi?.themePreset).toBe("rpg_gold");
+    expect(blank.gameUi?.themePreset).toBe("midnight_glass");
+
+    expect(resolveGameUiConfig({ dialogueOpacity: 0.1 }, "vn_3d").dialogueOpacity).toBe(0.5);
+    expect(resolveGameUiConfig({ dialogueOpacity: 2.0 }, "rpg_3d").dialogueOpacity).toBe(1);
+
+    expect(getTextSpeedTiming("slow").intervalMs).toBeGreaterThan(
+      getTextSpeedTiming("normal").intervalMs
+    );
+    expect(getTextSpeedTiming("fast").intervalMs).toBeLessThan(
+      getTextSpeedTiming("normal").intervalMs
+    );
+    expect(getTextSpeedTiming("instant").intervalMs).toBe(0);
+
+    vn.gameUi = {
+      ...vn.gameUi!,
+      titleCoverAssetId: "missing_cover_tex",
+      dialogueOpacity: 0.05
+    };
+    const issues = validateProject(vn);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path === "$.gameUi.titleCoverAssetId")
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path === "$.gameUi.dialogueOpacity")
     ).toBe(true);
   });
 });

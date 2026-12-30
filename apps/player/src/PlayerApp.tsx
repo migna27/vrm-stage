@@ -1,8 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   createSampleProject,
+  GAME_UI_THEME_STYLES,
+  getTextSpeedTiming,
+  resolveGameUiConfig,
   type ControllerMode,
   type DialogueChoice,
+  type GameTextSpeed,
+  type GameUiConfig,
   type GameVariableValue,
   type ItemDefinition,
   type ProjectGenre,
@@ -57,8 +62,16 @@ export const PlayerApp: React.FC = () => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<VRMStageEngine | null>(null);
   const loadedProjectRef = useRef<VRMStageProject | null>(null);
+  const optionsDialogRef = useRef<HTMLDialogElement>(null);
+  const optionsTitleId = useId();
+  const volumesRef = useRef({ bgm: 0.45, sfx: 0.7, touched: false });
+
   const [title, setTitle] = useState("VRMStage Player");
+  const [author, setAuthor] = useState("");
+  const [version, setVersion] = useState("0.1.0");
   const [genre, setGenre] = useState<ProjectGenre | undefined>(undefined);
+  const [gameUi, setGameUi] = useState<GameUiConfig>(() => resolveGameUiConfig());
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [hasThirdPersonPlayer, setHasThirdPersonPlayer] = useState(false);
   const [started, setStarted] = useState(false);
   const [dialogue, setDialogue] = useState<DialogueDisplayState>({
@@ -72,6 +85,11 @@ export const PlayerApp: React.FC = () => {
   const [skipMode, setSkipMode] = useState(false);
   const [showBacklog, setShowBacklog] = useState(false);
   const [showInventory, setShowInventory] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [textSpeedOverride, setTextSpeedOverride] = useState<GameTextSpeed>("normal");
+  const [bgmVolume, setBgmVolume] = useState(0.45);
+  const [sfxVolume, setSfxVolume] = useState(0.7);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [backlog, setBacklog] = useState<BacklogEntry[]>([]);
   const [screenFade, setScreenFade] = useState<ScreenFadeMode>("none");
   const [videoOverlay, setVideoOverlay] = useState<{ active: boolean; url?: string }>({
@@ -104,6 +122,50 @@ export const PlayerApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const dialog = optionsDialogRef.current;
+    if (!dialog) return;
+    if (optionsOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [optionsOpen]);
+
+  // Light-dismiss fallback for <dialog closedby="any">
+  useEffect(() => {
+    const dialog = optionsDialogRef.current;
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    const onDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e) && dialog.open) {
+        dialog.close();
+      }
+      pressedOutside = false;
+    };
+    dialog.addEventListener("pointerdown", onDown);
+    dialog.addEventListener("pointerup", onUp);
+    return () => {
+      dialog.removeEventListener("pointerdown", onDown);
+      dialog.removeEventListener("pointerup", onUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  useEffect(() => {
     const container = viewportRef.current;
     if (!container) return;
 
@@ -129,6 +191,11 @@ export const PlayerApp: React.FC = () => {
           engine.setVirtualControllerInput(virtualStateRef.current);
         }
       }),
+      engine.events.on("activeSceneChanged", () => {
+        if (volumesRef.current.touched) {
+          engine.setAudioVolumes(volumesRef.current.bgm, volumesRef.current.sfx);
+        }
+      }),
       engine.events.on("questsChanged", (nextQuests) => setQuests(nextQuests)),
       engine.events.on("variablesChanged", (nextVars) => setVariables(nextVars)),
       engine.events.on("inventoryChanged", (nextInv) => setInventory(nextInv)),
@@ -143,8 +210,17 @@ export const PlayerApp: React.FC = () => {
 
     const applyProject = (proj: VRMStageProject) => {
       loadedProjectRef.current = proj;
+      const resolvedUi = resolveGameUiConfig(proj.gameUi, proj.meta.genre);
       setTitle(proj.meta.title);
+      setAuthor(proj.meta.author);
+      setVersion(proj.meta.version);
       setGenre(proj.meta.genre);
+      setGameUi(resolvedUi);
+      setTextSpeedOverride(resolvedUi.textSpeed);
+      const coverAsset = resolvedUi.titleCoverAssetId
+        ? proj.assets.find((a) => a.id === resolvedUi.titleCoverAssetId)
+        : undefined;
+      setCoverUrl(coverAsset?.url ?? null);
       setItems(proj.items ?? []);
       const activeScene =
         proj.scenes.find((s) => s.id === proj.activeSceneId) ?? proj.scenes[0];
@@ -153,6 +229,10 @@ export const PlayerApp: React.FC = () => {
       setMode(has3p ? "third_person" : "vn_stage");
       document.title = proj.meta.title;
       engine.syncProject(proj, true);
+      const audioState = engine.getAudioState();
+      volumesRef.current = { bgm: audioState.bgmVolume, sfx: audioState.sfxVolume, touched: false };
+      setBgmVolume(audioState.bgmVolume);
+      setSfxVolume(audioState.sfxVolume);
       setSaveSlots(engine.saves.listSlots());
     };
 
@@ -186,6 +266,8 @@ export const PlayerApp: React.FC = () => {
     };
   }, []);
 
+  const speed = getTextSpeedTiming(textSpeedOverride);
+
   useEffect(() => {
     if (!skipMode || !dialogue.active || dialogue.choices.length > 0 || dialogue.isCinematicLine) {
       return;
@@ -206,18 +288,22 @@ export const PlayerApp: React.FC = () => {
     if (visibleChars >= dialogue.text.length) {
       engineRef.current?.setTalking(undefined, false);
       if (autoMode && !skipMode && !dialogue.isCinematicLine) {
-        const t = setTimeout(() => engineRef.current?.advanceDialogue(), 1700);
+        const t = setTimeout(() => engineRef.current?.advanceDialogue(), speed.autoDelayMs);
         return () => clearTimeout(t);
       }
+      return;
+    }
+    if (speed.intervalMs === 0) {
+      setVisibleChars(dialogue.text.length);
       return;
     }
     engineRef.current?.setTalking(dialogue.speakerId, true);
     const t = setTimeout(() => {
       engineRef.current?.playVoiceBlip(dialogue.speakerName);
-      setVisibleChars((c) => Math.min(dialogue.text.length, c + 2));
-    }, 24);
+      setVisibleChars((c) => Math.min(dialogue.text.length, c + speed.charsPerTick));
+    }, speed.intervalMs);
     return () => clearTimeout(t);
-  }, [dialogue, visibleChars, autoMode, skipMode]);
+  }, [dialogue, visibleChars, autoMode, skipMode, speed.autoDelayMs, speed.charsPerTick, speed.intervalMs]);
 
   const handleStart = () => {
     setStarted(true);
@@ -247,6 +333,32 @@ export const PlayerApp: React.FC = () => {
       engineRef.current?.setAudioMuted(next);
       return next;
     });
+  };
+
+  const handleVolumeChange = (nextBgm: number, nextSfx: number) => {
+    volumesRef.current = { bgm: nextBgm, sfx: nextSfx, touched: true };
+    setBgmVolume(nextBgm);
+    setSfxVolume(nextSfx);
+    engineRef.current?.setAudioVolumes(nextBgm, nextSfx);
+  };
+
+  const handleToggleFullscreen = () => {
+    if (typeof document === "undefined" || !document.fullscreenEnabled) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => {});
+    }
+  };
+
+  const handleReturnToTitle = () => {
+    engineRef.current?.stopPlayback();
+    setOptionsOpen(false);
+    setStarted(false);
+    setShowBacklog(false);
+    setShowInventory(false);
+    setSavesModalOpen(false);
+    setDialogue({ active: false, speakerName: "", text: "", choices: [] });
   };
 
   const handleSaveSlot = (slotId: string) => {
@@ -305,7 +417,7 @@ export const PlayerApp: React.FC = () => {
         return;
       }
 
-      if (!started || !dialogue.active || showBacklog || savesModalOpen || showInventory) {
+      if (!started || !dialogue.active || showBacklog || savesModalOpen || showInventory || optionsOpen) {
         return;
       }
 
@@ -335,11 +447,17 @@ export const PlayerApp: React.FC = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dialogue, handleAdvance, handleChoose, savesModalOpen, showBacklog, showInventory, started]);
+  }, [dialogue, handleAdvance, handleChoose, optionsOpen, savesModalOpen, showBacklog, showInventory, started]);
 
   const hasAnySave = saveSlots.some((s) => s.data !== null);
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
   const isTyping = dialogue.active && visibleChars < dialogue.text.length;
+  const theme = GAME_UI_THEME_STYLES[gameUi.themePreset];
+  const isRpgStart = genre === "rpg_3d" || (hasThirdPersonPlayer && genre !== "vn_3d");
+  const genreLabel = isRpgStart ? "RPG 3D" : genre === "vn_3d" ? "Novela Visual 3D" : "Proyecto 3D";
+  const startButtonText =
+    gameUi.startButtonLabel?.trim() || (isRpgStart ? "Iniciar Aventura" : "Iniciar Historia");
+  const canFullscreen = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
   const ownedItems = Object.entries(inventory)
     .filter(([, qty]) => qty > 0)
     .map(([id, qty]) => ({
@@ -378,27 +496,93 @@ export const PlayerApp: React.FC = () => {
       )}
 
       {!started && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-slate-950/60 backdrop-blur-xs">
-          <h1 className="mb-2 text-3xl font-extrabold tracking-tight text-white drop-shadow">{title}</h1>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              onClick={handleStart}
-              className="cursor-pointer rounded-xl bg-sky-500 px-6 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-sky-400"
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden">
+          {coverUrl ? (
+            <>
+              <img
+                src={coverUrl}
+                alt={`Portada de ${title}`}
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-[1px]" />
+            </>
+          ) : (
+            <div
+              className="absolute inset-0 backdrop-blur-[2px]"
+              style={{ background: theme.titleBackdrop }}
+            />
+          )}
+
+          <div className="relative z-10 flex max-w-xl flex-col items-center gap-3 px-6 text-center">
+            <span
+              className="rounded-full border px-3 py-0.5 text-[10.5px] font-semibold tracking-widest uppercase backdrop-blur"
+              style={{
+                borderColor: theme.borderColor,
+                color: theme.mutedTextColor,
+                backgroundColor: `rgba(${theme.panelBgRgb}, 0.72)`
+              }}
             >
-              {genre === "rpg_3d" || (hasThirdPersonPlayer && genre !== "vn_3d")
-                ? "▶ Iniciar Aventura"
-                : "▶ Iniciar Historia"}
-            </button>
-            {hasAnySave && (
+              {genreLabel}
+            </span>
+            <h1
+              className="text-4xl font-extrabold tracking-tight drop-shadow-lg sm:text-5xl"
+              style={{ color: theme.textColor }}
+            >
+              {title}
+            </h1>
+            {gameUi.titleSubtitle && (
+              <p className="text-sm font-medium sm:text-base" style={{ color: theme.mutedTextColor }}>
+                {gameUi.titleSubtitle}
+              </p>
+            )}
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
               <button
-                onClick={() => {
-                  refreshSaves();
-                  setSavesModalOpen(true);
-                }}
-                className="cursor-pointer rounded-xl border border-sky-400/60 bg-slate-900/90 px-5 py-2.5 text-sm font-semibold text-sky-200 shadow-lg transition hover:bg-slate-800"
+                type="button"
+                onClick={handleStart}
+                style={{ backgroundColor: gameUi.accentColor }}
+                className="cursor-pointer rounded-xl px-6 py-2.5 text-sm font-bold text-[#0b1120] shadow-lg transition hover:brightness-110"
               >
-                Continuar (Cargar Partida)
+                ▶ {startButtonText}
               </button>
+              {hasAnySave && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    refreshSaves();
+                    setSavesModalOpen(true);
+                  }}
+                  style={{
+                    borderColor: theme.borderColor,
+                    color: theme.textColor,
+                    backgroundColor: `rgba(${theme.panelBgRgb}, 0.85)`
+                  }}
+                  className="cursor-pointer rounded-xl border px-5 py-2.5 text-sm font-semibold shadow-lg backdrop-blur transition hover:brightness-125"
+                >
+                  Continuar (Cargar Partida)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setOptionsOpen(true)}
+                style={{
+                  borderColor: theme.borderColor,
+                  color: theme.textColor,
+                  backgroundColor: `rgba(${theme.panelBgRgb}, 0.75)`
+                }}
+                className="cursor-pointer rounded-xl border px-4 py-2.5 text-sm font-medium shadow-lg backdrop-blur transition hover:brightness-125"
+              >
+                Opciones
+              </button>
+            </div>
+            {(gameUi.showTitleAuthor ?? true) && (author || version) && (
+              <div
+                className="mt-3 font-mono text-[11px] opacity-80"
+                style={{ color: theme.mutedTextColor }}
+              >
+                {author}
+                {author && version ? " · " : ""}
+                {version ? `v${version}` : ""}
+              </div>
             )}
           </div>
         </div>
@@ -414,6 +598,13 @@ export const PlayerApp: React.FC = () => {
             className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur transition hover:border-sky-400/60 hover:text-sky-200"
           >
             Guardar / Cargar
+          </button>
+          <button
+            type="button"
+            onClick={() => setOptionsOpen(true)}
+            className="cursor-pointer rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur transition hover:border-sky-400/60 hover:text-sky-200"
+          >
+            Opciones
           </button>
           <button
             onClick={handleToggleAudio}
@@ -634,16 +825,35 @@ export const PlayerApp: React.FC = () => {
       )}
 
       {dialogue.active && (
-        <div className="absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-3xl flex-col gap-3 px-4">
+        <div
+          className={
+            gameUi.dialogueLayout === "cinematic"
+              ? "absolute inset-x-0 bottom-0 z-20 flex w-full flex-col gap-3 px-0"
+              : gameUi.dialogueLayout === "floating"
+                ? "absolute inset-x-0 bottom-8 z-20 mx-auto flex max-w-2xl flex-col gap-3 px-4"
+                : "absolute inset-x-0 bottom-5 z-20 mx-auto flex max-w-3xl flex-col gap-3 px-4"
+          }
+        >
           {dialogue.choices.length > 0 && (
-            <div className="mx-auto flex w-full max-w-xl flex-col gap-2">
+            <div className="mx-auto flex w-full max-w-xl flex-col gap-2 px-4">
               {dialogue.choices.map((ch, idx) => (
                 <button
                   key={ch.id}
                   onClick={() => handleChoose(ch)}
-                  className="cursor-pointer rounded-xl border border-sky-400/50 bg-slate-950/85 px-5 py-3 text-left text-sm font-medium text-white backdrop-blur transition hover:bg-sky-500/20"
+                  style={{
+                    backgroundColor: `rgba(${theme.panelBgRgb}, ${gameUi.dialogueOpacity})`,
+                    borderColor: gameUi.accentColor,
+                    color: theme.textColor
+                  }}
+                  className="cursor-pointer rounded-xl border px-5 py-3 text-left text-sm font-medium backdrop-blur transition hover:brightness-125"
                 >
-                  <span className="mr-2 font-mono text-xs text-sky-400">{idx + 1}.</span>▸ {ch.label}
+                  <span
+                    className="mr-2 font-mono text-xs"
+                    style={{ color: gameUi.accentColor }}
+                  >
+                    {idx + 1}.
+                  </span>
+                  ▸ {ch.label}
                 </button>
               ))}
             </div>
@@ -651,19 +861,43 @@ export const PlayerApp: React.FC = () => {
 
           <div
             onClick={handleAdvance}
-            className="relative cursor-pointer rounded-2xl border border-slate-600/50 bg-slate-950/85 p-5 shadow-2xl backdrop-blur-md"
+            style={{
+              backgroundColor: `rgba(${theme.panelBgRgb}, ${gameUi.dialogueOpacity})`,
+              borderColor: theme.borderColor,
+              color: theme.textColor
+            }}
+            className={
+              gameUi.dialogueLayout === "cinematic"
+                ? "relative cursor-pointer rounded-none border border-x-0 border-b-0 px-8 py-5 shadow-2xl backdrop-blur-md"
+                : gameUi.dialogueLayout === "floating"
+                  ? "relative cursor-pointer rounded-2xl border p-5 shadow-[0_16px_48px_rgba(0,0,0,0.6)] backdrop-blur-md"
+                  : "relative cursor-pointer rounded-2xl border p-5 shadow-2xl backdrop-blur-md"
+            }
           >
             {dialogue.speakerName && (
-              <div className="absolute -top-4 left-5 rounded-lg bg-sky-500 px-3.5 py-1 text-xs font-bold text-slate-950">
+              <div
+                style={{ backgroundColor: gameUi.accentColor }}
+                className="absolute -top-4 left-5 rounded-lg px-3.5 py-1 text-xs font-bold text-[#0b1120] shadow"
+              >
                 {dialogue.speakerName}
               </div>
             )}
-            <p className="min-h-[3rem] pt-1 text-sm leading-relaxed text-slate-100">
+            <p className="min-h-[3rem] pt-1 text-sm leading-relaxed">
               {dialogue.text.slice(0, visibleChars)}
-              {isTyping && <span className="ml-0.5 inline-block animate-pulse text-sky-400">▍</span>}
+              {isTyping && (
+                <span
+                  style={{ color: gameUi.accentColor }}
+                  className="ml-0.5 inline-block animate-pulse"
+                >
+                  ▍
+                </span>
+              )}
             </p>
             {!dialogue.isCinematicLine && dialogue.choices.length === 0 && (
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <div
+                style={{ color: theme.mutedTextColor }}
+                className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+              >
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     onClick={(e) => {
@@ -671,8 +905,9 @@ export const PlayerApp: React.FC = () => {
                       setAutoMode((v) => !v);
                     }}
                     className={`cursor-pointer rounded px-2 py-0.5 transition ${
-                      autoMode ? "bg-sky-500/25 text-sky-300" : "hover:bg-slate-800"
+                      autoMode ? "bg-white/15 font-semibold" : "hover:bg-white/10"
                     }`}
+                    style={autoMode ? { color: gameUi.accentColor } : undefined}
                   >
                     Auto {autoMode ? "ON" : "OFF"}
                   </button>
@@ -682,7 +917,7 @@ export const PlayerApp: React.FC = () => {
                       setSkipMode((v) => !v);
                     }}
                     className={`cursor-pointer rounded px-2 py-0.5 transition ${
-                      skipMode ? "bg-amber-500/25 text-amber-300" : "hover:bg-slate-800"
+                      skipMode ? "bg-amber-500/25 text-amber-300" : "hover:bg-white/10"
                     }`}
                   >
                     Skip {skipMode ? "ON" : "OFF"}
@@ -693,12 +928,12 @@ export const PlayerApp: React.FC = () => {
                       setBacklog(engineRef.current?.dialogueRunner.getBacklog() ?? []);
                       setShowBacklog(true);
                     }}
-                    className="cursor-pointer rounded px-2 py-0.5 transition hover:bg-slate-800"
+                    className="cursor-pointer rounded px-2 py-0.5 transition hover:bg-white/10"
                   >
                     Historial ({backlog.length})
                   </button>
                 </div>
-                <span className="text-sky-300">
+                <span style={{ color: gameUi.accentColor }}>
                   {isTyping ? "Clic / Espacio para completar" : "Clic / Espacio para continuar ▾"}
                 </span>
               </div>
@@ -868,6 +1103,112 @@ export const PlayerApp: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Native Options Modal */}
+      <dialog
+        ref={optionsDialogRef}
+        aria-labelledby={optionsTitleId}
+        onClose={() => setOptionsOpen(false)}
+        {...({ closedby: "any" } as Record<string, string>)}
+        className="m-auto w-[min(420px,calc(100vw-2rem))] rounded-2xl border border-slate-700 bg-slate-950 p-5 text-slate-100 shadow-2xl"
+      >
+        <div className="space-y-4" style={{ accentColor: gameUi.accentColor }}>
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <h1 id={optionsTitleId} className="text-sm font-bold" style={{ color: gameUi.accentColor }}>
+              Opciones
+            </h1>
+            <button
+              type="button"
+              onClick={() => optionsDialogRef.current?.close()}
+              className="cursor-pointer rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
+            >
+              Cerrar
+            </button>
+          </div>
+
+          <div className="space-y-3 text-xs">
+            <label className="block space-y-1 text-slate-300">
+              <span>Velocidad de texto</span>
+              <select
+                value={textSpeedOverride}
+                onChange={(e) => setTextSpeedOverride(e.target.value as GameTextSpeed)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100 outline-none focus:border-sky-400"
+              >
+                <option value="slow">Lenta</option>
+                <option value="normal">Normal</option>
+                <option value="fast">Rápida</option>
+                <option value="instant">Instantánea</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1 text-slate-300">
+              <div className="flex justify-between">
+                <span>Volumen Música (BGM)</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  {Math.round(bgmVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={bgmVolume}
+                onChange={(e) => handleVolumeChange(parseFloat(e.target.value), sfxVolume)}
+                className="w-full cursor-pointer"
+              />
+            </label>
+
+            <label className="block space-y-1 text-slate-300">
+              <div className="flex justify-between">
+                <span>Volumen Efectos / Voces (SFX)</span>
+                <span className="font-mono text-[11px] tabular-nums">
+                  {Math.round(sfxVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={sfxVolume}
+                onChange={(e) => handleVolumeChange(bgmVolume, parseFloat(e.target.value))}
+                className="w-full cursor-pointer"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2 pt-1 text-slate-200">
+              <input
+                type="checkbox"
+                checked={audioMuted}
+                onChange={handleToggleAudio}
+              />
+              <span>Silenciar todo</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+            {canFullscreen && (
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              >
+                {isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+              </button>
+            )}
+            {started && (
+              <button
+                type="button"
+                onClick={handleReturnToTitle}
+                className="ml-auto cursor-pointer rounded-lg border border-rose-500/45 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-900/70"
+              >
+                Volver al Título
+              </button>
+            )}
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 };

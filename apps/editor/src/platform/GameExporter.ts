@@ -1,5 +1,5 @@
-import { zipSync, strToU8, type Zippable } from "fflate";
-import type { VRMStageProject } from "@vrmstage/project-schema";
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
+import { validateProject, type VRMStageProject } from "@vrmstage/project-schema";
 
 export interface EmbeddedAssetPayload {
   mime: string;
@@ -338,5 +338,125 @@ export async function buildWebPlayableZip(
     zipBytes,
     totalBytes: zipBytes.byteLength,
     assetCount: bundle.assets.length
+  };
+}
+
+export interface PortableArchiveExportResult {
+  fileName: string;
+  zipBytes: Uint8Array;
+  totalBytes: number;
+  assetCount: number;
+}
+
+export interface PortableArchiveImportResult {
+  project: VRMStageProject;
+  assetBlobs: Map<string, Blob>;
+  thumbnailDataUrl?: string;
+}
+
+export async function buildPortableProjectArchive(
+  project: VRMStageProject,
+  assetBlobs: Map<string, Blob>,
+  thumbnailDataUrl?: string | null
+): Promise<PortableArchiveExportResult> {
+  const bundle = await collectExportableAssets(project, assetBlobs);
+  const entries: Zippable = {
+    "project.vrmproj.json": [strToU8(JSON.stringify(bundle.portableProject, null, 2)), { level: 6 }],
+    "manifest.json": [
+      strToU8(
+        JSON.stringify(
+          {
+            format: "vrmstage-project-archive",
+            version: 1,
+            title: project.meta.title,
+            exportedAt: new Date().toISOString()
+          },
+          null,
+          2
+        )
+      ),
+      { level: 6 }
+    ]
+  };
+
+  if (thumbnailDataUrl && thumbnailDataUrl.startsWith("data:image/")) {
+    entries["thumbnail.txt"] = [strToU8(thumbnailDataUrl), { level: 6 }];
+  }
+
+  for (const item of bundle.assets) {
+    entries[item.bundlePath] = [item.bytes, { level: 0 }];
+  }
+
+  const zipBytes = zipSync(entries, { level: 6 });
+  return {
+    fileName: `${sanitizeSlug(project.meta.title)}.vrmstage.zip`,
+    zipBytes,
+    totalBytes: zipBytes.byteLength,
+    assetCount: bundle.assets.length
+  };
+}
+
+export function parsePortableProjectArchive(zipBytes: Uint8Array): PortableArchiveImportResult {
+  const files = unzipSync(zipBytes);
+  const keys = Object.keys(files);
+  const projectKey =
+    keys.find((k) => k === "project.vrmproj.json") ??
+    keys.find((k) => k.endsWith("/project.vrmproj.json"));
+
+  if (!projectKey) {
+    throw new Error("El archivo .vrmstage.zip no contiene project.vrmproj.json.");
+  }
+
+  const prefix = projectKey.slice(0, projectKey.length - "project.vrmproj.json".length);
+  const parsed = JSON.parse(strFromU8(files[projectKey])) as VRMStageProject;
+  const errors = validateProject(parsed).filter((i) => i.severity === "error");
+  if (errors.length > 0) {
+    throw new Error(`Proyecto inválido en el archivo: ${errors[0].message}`);
+  }
+
+  const thumbKey = `${prefix}thumbnail.txt`;
+  let thumbnailDataUrl: string | undefined;
+  if (files[thumbKey]) {
+    const rawThumb = strFromU8(files[thumbKey]).trim();
+    if (rawThumb.startsWith("data:image/")) {
+      thumbnailDataUrl = rawThumb;
+    }
+  }
+
+  const assetBlobs = new Map<string, Blob>();
+  const canObjectUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function";
+
+  const hydratedAssets = (parsed.assets ?? []).map((asset) => {
+    const candidates = [
+      asset.bundlePath,
+      asset.url.replace(/^\.\//, ""),
+      `assets/${asset.name}`
+    ].filter((v): v is string => Boolean(v));
+
+    let matchedBytes: Uint8Array | undefined;
+    for (const candidate of candidates) {
+      const normalized = candidate.replace(/^\.\//, "");
+      const direct = files[`${prefix}${normalized}`] ?? files[normalized];
+      if (direct) {
+        matchedBytes = direct;
+        break;
+      }
+    }
+
+    if (!matchedBytes) {
+      return asset;
+    }
+
+    const copy = new Uint8Array(matchedBytes.byteLength);
+    copy.set(matchedBytes);
+    const blob = new Blob([copy], { type: guessMimeType(asset.name) });
+    assetBlobs.set(asset.id, blob);
+    return canObjectUrl ? { ...asset, url: URL.createObjectURL(blob) } : asset;
+  });
+
+  return {
+    project: { ...parsed, assets: hydratedAssets },
+    assetBlobs,
+    thumbnailDataUrl
   };
 }
