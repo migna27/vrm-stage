@@ -672,11 +672,17 @@ export interface SceneDefinition {
   activeDialogueId: string;
 }
 
+export type ProjectGenre = "blank" | "vn_3d" | "rpg_3d";
+
 export interface ProjectMeta {
+  id?: string;
+  genre?: ProjectGenre;
   title: string;
   author: string;
   version: string;
   description: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface VRMStageProject {

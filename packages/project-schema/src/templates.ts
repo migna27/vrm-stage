@@ -1,6 +1,11 @@
 import {
   DEFAULT_SHADER_OVERRIDE,
   DEFAULT_SPRING_PHYSICS,
+  type AspectRatioPreset,
+  type LightingPresetId,
+  type ProjectGenre,
+  type QualityPreset,
+  type StagePresetId,
   type VRMStageProject
 } from "./types.js";
 import { createDefaultNeuralBehavior, createFsmFromPreset } from "./presets.js";
@@ -11,6 +16,282 @@ export type ProjectTemplateId =
   | "third_person_explore"
   | "vrm_showcase"
   | "neural_ai_lab";
+
+export interface NewProjectOptions {
+  id?: string;
+  title: string;
+  author?: string;
+  description?: string;
+  genre: ProjectGenre;
+  stagePreset?: StagePresetId;
+  lightingPreset?: LightingPresetId;
+  aspectRatio?: AspectRatioPreset;
+  quality?: QualityPreset;
+}
+
+export function createProjectId(): string {
+  return `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Creates a clean, production-ready project tailored to the chosen genre without demo clutter.
+ */
+export function createNewProject(options: NewProjectOptions): VRMStageProject {
+  const now = new Date().toISOString();
+  const id = options.id ?? createProjectId();
+  const title = options.title.trim() || "Nuevo Proyecto";
+  const author = options.author?.trim() || "Creador VRMStage";
+  const genre = options.genre;
+
+  const defaultStage: StagePresetId =
+    options.stagePreset ??
+    (genre === "blank"
+      ? "minimal_grid"
+      : genre === "vn_3d"
+        ? "shrine_garden"
+        : "cyber_plaza");
+  const defaultLighting: LightingPresetId =
+    options.lightingPreset ??
+    (genre === "blank"
+      ? "studio"
+      : genre === "vn_3d"
+        ? "anime_sunset"
+        : "sunny_day");
+
+  const sceneId = "scene_main";
+  const commonScene = {
+    id: sceneId,
+    name: genre === "blank" ? "Escena 1" : genre === "vn_3d" ? "Escena Inicial" : "Zona Inicial",
+    stagePreset: defaultStage,
+    autoOptimizeEnvironment: true,
+    lighting: {
+      ...LIGHTING_PRESETS[defaultLighting],
+      dynamicLights: []
+    },
+    postFx: {
+      bloomEnabled: genre !== "blank",
+      bloomStrength: genre === "blank" ? 0.15 : 0.24,
+      bloomRadius: 0.4,
+      bloomThreshold: 0.9,
+      vignetteEnabled: false,
+      vignetteIntensity: 0.25,
+      exposure: 1.02
+    },
+    sceneParticles: genre === "vn_3d" ? ("sakura" as const) : ("none" as const),
+    physics: {
+      gravity: -9.81,
+      wind: [0.35, 0, 0.25] as [number, number, number],
+      windTurbulence: genre === "blank" ? 0 : 0.35,
+      groundY: 0,
+      stageRadius: genre === "rpg_3d" ? 12 : 7,
+      colliders: []
+    },
+    initialCamera: {
+      preset: genre === "rpg_3d" ? ("wide" as const) : ("medium" as const),
+      targetCharacterId:
+        genre === "vn_3d" ? "protagonista" : genre === "rpg_3d" ? "jugador" : undefined
+    },
+    activeDialogueId: "main_story"
+  };
+
+  const baseProject: VRMStageProject = {
+    schemaVersion: "1.0.0",
+    meta: {
+      id,
+      genre,
+      title,
+      author,
+      version: "0.1.0",
+      description:
+        options.description?.trim() ||
+        (genre === "blank"
+          ? "Proyecto 3D en blanco."
+          : genre === "vn_3d"
+            ? "Novela visual 3D."
+            : "Aventura RPG 3D en tercera persona."),
+      createdAt: now,
+      updatedAt: now
+    },
+    renderSettings: {
+      aspectRatio: options.aspectRatio ?? "free",
+      resolution: "1080p",
+      quality: options.quality ?? "high",
+      antialias: true,
+      maxPixelRatio: 2
+    },
+    assets: [],
+    activeSceneId: sceneId,
+    scenes: [
+      {
+        ...commonScene,
+        characters: []
+      }
+    ],
+    dialogues: [
+      {
+        id: "main_story",
+        name: "Guion Principal",
+        nodes: []
+      }
+    ],
+    cinematics: [
+      {
+        id: "cine_main",
+        name: "Secuencia Principal",
+        steps: []
+      }
+    ],
+    variables: {},
+    quests: [],
+    events: [],
+    stateMachines: [],
+    neuralBehaviors: []
+  };
+
+  if (genre === "vn_3d") {
+    baseProject.scenes[0].characters = [
+      {
+        id: "protagonista",
+        name: "Protagonista",
+        assetId: "builtin:demo-humanoid",
+        position: [0, 0, 0],
+        rotationYDeg: 0,
+        scale: 1,
+        expression: "neutral",
+        expressionWeights: {},
+        customExpressions: [],
+        animation: "idle",
+        controllerMode: "vn_stage",
+        shaderOverride: { ...DEFAULT_SHADER_OVERRIDE },
+        attachments: [],
+        springBoneWindScale: 1,
+        lookAtCamera: true
+      }
+    ];
+    baseProject.dialogues = [
+      {
+        id: "main_story",
+        name: "Guion Principal",
+        nodes: [
+          {
+            id: "node_start",
+            type: "say",
+            speakerId: "protagonista",
+            speakerName: "Protagonista",
+            expression: "neutral",
+            animation: "idle",
+            text: "Escena inicial de tu novela visual. Edita este diálogo en el panel Diálogos."
+          }
+        ]
+      }
+    ];
+    baseProject.variables = { afinidad: 0 };
+    return baseProject;
+  }
+
+  if (genre === "rpg_3d") {
+    baseProject.scenes[0].characters = [
+      {
+        id: "jugador",
+        name: "Jugador",
+        assetId: "builtin:demo-humanoid",
+        position: [0, 0, 1.8],
+        rotationYDeg: 180,
+        scale: 1,
+        expression: "neutral",
+        expressionWeights: {},
+        customExpressions: [],
+        animation: "idle",
+        controllerMode: "third_person",
+        shaderOverride: { ...DEFAULT_SHADER_OVERRIDE },
+        attachments: [],
+        springBoneWindScale: 1,
+        lookAtCamera: false
+      },
+      {
+        id: "npc_guia",
+        name: "Guía",
+        assetId: "builtin:demo-humanoid",
+        position: [-1.4, 0, -1.0],
+        rotationYDeg: 25,
+        scale: 1,
+        expression: "happy",
+        expressionWeights: {},
+        customExpressions: [],
+        animation: "idle",
+        controllerMode: "vn_stage",
+        shaderOverride: { ...DEFAULT_SHADER_OVERRIDE },
+        attachments: [],
+        springBoneWindScale: 1,
+        lookAtCamera: true
+      }
+    ];
+    baseProject.variables = {
+      hp: 100,
+      maxHp: 100,
+      mp: 40,
+      oro: 50,
+      nivel: 1,
+      exp: 0
+    };
+    baseProject.quests = [
+      {
+        id: "quest_inicio",
+        title: "Explorar la zona",
+        description: "Acércate al Guía para comenzar tu aventura.",
+        status: "active",
+        autoStart: true,
+        objectives: [
+          {
+            id: "obj_hablar_guia",
+            label: "Hablar con el Guía",
+            completed: false
+          }
+        ]
+      }
+    ];
+    baseProject.dialogues = [
+      {
+        id: "main_story",
+        name: "Diálogo del Guía",
+        nodes: [
+          {
+            id: "npc_1",
+            type: "say",
+            speakerId: "npc_guia",
+            speakerName: "Guía",
+            expression: "happy",
+            animation: "wave",
+            text: "Todo listo para tu RPG 3D. Edita esta misión y los eventos en Lógica/IA."
+          }
+        ]
+      }
+    ];
+    baseProject.events = [
+      {
+        id: "ev_saludo_guia",
+        name: "Encuentro con el Guía",
+        enabled: true,
+        once: true,
+        trigger: {
+          type: "on_proximity",
+          characterId: "jugador",
+          targetCharacterId: "npc_guia",
+          radius: 2.1
+        },
+        conditions: [],
+        actions: [
+          { type: "notify", message: "Has encontrado al Guía." },
+          { type: "set_anim", characterId: "npc_guia", animation: "wave", expression: "happy" }
+        ]
+      }
+    ];
+    baseProject.stateMachines = [createFsmFromPreset("friendly_npc", "npc_guia")];
+    return baseProject;
+  }
+
+  return baseProject;
+}
 
 export interface ProjectTemplateMeta {
   id: ProjectTemplateId;
@@ -62,6 +343,16 @@ export const PROJECT_TEMPLATES: ProjectTemplateMeta[] = [
 
 export function createProjectFromTemplate(id: ProjectTemplateId): VRMStageProject {
   const base = createSampleProject();
+  const now = new Date().toISOString();
+  const templateGenre: ProjectGenre =
+    id === "third_person_explore" || id === "neural_ai_lab" ? "rpg_3d" : "vn_3d";
+  base.meta = {
+    ...base.meta,
+    id: createProjectId(),
+    genre: templateGenre,
+    createdAt: now,
+    updatedAt: now
+  };
   const scene = base.scenes[0];
 
   switch (id) {

@@ -157,8 +157,11 @@ export class LightingAndEffects {
   private primaryFloorMat: THREE.MeshStandardMaterial | null = null;
   private floorTexture: THREE.CanvasTexture | null = null;
   private dynamicLightGroup: THREE.Group;
+  private lightAnchors = new Map<string, THREE.Group>();
   private envGroup: THREE.Group;
   private colliderHelperGroup: THREE.Group;
+  private colliderMeshes = new Map<string, THREE.Mesh>();
+  private showLightHelpers = false;
   private editorGrid: THREE.GridHelper;
   private loadedEnvAssetId: string | undefined;
   private loadedEnvAutoOpt = true;
@@ -596,18 +599,38 @@ export class LightingAndEffects {
       this.scene.fog = null;
     }
 
-    // Rebuild dynamic scene lights
-    while (this.dynamicLightGroup.children.length > 0) {
-      this.dynamicLightGroup.remove(this.dynamicLightGroup.children[0]);
-    }
+    // Rebuild dynamic scene lights with addressable anchors & editor bulb handles
+    this.clearGroup(this.dynamicLightGroup);
+    this.lightAnchors.clear();
     for (const dl of cfg.dynamicLights ?? []) {
-      if (!dl.enabled) continue;
-      const light =
-        dl.kind === "spot"
-          ? new THREE.SpotLight(dl.color, dl.intensity, dl.distance, Math.PI / 4, 0.5)
-          : new THREE.PointLight(dl.color, dl.intensity, dl.distance);
-      light.position.set(dl.position[0], dl.position[1], dl.position[2]);
-      this.dynamicLightGroup.add(light);
+      const anchor = new THREE.Group();
+      anchor.position.set(dl.position[0], dl.position[1], dl.position[2]);
+      anchor.name = `dynamic_light_${dl.id}`;
+      anchor.userData = { pickKind: "light", id: dl.id };
+
+      if (dl.enabled) {
+        const light =
+          dl.kind === "spot"
+            ? new THREE.SpotLight(dl.color, dl.intensity, dl.distance, Math.PI / 4, 0.5)
+            : new THREE.PointLight(dl.color, dl.intensity, dl.distance);
+        anchor.add(light);
+      }
+
+      const handleGeo = new THREE.SphereGeometry(0.14, 12, 10);
+      const handleMat = new THREE.MeshBasicMaterial({
+        color: dl.enabled ? dl.color : "#64748b",
+        wireframe: !dl.enabled,
+        transparent: true,
+        opacity: dl.enabled ? 0.92 : 0.65
+      });
+      const handle = new THREE.Mesh(handleGeo, handleMat);
+      handle.name = `light_handle_${dl.id}`;
+      handle.visible = this.showLightHelpers;
+      handle.userData = { pickKind: "light", id: dl.id };
+      anchor.add(handle);
+
+      this.dynamicLightGroup.add(anchor);
+      this.lightAnchors.set(dl.id, anchor);
     }
   }
 
@@ -753,20 +776,48 @@ export class LightingAndEffects {
     }
   }
 
+  setShowLightHelpers(visible: boolean): void {
+    this.showLightHelpers = visible;
+    for (const anchor of this.lightAnchors.values()) {
+      const handle = anchor.children.find((c) => c.name.startsWith("light_handle_"));
+      if (handle) handle.visible = visible;
+    }
+  }
+
+  getLightObject(lightId: string): THREE.Object3D | null {
+    return this.lightAnchors.get(lightId) ?? null;
+  }
+
+  getColliderObject(colliderId: string): THREE.Object3D | null {
+    return this.colliderMeshes.get(colliderId) ?? null;
+  }
+
+  getPickableLightHandles(): THREE.Object3D[] {
+    if (!this.showLightHelpers) return [];
+    const handles: THREE.Object3D[] = [];
+    for (const anchor of this.lightAnchors.values()) {
+      const handle = anchor.children.find((c) => c.name.startsWith("light_handle_") && c.visible);
+      if (handle) handles.push(handle);
+    }
+    return handles;
+  }
+
+  getPickableColliderHandles(): THREE.Object3D[] {
+    if (!this.colliderHelperGroup.visible) return [];
+    return Array.from(this.colliderMeshes.values());
+  }
+
   syncColliderHelpers(colliders: SceneCollider[], visible: boolean): void {
     this.clearGroup(this.colliderHelperGroup);
+    this.colliderMeshes.clear();
     this.colliderHelperGroup.visible = visible;
     if (!visible || colliders.length === 0) return;
 
     for (const col of colliders) {
       const geo =
         col.shape === "sphere"
-          ? new THREE.SphereGeometry(Math.max(0.2, col.size[0] * 0.5), 16, 12)
-          : new THREE.BoxGeometry(
-              Math.max(0.1, col.size[0]),
-              Math.max(0.1, col.size[1]),
-              Math.max(0.1, col.size[2])
-            );
+          ? new THREE.SphereGeometry(0.5, 16, 12)
+          : new THREE.BoxGeometry(1, 1, 1);
       const mat = new THREE.MeshBasicMaterial({
         color: "#22d3ee",
         wireframe: true,
@@ -776,8 +827,20 @@ export class LightingAndEffects {
       });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(col.position[0], col.position[1], col.position[2]);
+      if (col.shape === "sphere") {
+        const d = Math.max(0.4, col.size[0]);
+        mesh.scale.set(d, d, d);
+      } else {
+        mesh.scale.set(
+          Math.max(0.1, col.size[0]),
+          Math.max(0.1, col.size[1]),
+          Math.max(0.1, col.size[2])
+        );
+      }
       mesh.name = `collider_helper_${col.id}`;
+      mesh.userData = { pickKind: "collider", id: col.id };
       this.colliderHelperGroup.add(mesh);
+      this.colliderMeshes.set(col.id, mesh);
     }
   }
 
@@ -792,7 +855,10 @@ export class LightingAndEffects {
   dispose(): void {
     this.sceneParticles?.dispose();
     this.clearGroup(this.stageGroup);
+    this.clearGroup(this.dynamicLightGroup);
+    this.lightAnchors.clear();
     this.clearGroup(this.colliderHelperGroup);
+    this.colliderMeshes.clear();
     this.clearGroup(this.envGroup);
     this.editorGrid.geometry.dispose();
     const gridMat = this.editorGrid.material;

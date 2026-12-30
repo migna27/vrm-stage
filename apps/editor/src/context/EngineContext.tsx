@@ -48,6 +48,7 @@ export interface EngineContextValue {
   toggleAiSimulation: () => void;
   resetGameplayState: () => void;
   captureCameraShot: () => CameraShot | null;
+  captureThumbnail: () => string | null;
   playCinematic: (cinematicId: string) => void;
   recordCinematicToWebM: (cinematicId: string) => Promise<Blob>;
   stopPlayback: () => void;
@@ -82,6 +83,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const project = useProjectStore((s) => s.project);
   const selectedCharacterId = useProjectStore((s) => s.selectedCharacterId);
   const selectedAttachmentId = useProjectStore((s) => s.selectedAttachmentId);
+  const selectedLightId = useProjectStore((s) => s.selectedLightId);
+  const selectedColliderId = useProjectStore((s) => s.selectedColliderId);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const gizmoTargetKind = useProjectStore((s) => s.gizmoTargetKind);
   const gizmoSpace = useProjectStore((s) => s.gizmoSpace);
@@ -101,8 +104,15 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const pushConsoleLog = useProjectStore((s) => s.pushConsoleLog);
   const setCharacterControllerMode = useProjectStore((s) => s.setCharacterControllerMode);
   const setActiveScene = useProjectStore((s) => s.setActiveScene);
+  const setActiveTab = useProjectStore((s) => s.setActiveTab);
+  const setSelectedCharacterId = useProjectStore((s) => s.setSelectedCharacterId);
+  const setSelectedLightId = useProjectStore((s) => s.setSelectedLightId);
+  const setSelectedColliderId = useProjectStore((s) => s.setSelectedColliderId);
+  const setGizmoTargetKind = useProjectStore((s) => s.setGizmoTargetKind);
   const updateCharacter = useProjectStore((s) => s.updateCharacter);
   const updateAttachment = useProjectStore((s) => s.updateAttachment);
+  const updateDynamicLight = useProjectStore((s) => s.updateDynamicLight);
+  const updateCollider = useProjectStore((s) => s.updateCollider);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<VRMStageEngine | null>(null);
@@ -178,13 +188,51 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             rotationYDeg: Math.round(commit.rotationDeg[1]),
             scale: Math.max(0.1, avgScale)
           }));
-        } else {
+        } else if (commit.target.kind === "attachment") {
           updateAttachment(commit.target.characterId, commit.target.attachmentId, (att) => ({
             ...att,
             position: commit.position,
             rotationDeg: commit.rotationDeg,
             scale: commit.scale
           }));
+        } else if (commit.target.kind === "light") {
+          updateDynamicLight(commit.target.lightId, (l) => ({
+            ...l,
+            position: commit.position
+          }));
+        } else if (commit.target.kind === "collider") {
+          updateCollider(commit.target.colliderId, (col) => ({
+            ...col,
+            position: commit.position,
+            size:
+              col.shape === "sphere"
+                ? [
+                    Math.max(0.4, commit.scale[0]),
+                    Math.max(0.4, commit.scale[0]),
+                    Math.max(0.4, commit.scale[0])
+                  ]
+                : [
+                    Math.max(0.1, commit.scale[0]),
+                    Math.max(0.1, commit.scale[1]),
+                    Math.max(0.1, commit.scale[2])
+                  ]
+          }));
+        }
+      }),
+      engine.events.on("objectPicked", (target) => {
+        if (!target) return;
+        if (target.kind === "character") {
+          setSelectedCharacterId(target.characterId);
+          setGizmoTargetKind("character");
+          setActiveTab("character");
+        } else if (target.kind === "light") {
+          setSelectedLightId(target.lightId);
+          setGizmoTargetKind("light");
+          setActiveTab("lighting");
+        } else if (target.kind === "collider") {
+          setSelectedColliderId(target.colliderId);
+          setGizmoTargetKind("collider");
+          setActiveTab("lighting");
         }
       }),
       engine.events.on("error", ({ scope, message }) => {
@@ -204,11 +252,18 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [
     pushConsoleLog,
     setActiveScene,
+    setActiveTab,
     setCharacterControllerMode,
     setFps,
+    setGizmoTargetKind,
+    setSelectedCharacterId,
+    setSelectedColliderId,
+    setSelectedLightId,
     setStatusMessage,
     updateAttachment,
-    updateCharacter
+    updateCharacter,
+    updateCollider,
+    updateDynamicLight
   ]);
 
   // Synchronize Engine whenever project changes
@@ -219,6 +274,11 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     engineRef.current?.setShowColliderHelpers(!isPlaying && showColliderHelpers);
   }, [isPlaying, showColliderHelpers, project.activeSceneId, project.scenes]);
+
+  useEffect(() => {
+    engineRef.current?.setShowLightHelpers(!isPlaying);
+    engineRef.current?.setPickingEnabled(!isPlaying);
+  }, [isPlaying]);
 
   useEffect(() => {
     engineRef.current?.setShowGrid(!isPlaying && showGrid);
@@ -261,12 +321,24 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeScene?.characters.find((c) => c.id === selectedCharacterId) ??
       activeScene?.characters[0];
 
-    if (
-      gizmoMode === "off" ||
-      isPlaying ||
-      !activeChar ||
-      activeChar.controllerMode === "third_person"
-    ) {
+    if (gizmoMode === "off" || isPlaying) {
+      engine.clearGizmo();
+      return;
+    }
+
+    if (gizmoTargetKind === "light" && selectedLightId) {
+      engine.setGizmoMode("translate");
+      engine.setGizmoTarget({ kind: "light", lightId: selectedLightId });
+      return;
+    }
+
+    if (gizmoTargetKind === "collider" && selectedColliderId) {
+      engine.setGizmoMode(gizmoMode === "rotate" ? "translate" : gizmoMode);
+      engine.setGizmoTarget({ kind: "collider", colliderId: selectedColliderId });
+      return;
+    }
+
+    if (!activeChar || activeChar.controllerMode === "third_person") {
       engine.clearGizmo();
       return;
     }
@@ -291,7 +363,9 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     project.activeSceneId,
     project.scenes,
     selectedAttachmentId,
-    selectedCharacterId
+    selectedCharacterId,
+    selectedColliderId,
+    selectedLightId
   ]);
 
   const getActiveCharacter = useCallback(() => {
@@ -486,6 +560,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const engine = engineRef.current;
     if (!engine) return;
     const state = useProjectStore.getState();
+    if (state.gizmoTargetKind === "light" && state.selectedLightId) {
+      engine.focusTarget({ kind: "light", lightId: state.selectedLightId });
+      return;
+    }
+    if (state.gizmoTargetKind === "collider" && state.selectedColliderId) {
+      engine.focusTarget({ kind: "collider", colliderId: state.selectedColliderId });
+      return;
+    }
     const activeChar = getActiveCharacter();
     if (!activeChar) {
       engine.focusTarget(null);
@@ -504,6 +586,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
   }, [getActiveCharacter]);
+
+  const captureThumbnail = useCallback((): string | null => {
+    return engineRef.current?.captureThumbnailDataUrl(320, 180) ?? null;
+  }, []);
 
   const value = useMemo<EngineContextValue>(
     () => ({
@@ -531,6 +617,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleAiSimulation,
       resetGameplayState,
       captureCameraShot,
+      captureThumbnail,
       playCinematic,
       recordCinematicToWebM,
       stopPlayback,
@@ -574,6 +661,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleAiSimulation,
       resetGameplayState,
       captureCameraShot,
+      captureThumbnail,
       playCinematic,
       recordCinematicToWebM,
       stopPlayback,

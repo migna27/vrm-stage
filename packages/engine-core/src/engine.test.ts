@@ -862,6 +862,17 @@ describe("@vrmstage/engine-core", () => {
     gizmo.setSize(3);
     expect(gizmo.getSize()).toBe(1.5);
 
+    const lightAnchor = new THREE.Group();
+    scene.add(lightAnchor);
+    gizmo.setMode("scale");
+    gizmo.attach({ kind: "light", lightId: "dl_1" }, lightAnchor);
+    expect(gizmo.getTarget()).toEqual({ kind: "light", lightId: "dl_1" });
+
+    const colliderMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    scene.add(colliderMesh);
+    gizmo.attach({ kind: "collider", colliderId: "col_1" }, colliderMesh);
+    expect(gizmo.getTarget()).toEqual({ kind: "collider", colliderId: "col_1" });
+
     gizmo.dispose();
     director.dispose();
   });

@@ -35,6 +35,8 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     project,
     selectedCharacterId,
     selectedAttachmentId,
+    selectedLightId,
+    selectedColliderId,
     gizmoTargetKind,
     setActiveScene,
     addScene,
@@ -42,6 +44,8 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     removeScene,
     setSelectedCharacterId,
     setSelectedAttachmentId,
+    setSelectedLightId,
+    setSelectedColliderId,
     setGizmoTargetKind,
     setActiveTab,
     addCharacter,
@@ -233,6 +237,23 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
 
           {actorsOpen && (
             <div className="mt-0.5 space-y-0.5 pl-1">
+              {activeScene.characters.length === 0 ? (
+                <div className="rounded border border-dashed border-[#2b3140] bg-[#0d1016] px-2.5 py-2 text-[10.5px] text-slate-400">
+                  <p className="mb-1.5">Escena vacía. Añade un personaje para empezar.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addCharacter();
+                      setActiveTab("character");
+                      setStatusMessage("Nuevo personaje añadido a la escena.");
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-amber-400/18 px-2 py-1 text-[10px] font-semibold text-amber-200 ring-1 ring-amber-400/40 hover:bg-amber-400/30"
+                  >
+                    <UserPlus className="h-3 w-3" aria-hidden="true" />
+                    Añadir personaje
+                  </button>
+                </div>
+              ) : null}
               {filteredChars.map((char) => {
                 const isSelected =
                   selectedCharacterId === char.id && gizmoTargetKind === "character";
@@ -399,40 +420,66 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
               {filteredLights.length === 0 ? (
                 <div className="px-2 py-1 text-[10px] text-slate-500">Sin luces dinámicas</div>
               ) : (
-                filteredLights.map((light) => (
-                  <div
-                    key={light.id}
-                    className="flex items-center justify-between gap-1 rounded px-2 py-0.5 text-slate-300 hover:bg-slate-800/50"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("lighting")}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                filteredLights.map((light) => {
+                  const isLightSelected =
+                    gizmoTargetKind === "light" && selectedLightId === light.id;
+                  return (
+                    <div
+                      key={light.id}
+                      className={`group flex items-center justify-between gap-1 rounded px-2 py-0.5 transition ${
+                        isLightSelected
+                          ? "bg-amber-400/20 text-amber-100 ring-1 ring-amber-400/45"
+                          : "text-slate-300 hover:bg-slate-800/50"
+                      }`}
                     >
-                      <Lightbulb
-                        className="h-3 w-3 shrink-0"
-                        style={{ color: light.enabled ? light.color : "#475569" }}
-                      />
-                      <span className={`truncate ${!light.enabled ? "opacity-50" : ""}`}>
-                        {light.name}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      title={light.enabled ? "Apagar luz" : "Encender luz"}
-                      onClick={() =>
-                        updateLighting({
-                          dynamicLights: activeScene.lighting.dynamicLights.map((l) =>
-                            l.id === light.id ? { ...l, enabled: !l.enabled } : l
-                          )
-                        })
-                      }
-                      className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-slate-100"
-                    >
-                      {light.enabled ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
-                    </button>
-                  </div>
-                ))
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedLightId(light.id);
+                          setGizmoTargetKind("light");
+                          setActiveTab("lighting");
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                      >
+                        <Lightbulb
+                          className="h-3 w-3 shrink-0"
+                          style={{ color: light.enabled ? light.color : "#475569" }}
+                        />
+                        <span className={`truncate ${!light.enabled ? "opacity-50" : ""}`}>
+                          {light.name}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          title="Enfocar luz (F)"
+                          onClick={() => {
+                            setSelectedLightId(light.id);
+                            setGizmoTargetKind("light");
+                            setTimeout(focusSelected, 10);
+                          }}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-amber-200 group-hover:inline-flex"
+                        >
+                          <Crosshair className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={light.enabled ? "Apagar luz" : "Encender luz"}
+                          onClick={() =>
+                            updateLighting({
+                              dynamicLights: activeScene.lighting.dynamicLights.map((l) =>
+                                l.id === light.id ? { ...l, enabled: !l.enabled } : l
+                              )
+                            })
+                          }
+                          className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-slate-100"
+                        >
+                          {light.enabled ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           )}
@@ -454,18 +501,48 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
               {filteredColliders.length === 0 ? (
                 <div className="px-2 py-1 text-[10px] text-slate-500">Sin colisionadores</div>
               ) : (
-                filteredColliders.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    onClick={() => setActiveTab("lighting")}
-                    className="flex w-full cursor-pointer items-center gap-1.5 rounded px-2 py-0.5 text-left text-slate-300 hover:bg-slate-800/50"
-                  >
-                    <Box className="h-3 w-3 shrink-0 text-cyan-400" aria-hidden="true" />
-                    <span className="truncate">{col.name}</span>
-                    <span className="ml-auto font-mono text-[9px] text-slate-500">{col.shape}</span>
-                  </button>
-                ))
+                filteredColliders.map((col) => {
+                  const isColSelected =
+                    gizmoTargetKind === "collider" && selectedColliderId === col.id;
+                  return (
+                    <div
+                      key={col.id}
+                      className={`group flex items-center justify-between gap-1 rounded px-2 py-0.5 transition ${
+                        isColSelected
+                          ? "bg-cyan-500/20 text-cyan-100 ring-1 ring-cyan-400/45"
+                          : "text-slate-300 hover:bg-slate-800/50"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedColliderId(col.id);
+                          setGizmoTargetKind("collider");
+                          setActiveTab("lighting");
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                      >
+                        <Box className="h-3 w-3 shrink-0 text-cyan-400" aria-hidden="true" />
+                        <span className="truncate">{col.name}</span>
+                        <span className="ml-auto font-mono text-[9px] text-slate-500">
+                          {col.shape}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        title="Enfocar colisionador (F)"
+                        onClick={() => {
+                          setSelectedColliderId(col.id);
+                          setGizmoTargetKind("collider");
+                          setTimeout(focusSelected, 10);
+                        }}
+                        className="hidden cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-cyan-200 group-hover:inline-flex"
+                      >
+                        <Crosshair className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  );
+                })
               )}
             </div>
           )}

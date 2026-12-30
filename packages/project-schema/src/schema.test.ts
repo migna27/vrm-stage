@@ -4,7 +4,7 @@ import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
 import { createFsmFromPreset } from "./presets.js";
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
-import { createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
+import { createNewProject, createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
 import { POSE_EDITABLE_BONES, POSE_PRESET_LIST } from "./poses.js";
 
 describe("@vrmstage/project-schema", () => {
@@ -321,5 +321,28 @@ Hana [happy]: "¡Escucha la música!"
     expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_dlg_ev"))).toBe(true);
     expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_cine_ev"))).toBe(true);
     expect(issues.some((i) => i.severity === "error" && i.message.includes("missing_quest_ev"))).toBe(true);
+  });
+
+  it("creates clean valid starter projects for blank, vn_3d, and rpg_3d genres", () => {
+    const blank = createNewProject({ title: "Vacío", genre: "blank" });
+    expect(validateProject(blank).filter((i) => i.severity === "error")).toHaveLength(0);
+    expect(blank.meta.genre).toBe("blank");
+    expect(blank.meta.id).toBeTruthy();
+    expect(blank.scenes[0].characters).toHaveLength(0);
+    expect(blank.dialogues[0].nodes).toHaveLength(0);
+
+    const vn = createNewProject({ title: "Mi VN", genre: "vn_3d" });
+    expect(validateProject(vn).filter((i) => i.severity === "error")).toHaveLength(0);
+    expect(vn.meta.genre).toBe("vn_3d");
+    expect(vn.scenes[0].characters).toHaveLength(1);
+    expect(vn.dialogues[0].nodes).toHaveLength(1);
+
+    const rpg = createNewProject({ title: "Mi RPG", genre: "rpg_3d" });
+    expect(validateProject(rpg).filter((i) => i.severity === "error")).toHaveLength(0);
+    expect(rpg.meta.genre).toBe("rpg_3d");
+    expect(rpg.scenes[0].characters.some((c) => c.controllerMode === "third_person")).toBe(true);
+    expect(rpg.variables?.hp).toBe(100);
+    expect(rpg.quests?.length).toBe(1);
+    expect(rpg.stateMachines?.length).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getNextTutorialStepIndex,
+  getTutorialStepsForGenre,
   hasCompletedTutorial,
   markTutorialCompleted,
   TUTORIAL_STEPS,
@@ -54,5 +55,22 @@ describe("tutorialSteps", () => {
     markTutorialCompleted(false, storage);
     expect(storage.getItem(TUTORIAL_STORAGE_KEY)).toBeNull();
     expect(hasCompletedTutorial(storage)).toBe(false);
+  });
+
+  it("adapts tutorial steps cleanly for rpg_3d, vn_3d, and blank genres", () => {
+    const rpgSteps = getTutorialStepsForGenre("rpg_3d");
+    const vnSteps = getTutorialStepsForGenre("vn_3d");
+    const blankSteps = getTutorialStepsForGenre("blank");
+
+    expect(rpgSteps).toHaveLength(TUTORIAL_STEPS.length);
+    expect(rpgSteps[0].subtitle).toContain("RPG 3D");
+    expect(rpgSteps.find((s) => s.id === "inspector")?.highlightTab).toBe("gameplay");
+
+    expect(vnSteps).toHaveLength(TUTORIAL_STEPS.length);
+    expect(vnSteps[0].subtitle).toContain("Novela Visual 3D");
+    expect(vnSteps.find((s) => s.id === "inspector")?.highlightTab).toBe("dialogue");
+
+    expect(blankSteps).toHaveLength(TUTORIAL_STEPS.length);
+    expect(blankSteps[0].subtitle).toContain("cero");
   });
 });

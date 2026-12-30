@@ -15,6 +15,8 @@ export interface GizmoSnapConfig {
 export type GizmoTarget =
   | { kind: "character"; characterId: string }
   | { kind: "attachment"; characterId: string; attachmentId: string }
+  | { kind: "light"; lightId: string }
+  | { kind: "collider"; colliderId: string }
   | null;
 
 export interface GizmoTransformCommit {
@@ -94,7 +96,11 @@ export class TransformGizmoController {
   }
 
   private applyAxisConstraints(): void {
-    const isCharRotate = this.currentTarget?.kind === "character" && this.mode === "rotate";
+    const targetKind = this.currentTarget?.kind;
+    if (targetKind === "light" && this.mode !== "translate") {
+      this.controls.setMode("translate");
+    }
+    const isCharRotate = targetKind === "character" && this.mode === "rotate";
     this.controls.showX = !isCharRotate;
     this.controls.showZ = !isCharRotate;
     this.controls.showY = true;
@@ -102,7 +108,8 @@ export class TransformGizmoController {
 
   setMode(mode: GizmoMode): void {
     this.mode = mode;
-    this.controls.setMode(mode);
+    const effectiveMode = this.currentTarget?.kind === "light" ? "translate" : mode;
+    this.controls.setMode(effectiveMode);
     this.applyAxisConstraints();
   }
 

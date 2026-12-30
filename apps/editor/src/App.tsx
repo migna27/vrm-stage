@@ -4,6 +4,7 @@ import type { ControllerMode, VRMStageProject } from "@vrmstage/project-schema";
 import { validateProject } from "@vrmstage/project-schema";
 import { useProjectStore } from "./store/useProjectStore";
 import { PlatformBridge } from "./platform/PlatformBridge";
+import { projectRepository } from "./platform/ProjectRepository";
 import { EngineProvider, useEngine } from "./context/EngineContext";
 import { getPanelDescriptor, STUDIO_PANEL_REGISTRY } from "./patterns/PanelRegistry";
 import { VisualNovelOverlay } from "./components/VisualNovelOverlay";
@@ -11,6 +12,7 @@ import { ExportModal } from "./components/ExportModal";
 import { CommandPalette } from "./components/CommandPalette";
 import { TemplatePickerModal } from "./components/TemplatePickerModal";
 import { UpdateModal } from "./components/UpdateModal";
+import { ProjectHubView } from "./components/hub/ProjectHubView";
 import { EngineMenuBar } from "./components/engine/EngineMenuBar";
 import { EngineToolbar } from "./components/engine/EngineToolbar";
 import { SceneHierarchyPanel } from "./components/engine/SceneHierarchyPanel";
@@ -31,11 +33,6 @@ import {
   type TutorialAnchorId
 } from "./onboarding/tutorialSteps";
 import {
-  clearProjectAutosave,
-  loadProjectAutosave,
-  type EditorAutosavePayload
-} from "./store/projectAutosave";
-import {
   checkForUpdates,
   getCurrentAppVersion,
   type AvailableUpdateInfo
@@ -47,12 +44,27 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
 }
 
-const StudioShell: React.FC = () => {
+interface StudioShellProps {
+  appVersion: string;
+  availableUpdate: AvailableUpdateInfo | null;
+  onOpenUpdates: () => void;
+}
+
+const StudioShell: React.FC<StudioShellProps> = ({
+  appVersion,
+  availableUpdate,
+  onOpenUpdates
+}) => {
   const {
     project,
+    assetBlobs,
+    activeProjectId,
+    isDirty,
     activeTab,
     selectedCharacterId,
     selectedAttachmentId,
+    selectedLightId,
+    selectedColliderId,
     isPlaying,
     fps,
     statusMessage,
@@ -75,6 +87,8 @@ const StudioShell: React.FC = () => {
     lastAutosavedAt,
     setActiveTab,
     setStatusMessage,
+    markSaved,
+    closeProjectToHub,
     undo,
     redo,
     setGizmoMode,
@@ -121,6 +135,7 @@ const StudioShell: React.FC = () => {
     resetGameplayState,
     applyQuickCamera,
     focusSelected,
+    captureThumbnail,
     setTalking,
     advanceDialogue,
     chooseDialogue,
@@ -142,15 +157,9 @@ const StudioShell: React.FC = () => {
   const [exportOpen, setExportOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [updatesOpen, setUpdatesOpen] = useState(false);
   const [tutorialDone, setTutorialDone] = useState<boolean>(() => hasCompletedTutorial());
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => !hasCompletedTutorial());
   const [tutorialAnchor, setTutorialAnchor] = useState<TutorialAnchorId | null>(null);
-  const [appVersion, setAppVersion] = useState("0.1.0");
-  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
-  const [autosaveCandidate, setAutosaveCandidate] = useState<EditorAutosavePayload | null>(() =>
-    loadProjectAutosave()
-  );
   const [layout, setLayout] = useState<WorkspaceLayoutState>(() => loadWorkspaceLayout());
 
   // Sync persisted grid setting into Engine on mount
@@ -183,22 +192,47 @@ const StudioShell: React.FC = () => {
     setStatusMessage("Diseño del motor restablecido.");
   }, [setShowGrid, setStatusMessage]);
 
-  useEffect(() => {
-    void getCurrentAppVersion().then(setAppVersion);
-    if (!PlatformBridge.isDesktop()) return;
-    const timer = setTimeout(() => {
-      void checkForUpdates()
-        .then((info) => {
-          if (info.available) {
-            setAvailableUpdate(info);
-          }
-        })
-        .catch(() => {
-          // Silent background check: ignore offline or network errors
+  const handleSaveCurrentProject = useCallback(
+    async (silent = false) => {
+      const state = useProjectStore.getState();
+      if (!state.activeProjectId && !state.project.meta.id) return;
+      try {
+        const thumbnailDataUrl = captureThumbnail();
+        const summary = await projectRepository.saveProject(state.project, {
+          assetBlobs: state.assetBlobs,
+          thumbnailDataUrl
         });
-    }, 3000);
+        markSaved(summary.updatedAt);
+        if (!silent) {
+          setStatusMessage(`Proyecto guardado: ${summary.title}`);
+        }
+      } catch (err) {
+        setStatusMessage(`Error al guardar proyecto: ${String(err)}`);
+      }
+    },
+    [captureThumbnail, markSaved, setStatusMessage]
+  );
+
+  // Debounced silent autosave to IndexedDB when dirty
+  useEffect(() => {
+    if (!isDirty || !activeProjectId) return;
+    const timer = setTimeout(() => {
+      void handleSaveCurrentProject(true);
+    }, 1500);
     return () => clearTimeout(timer);
-  }, []);
+  }, [activeProjectId, assetBlobs, handleSaveCurrentProject, isDirty, project]);
+
+  const handleReturnToProjects = useCallback(async () => {
+    if (useProjectStore.getState().isDirty) {
+      await handleSaveCurrentProject(true);
+    }
+    closeProjectToHub();
+  }, [closeProjectToHub, handleSaveCurrentProject]);
+
+  const handleExportProjectJson = useCallback(async () => {
+    const saved = await PlatformBridge.saveProjectJson(project);
+    setStatusMessage(`Copia JSON exportada: ${saved}`);
+  }, [project, setStatusMessage]);
 
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const activeChar =
@@ -207,22 +241,38 @@ const StudioShell: React.FC = () => {
     gizmoTargetKind === "attachment" && selectedAttachmentId
       ? activeChar?.attachments.find((a) => a.id === selectedAttachmentId) ?? null
       : null;
+  const activeLight =
+    gizmoTargetKind === "light" && selectedLightId
+      ? activeScene?.lighting.dynamicLights.find((l) => l.id === selectedLightId) ?? null
+      : null;
+  const activeCollider =
+    gizmoTargetKind === "collider" && selectedColliderId
+      ? activeScene?.physics.colliders.find((c) => c.id === selectedColliderId) ?? null
+      : null;
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
   const activePanel = getPanelDescriptor(activeTab);
   const errorCount = consoleLogs.filter((l) => l.level === "error").length;
 
-  const selectionLabel = activeAttachment
-    ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
-    : activeChar?.name ?? "Ninguno";
-  const selectionPosition: [number, number, number] | null = activeAttachment
-    ? activeAttachment.position
-    : activeChar?.position ?? null;
+  const selectionLabel = activeLight
+    ? `Luz › ${activeLight.name}`
+    : activeCollider
+      ? `Colisionador › ${activeCollider.name}`
+      : activeAttachment
+        ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
+        : activeChar?.name ?? "Ninguno";
+  const selectionPosition: [number, number, number] | null = activeLight
+    ? activeLight.position
+    : activeCollider
+      ? activeCollider.position
+      : activeAttachment
+        ? activeAttachment.position
+        : activeChar?.position ?? null;
 
   const handleDuplicateSelected = useCallback(() => {
     if (!activeChar) return;
     if (gizmoTargetKind === "attachment" && selectedAttachmentId) {
       duplicateAttachment(activeChar.id, selectedAttachmentId);
-    } else {
+    } else if (gizmoTargetKind === "character") {
       duplicateCharacter(activeChar.id);
     }
   }, [activeChar, duplicateAttachment, duplicateCharacter, gizmoTargetKind, selectedAttachmentId]);
@@ -233,7 +283,7 @@ const StudioShell: React.FC = () => {
       removeAttachment(activeChar.id, selectedAttachmentId);
       setGizmoTargetKind("character");
       setStatusMessage("Accesorio eliminado.");
-    } else if (activeScene && activeScene.characters.length > 1) {
+    } else if (gizmoTargetKind === "character" && activeScene && activeScene.characters.length > 1) {
       removeCharacter(activeChar.id);
       setStatusMessage(`Personaje eliminado: ${activeChar.name}`);
     }
@@ -281,6 +331,11 @@ const StudioShell: React.FC = () => {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
+      if (mod && key === "s") {
+        e.preventDefault();
+        void handleSaveCurrentProject(false);
+        return;
+      }
       if (e.key === "F1") {
         e.preventDefault();
         setTutorialOpen(true);
@@ -345,6 +400,7 @@ const StudioShell: React.FC = () => {
     focusSelected,
     handleDeleteSelected,
     handleDuplicateSelected,
+    handleSaveCurrentProject,
     isPlaying,
     layout.showInspector,
     paletteOpen,
@@ -385,7 +441,7 @@ const StudioShell: React.FC = () => {
       } else {
         loadProject(parsed);
         syncResetCamera(parsed);
-        setStatusMessage(`Proyecto abierto: ${parsed.meta.title}`);
+        setStatusMessage(`Proyecto importado: ${parsed.meta.title}`);
       }
     } catch (err) {
       setStatusMessage(`Error al abrir JSON: ${String(err)}`);
@@ -405,11 +461,6 @@ const StudioShell: React.FC = () => {
     openProjectInputRef.current?.click();
   };
 
-  const handleSaveProject = async () => {
-    const saved = await PlatformBridge.saveProjectJson(project);
-    setStatusMessage(`Proyecto guardado: ${saved}`);
-  };
-
   const handleOpenProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -426,7 +477,7 @@ const StudioShell: React.FC = () => {
 
   return (
     <div
-      className="flex h-screen w-screen flex-col overflow-hidden bg-[#0b0e14] text-slate-100"
+      className="flex h-screen w-screen flex-col overflow-hidden bg-[#0c0e13] text-slate-100"
       onDragOver={(e) => {
         e.preventDefault();
         setDragHover(true);
@@ -448,6 +499,7 @@ const StudioShell: React.FC = () => {
       <EngineMenuBar
         projectTitle={project.meta.title}
         onTitleChange={updateMetaTitle}
+        isDirty={isDirty}
         lastAutosavedAt={lastAutosavedAt}
         appVersion={appVersion}
         availableUpdate={availableUpdate}
@@ -455,7 +507,7 @@ const StudioShell: React.FC = () => {
         canRedo={canRedo}
         undoLabel={undoLabel}
         redoLabel={redoLabel}
-        hasSelection={Boolean(activeChar)}
+        hasSelection={Boolean(activeChar || activeLight || activeCollider)}
         canRemoveScene={project.scenes.length > 1}
         gizmoSpace={gizmoSpace}
         gizmoSnapEnabled={gizmoSnapEnabled}
@@ -466,8 +518,10 @@ const StudioShell: React.FC = () => {
         showBottomDock={layout.showBottomDock}
         showViewportStats={layout.showViewportStats}
         tutorialActive={tutorialOpen && tutorialAnchor === "menubar"}
+        onReturnToProjects={() => void handleReturnToProjects()}
         onOpenProject={() => void handleOpenProjectClick()}
-        onSaveProject={() => void handleSaveProject()}
+        onSaveProject={() => void handleSaveCurrentProject(false)}
+        onExportProjectJson={() => void handleExportProjectJson()}
         onOpenTemplates={() => setTemplatesOpen(true)}
         onOpenExport={() => setExportOpen(true)}
         onUndo={undo}
@@ -490,7 +544,7 @@ const StudioShell: React.FC = () => {
         onResetLayout={handleResetLayout}
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenTutorial={() => setTutorialOpen(true)}
-        onOpenUpdates={() => setUpdatesOpen(true)}
+        onOpenUpdates={onOpenUpdates}
       />
 
       {/* MAIN ENGINE TOOLBAR */}
@@ -539,43 +593,6 @@ const StudioShell: React.FC = () => {
         onToggleAudioMute={toggleAudioMute}
         onOpenExport={() => setExportOpen(true)}
       />
-
-      {/* Autosave Recovery Banner */}
-      {autosaveCandidate && !isPlaying && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-950/45 px-4 py-1 text-[11px] text-amber-100">
-          <span>
-            Se encontró una sesión autoguardada de{" "}
-            <strong>{autosaveCandidate.project.meta.title}</strong> (
-            {new Date(autosaveCandidate.savedAt).toLocaleString()}).
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              className="studio-btn border-amber-400/60 bg-amber-500/20 py-0.5 text-[10.5px] text-amber-100 hover:bg-amber-500/35"
-              onClick={() => {
-                loadProject(autosaveCandidate.project);
-                syncResetCamera(autosaveCandidate.project);
-                setAutosaveCandidate(null);
-                setStatusMessage(
-                  `Sesión autoguardada restaurada: ${autosaveCandidate.project.meta.title}`
-                );
-              }}
-            >
-              Restaurar
-            </button>
-            <button
-              type="button"
-              className="studio-btn py-0.5 text-[10.5px]"
-              onClick={() => {
-                clearProjectAutosave();
-                setAutosaveCandidate(null);
-              }}
-            >
-              Descartar
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* 4-PANE ENGINE WORKSPACE */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -639,7 +656,7 @@ const StudioShell: React.FC = () => {
 
             {/* Status Toast */}
             {statusMessage && !isPlaying && (
-              <div className="absolute bottom-2.5 left-2.5 z-30 flex max-w-md items-center gap-2 rounded-md border border-[#2d3749] bg-[#111620]/92 px-2.5 py-1 text-[10.5px] text-slate-200 shadow-lg backdrop-blur">
+              <div className="absolute bottom-2.5 left-2.5 z-30 flex max-w-md items-center gap-2 rounded-md border border-[#2d3442] bg-[#13161e]/92 px-2.5 py-1 text-[10.5px] text-slate-200 shadow-lg backdrop-blur">
                 <span className="truncate">{statusMessage}</span>
                 <button
                   type="button"
@@ -654,7 +671,7 @@ const StudioShell: React.FC = () => {
 
             {/* Drag & Drop Highlight Overlay */}
             {dragHover && (
-              <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-sky-950/55 text-sm font-semibold text-sky-200 backdrop-blur-sm">
+              <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-amber-400 bg-amber-950/45 text-sm font-semibold text-amber-100 backdrop-blur-sm">
                 Suelta tus archivos .VRM, .GLB, .VRMA, .WEBM, audio u .ONNX para importarlos
               </div>
             )}
@@ -718,14 +735,14 @@ const StudioShell: React.FC = () => {
             <aside
               data-tutorial-anchor="inspector"
               style={{ width: layout.inspectorWidth }}
-              className={`flex h-full shrink-0 flex-col border-l border-[#242b38] bg-[#10141c] ${
+              className={`flex h-full shrink-0 flex-col border-l border-[#242934] bg-[#11141c] ${
                 tutorialOpen && tutorialAnchor === "inspector" ? "tutorial-anchor-active" : ""
               }`}
             >
               {/* Inspector Header */}
-              <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#222936] bg-[#141923] px-2.5">
+              <div className="flex h-8 shrink-0 items-center justify-between border-b border-[#222732] bg-[#161922] px-2.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wide text-slate-200 uppercase">
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                   <span>Inspector</span>
                 </div>
                 <button
@@ -742,7 +759,7 @@ const StudioShell: React.FC = () => {
               {/* Registry-driven Tabs */}
               <nav
                 aria-label="Módulos del Inspector"
-                className="grid shrink-0 grid-cols-6 border-b border-[#222936] bg-[#0e1219] p-1"
+                className="grid shrink-0 grid-cols-6 border-b border-[#222732] bg-[#0f1219] p-1"
               >
                 {STUDIO_PANEL_REGISTRY.map((panel) => (
                   <button
@@ -752,7 +769,7 @@ const StudioShell: React.FC = () => {
                     title={`${panel.label} (${panel.shortcut})`}
                     className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded py-1.5 text-[9.5px] font-medium transition ${
                       activeTab === panel.id
-                        ? "bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/45"
+                        ? "bg-amber-400/18 text-amber-200 ring-1 ring-amber-400/45"
                         : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-200"
                     }`}
                   >
@@ -787,14 +804,9 @@ const StudioShell: React.FC = () => {
       {/* MODALS */}
       <ExportModal open={exportOpen} onClose={() => setExportOpen(false)} />
       <TemplatePickerModal open={templatesOpen} onClose={() => setTemplatesOpen(false)} />
-      <UpdateModal
-        open={updatesOpen}
-        onClose={() => setUpdatesOpen(false)}
-        initialUpdate={availableUpdate}
-        onUpdateDiscovered={(info) => setAvailableUpdate(info)}
-      />
       <EngineTutorialModal
         open={tutorialOpen}
+        genre={project.meta.genre}
         initialCompleted={tutorialDone}
         onClose={handleCloseTutorial}
         onActiveAnchorChange={setTutorialAnchor}
@@ -804,7 +816,7 @@ const StudioShell: React.FC = () => {
         onClose={() => setPaletteOpen(false)}
         onOpenExport={() => setExportOpen(true)}
         onOpenTemplates={() => setTemplatesOpen(true)}
-        onOpenUpdates={() => setUpdatesOpen(true)}
+        onOpenUpdates={onOpenUpdates}
         onOpenTutorial={() => setTutorialOpen(true)}
         onResetLayout={handleResetLayout}
         onToggleHierarchy={() => updateLayout({ showHierarchy: !layout.showHierarchy })}
@@ -817,8 +829,55 @@ const StudioShell: React.FC = () => {
   );
 };
 
-export const App: React.FC = () => (
-  <EngineProvider>
-    <StudioShell />
-  </EngineProvider>
-);
+export const App: React.FC = () => {
+  const activeView = useProjectStore((s) => s.activeView);
+  const openProjectInEditor = useProjectStore((s) => s.openProjectInEditor);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
+
+  useEffect(() => {
+    void getCurrentAppVersion().then(setAppVersion);
+    if (!PlatformBridge.isDesktop()) return;
+    const timer = setTimeout(() => {
+      void checkForUpdates()
+        .then((info) => {
+          if (info.available) {
+            setAvailableUpdate(info);
+          }
+        })
+        .catch(() => {
+          // Silent background check: ignore offline or network errors
+        });
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <>
+      {activeView === "hub" ? (
+        <ProjectHubView
+          appVersion={appVersion}
+          availableUpdate={availableUpdate}
+          onOpenUpdates={() => setUpdatesOpen(true)}
+          onOpenProject={openProjectInEditor}
+        />
+      ) : (
+        <EngineProvider>
+          <StudioShell
+            appVersion={appVersion}
+            availableUpdate={availableUpdate}
+            onOpenUpdates={() => setUpdatesOpen(true)}
+          />
+        </EngineProvider>
+      )}
+
+      <UpdateModal
+        open={updatesOpen}
+        onClose={() => setUpdatesOpen(false)}
+        initialUpdate={availableUpdate}
+        onUpdateDiscovered={(info) => setAvailableUpdate(info)}
+      />
+    </>
+  );
+};

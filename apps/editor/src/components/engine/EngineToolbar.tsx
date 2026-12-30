@@ -197,7 +197,7 @@ export const EngineToolbar: React.FC<EngineToolbarProps> = ({
         <span role="separator" aria-orientation="vertical" className="engine-divider" />
 
         {/* Gizmo target selector */}
-        <div role="group" aria-label="Objetivo del gizmo" className="flex items-center gap-0.5 rounded bg-[#0c1017] p-0.5 ring-1 ring-[#232a38]">
+        <div role="group" aria-label="Objetivo del gizmo" className="flex items-center gap-0.5 rounded bg-[#0c0e13] p-0.5 ring-1 ring-[#262b38]">
           <button
             type="button"
             aria-pressed={gizmoTargetKind === "character"}
@@ -217,6 +217,16 @@ export const EngineToolbar: React.FC<EngineToolbarProps> = ({
           >
             Accesorio
           </button>
+          {gizmoTargetKind === "light" && (
+            <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 ring-1 ring-amber-400/40">
+              Luz
+            </span>
+          )}
+          {gizmoTargetKind === "collider" && (
+            <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 ring-1 ring-cyan-400/40">
+              Colis.
+            </span>
+          )}
         </div>
 
         {/* Space & Snap */}

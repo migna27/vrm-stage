@@ -1,3 +1,4 @@
+import type { ProjectGenre } from "@vrmstage/project-schema";
 import type { StudioTab } from "../store/useProjectStore";
 import type { StorageLike } from "../store/workspaceLayout";
 
@@ -144,4 +145,72 @@ export function getNextTutorialStepIndex(
   if (next < 0) return 0;
   if (next >= total) return total - 1;
   return next;
+}
+
+export function getTutorialStepsForGenre(genre?: ProjectGenre): TutorialStep[] {
+  if (!genre) return TUTORIAL_STEPS;
+
+  return TUTORIAL_STEPS.map((step) => {
+    if (genre === "rpg_3d") {
+      if (step.id === "welcome") {
+        return {
+          ...step,
+          subtitle: "Flujo recomendado para RPG 3D",
+          description:
+            "Tu proyecto RPG 3D combina exploración en 3ª persona, colisionadores, NPCs con FSM, misiones y variables (HP/MP/oro/nivel). Todo se organiza en Jerarquía, Viewport 3D, Inspector y Consola."
+        };
+      }
+      if (step.id === "inspector") {
+        return {
+          ...step,
+          subtitle: "Escena, Colisionadores, NPCs e IA",
+          description:
+            "Haz clic directamente en personajes, luces o colisionadores dentro del viewport 3D (o en la Jerarquía) para editarlos en el Inspector. Gestiona variables RPG, misiones, eventos de proximidad y FSM en Lógica/IA.",
+          highlightTab: "gameplay"
+        };
+      }
+      if (step.id === "play-controls") {
+        return {
+          ...step,
+          subtitle: "Prueba tu RPG en 3ª Persona",
+          description:
+            "Pulsa 3ª Persona para recorrer la escena con WASD + Shift + Espacio y activar el evento de proximidad del Guía. Activa el botón IA para probar las máquinas de estado (FSM) en vivo."
+        };
+      }
+    } else if (genre === "vn_3d") {
+      if (step.id === "welcome") {
+        return {
+          ...step,
+          subtitle: "Flujo recomendado para Novela Visual 3D",
+          description:
+            "Tu proyecto VN 3D prioriza escenarios expresivos, poses y expresiones VRM, cámaras cinemáticas y diálogos ramificados con decisiones y lip-sync."
+        };
+      }
+      if (step.id === "inspector") {
+        return {
+          ...step,
+          subtitle: "Personaje, Diálogos y Cinemáticas",
+          description:
+            "Edita tu guion en modo Visual, Grafo, DSL o JSON desde Diálogos, encadena tomas en Cinemát. y personaliza avatares, accesorios y shaders desde Avatar.",
+          highlightTab: "dialogue"
+        };
+      }
+    } else if (genre === "blank") {
+      if (step.id === "welcome") {
+        return {
+          ...step,
+          subtitle: "Proyecto limpio desde cero",
+          description:
+            "Tu escena comienza completamente vacía para darte libertad total. Añade personajes, escenarios GLB o luces dinámicas cuando quieras desde la Jerarquía o Recursos."
+        };
+      }
+      if (step.id === "inspector") {
+        return {
+          ...step,
+          tip: "Empieza añadiendo un personaje con el botón '+' de la Jerarquía o elige un escenario en Escena/FX."
+        };
+      }
+    }
+    return step;
+  });
 }

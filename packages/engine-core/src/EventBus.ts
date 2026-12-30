@@ -6,7 +6,7 @@ import type {
   QuestDefinition,
   ScreenFadeMode
 } from "@vrmstage/project-schema";
-import type { GizmoTransformCommit } from "./camera/TransformGizmo.js";
+import type { GizmoTarget, GizmoTransformCommit } from "./camera/TransformGizmo.js";
 
 export interface DialogueDisplayState {
   active: boolean;
@@ -81,6 +81,7 @@ export interface EngineEventMap {
   environmentStats: EnvironmentStats;
   // Phase 3 events
   transformCommitted: GizmoTransformCommit;
+  objectPicked: GizmoTarget;
   // Phase 4 events
   activeSceneChanged: { sceneId: string; sceneName: string };
 }

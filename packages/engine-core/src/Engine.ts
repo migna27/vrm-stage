@@ -89,6 +89,28 @@ export class VRMStageEngine {
   private notifCounter = 1;
   private desiredGizmoTarget: GizmoTarget = null;
   private showColliderHelpers = true;
+  private raycaster = new THREE.Raycaster();
+  private pointerDownPos: { x: number; y: number } | null = null;
+  private pickingEnabled = false;
+  private onPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || !this.pickingEnabled) return;
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+  };
+  private onPointerUp = (e: PointerEvent): void => {
+    if (e.button !== 0 || !this.pickingEnabled || !this.pointerDownPos) return;
+    const dx = e.clientX - this.pointerDownPos.x;
+    const dy = e.clientY - this.pointerDownPos.y;
+    this.pointerDownPos = null;
+    if (Math.hypot(dx, dy) > 5 || this.gizmo.isDragging()) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    const picked = this.pickObjectAtNdc(ndcX, ndcY);
+    if (picked) {
+      this.events.emit("objectPicked", picked);
+    }
+  };
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -108,6 +130,8 @@ export class VRMStageEngine {
     this.renderer.domElement.style.margin = "auto";
     container.innerHTML = "";
     container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.addEventListener("pointerdown", this.onPointerDown);
+    this.renderer.domElement.addEventListener("pointerup", this.onPointerUp);
 
     this.cameraDirector = new CameraDirector(this.renderer.domElement);
     this.gizmo = new TransformGizmoController(
@@ -455,6 +479,74 @@ export class VRMStageEngine {
     this.lightingAndEffects.setShowGrid(visible);
   }
 
+  setShowLightHelpers(visible: boolean): void {
+    this.lightingAndEffects.setShowLightHelpers(visible);
+  }
+
+  setPickingEnabled(enabled: boolean): void {
+    this.pickingEnabled = enabled;
+    if (!enabled) this.pointerDownPos = null;
+  }
+
+  pickObjectAtNdc(ndcX: number, ndcY: number): GizmoTarget {
+    const pickables: THREE.Object3D[] = [
+      ...this.lightingAndEffects.getPickableLightHandles(),
+      ...this.lightingAndEffects.getPickableColliderHandles()
+    ];
+    for (const rt of this.characters.getAllCharacters()) {
+      rt.container.userData = { pickKind: "character", id: rt.id };
+      pickables.push(rt.container);
+    }
+    if (pickables.length === 0) return null;
+
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.cameraDirector.camera);
+    const hits = this.raycaster.intersectObjects(pickables, true);
+    for (const hit of hits) {
+      let cur: THREE.Object3D | null = hit.object;
+      while (cur) {
+        const pickKind = cur.userData?.pickKind;
+        const id = cur.userData?.id;
+        if (typeof id === "string") {
+          if (pickKind === "light") return { kind: "light", lightId: id };
+          if (pickKind === "collider") return { kind: "collider", colliderId: id };
+          if (pickKind === "character") return { kind: "character", characterId: id };
+        }
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
+  captureThumbnailDataUrl(width = 320, height = 180): string | null {
+    try {
+      if (typeof document === "undefined") return null;
+      const src = this.renderer.domElement;
+      if (!src.width || !src.height) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      const srcAspect = src.width / src.height;
+      const dstAspect = width / height;
+      let sx = 0;
+      let sy = 0;
+      let sw = src.width;
+      let sh = src.height;
+      if (srcAspect > dstAspect) {
+        sw = src.height * dstAspect;
+        sx = (src.width - sw) / 2;
+      } else {
+        sh = src.width / dstAspect;
+        sy = (src.height - sh) / 2;
+      }
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, width, height);
+      return canvas.toDataURL("image/jpeg", 0.72);
+    } catch {
+      return null;
+    }
+  }
+
   setCameraFov(fov: number): void {
     this.cameraDirector.setFov(fov);
   }
@@ -464,6 +556,24 @@ export class VRMStageEngine {
   }
 
   focusTarget(target: GizmoTarget): boolean {
+    if (target?.kind === "light") {
+      const obj = this.lightingAndEffects.getLightObject(target.lightId);
+      if (obj) {
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        this.cameraDirector.focusOnPoint(worldPos, 2.0);
+        return true;
+      }
+    }
+    if (target?.kind === "collider") {
+      const obj = this.lightingAndEffects.getColliderObject(target.colliderId);
+      if (obj) {
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        this.cameraDirector.focusOnPoint(worldPos, 2.6);
+        return true;
+      }
+    }
     if (target?.kind === "attachment") {
       const rt = this.characters.getCharacter(target.characterId);
       const pivot = rt?.attachmentManager.getAttachmentPivot(target.attachmentId);
@@ -515,6 +625,16 @@ export class VRMStageEngine {
     const target = this.desiredGizmoTarget;
     if (!target) {
       this.gizmo.detach();
+      return;
+    }
+    if (target.kind === "light") {
+      const obj = this.lightingAndEffects.getLightObject(target.lightId);
+      this.gizmo.attach(target, obj);
+      return;
+    }
+    if (target.kind === "collider") {
+      const obj = this.lightingAndEffects.getColliderObject(target.colliderId);
+      this.gizmo.attach(target, obj);
       return;
     }
     const rt = this.characters.getCharacter(target.characterId);
@@ -855,6 +975,8 @@ export class VRMStageEngine {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver.disconnect();
+    this.renderer.domElement.removeEventListener("pointerdown", this.onPointerDown);
+    this.renderer.domElement.removeEventListener("pointerup", this.onPointerUp);
     this.controller.detachInput();
     this.audio.dispose();
     this.neuralRuntime.dispose();

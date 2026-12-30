@@ -1,19 +1,22 @@
 # VRMStage
 
-**VRMStage** es un motor de videojuegos 3D de escritorio enfocado en personajes **VRM**, diseñado para crear novelas visuales y experiencias en 3ª persona con un editor de personajes, escenas, lógica y cinemáticas todo en uno.
+**VRMStage** es un motor de videojuegos 3D de escritorio enfocado en personajes **VRM**, pensado para crear **Novelas Visuales 3D** y **RPGs 3D** desde una interfaz tipo *game engine* limpia y directa.
 
 ## Características principales
 
+- **Ventana de Proyectos y Guardado Persistente**:
+  - Arranca en un **Hub de Proyectos** (sin proyectos demo forzados) con búsqueda, filtros por género, miniaturas automáticas, duplicado, renombrado, eliminación confirmada e importación/exportación `.vrmproj.json`.
+  - Asistente de creación con bases limpias para **Novela Visual 3D**, **RPG 3D** y **Proyecto en blanco** (más ejemplos opcionales), guardado con `Ctrl+S` y autoguardado persistente en `IndexedDB` (incluyendo assets locales).
 - **Estudio de Personajes VRM**:
   - Importa avatares `.vrm` (0.x y 1.0), props/escenarios `.glb`/`.gltf`, animaciones `.vrma`, audio `.mp3/.wav/.ogg/.m4a`, video `.webm/.mp4`, texturas y modelos `.onnx`.
   - **Bone Attachments**: acopla accesorios `.glb`, primitivas estilizadas, partículas o luces dinámicas a 20 huesos estándar del esqueleto VRM.
   - **Estudio de Poses y Expresiones**: 6 presets de pose, ajuste de 11 huesos en vivo, *blendshapes*, presets faciales personalizados y **lip-sync por amplitud de audio**.
   - **Shaders y Físicas**: *Original MToon*, *Rim Glow*, *Holograma*, *Neón*, *Cristal*, *Toon* y editor **Custom GLSL**, más *SpringBones* globales y física secundaria en accesorios.
 - **Escenas, Iluminación y Editor 3D**:
-  - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Recursos / Atajos** y **Tutorial guiado** (`F1`).
+  - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Recursos / Atajos** y **Tutorial guiado adaptativo** (`F1`).
   - 4 escenarios base estilizados (*Plaza Cyber*, *Jardín Torii*, *Estudio Foto*, *Grilla Mínima*), cielo procedural, iluminación de 3 puntos, luces dinámicas, *Bloom*, rejilla 3D y colisionadores wireframe.
-  - **Gizmos 3D de precisión** (`Q` Seleccionar, `W` Mover, `E` Rotar, `R` Escalar, `X` Local/Global, `G` Snap configurable, tamaño del gizmo, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara), **multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), **paleta de comandos** (`Ctrl+K`) y **autoguardado** del editor.
-  - **4 plantillas de proyecto** listas para empezar en 1 clic.
+  - **Selección directa 3D (raycasting)** y **gizmos de precisión** para personajes, accesorios, luces dinámicas y colisionadores (`Q/W/E/R`, `X` Local/Global, `G` Snap, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara).
+  - **Multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) y **paleta de comandos** (`Ctrl+K`).
 - **Narrativa, Cinemáticas y Audio**:
   - Editor híbrido sincronizado: **Bloques Visuales ↔ Grafo Visual ↔ Script DSL ↔ JSON**.
   - Modo **Novela Visual** con *Auto*, *Skip*, *Historial (Backlog)*, atajos de teclado (`Espacio`/`Enter`, `1`–`9`, `Esc`) y **4 ranuras de guardado**.

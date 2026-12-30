@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import {
+  createNewProject,
   createSampleProject,
   DEFAULT_SCENE_AUDIO,
   DEFAULT_SHADER_OVERRIDE,
@@ -22,18 +23,20 @@ import {
   type QuestDefinition,
   type RenderSettings,
   type SceneAudioConfig,
+  type SceneCollider,
   type SceneDefinition,
+  type SceneDynamicLight,
   type SceneParticlePreset,
   type StateMachineDefinition,
   type VRMStageProject
 } from "@vrmstage/project-schema";
 import { CommandHistoryStack, createSnapshotClone } from "../patterns/CommandHistory";
-import { saveProjectAutosave } from "./projectAutosave";
 
 export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
 export type EditorGizmoMode = "translate" | "rotate" | "scale" | "off";
-export type EditorGizmoTargetKind = "character" | "attachment";
+export type EditorGizmoTargetKind = "character" | "attachment" | "light" | "collider";
 export type EditorGizmoSpace = "local" | "world";
+export type EditorActiveView = "hub" | "editor";
 export type ConsoleLogLevel = "info" | "warn" | "error";
 
 export interface ConsoleLogEntry {
@@ -107,11 +110,17 @@ function resolveValidSelection(project: VRMStageProject, preferredCharId: string
 }
 
 export interface EditorStore {
+  activeView: EditorActiveView;
+  activeProjectId: string | null;
+  isDirty: boolean;
+  lastSavedAt: string | null;
   project: VRMStageProject;
   assetBlobs: Map<string, Blob>;
   activeTab: StudioTab;
   selectedCharacterId: string;
   selectedAttachmentId: string | null;
+  selectedLightId: string | null;
+  selectedColliderId: string | null;
   selectedCinematicId: string;
   isPlaying: boolean;
   isRecording: boolean;
@@ -141,6 +150,8 @@ export interface EditorStore {
   setActiveTab: (tab: StudioTab) => void;
   setSelectedCharacterId: (id: string) => void;
   setSelectedAttachmentId: (id: string | null) => void;
+  setSelectedLightId: (id: string | null) => void;
+  setSelectedColliderId: (id: string | null) => void;
   setSelectedCinematicId: (id: string) => void;
   setPlaying: (playing: boolean) => void;
   setRecording: (recording: boolean) => void;
@@ -148,6 +159,9 @@ export interface EditorStore {
   setFps: (fps: number) => void;
   setStatusMessage: (msg: string | null) => void;
   setLastAutosavedAt: (iso: string | null) => void;
+  markSaved: (savedAt: string) => void;
+  openProjectInEditor: (project: VRMStageProject, assetBlobs?: Map<string, Blob>) => void;
+  closeProjectToHub: () => void;
   undo: () => void;
   redo: () => void;
   toggleSidebar: () => void;
@@ -200,6 +214,11 @@ export interface EditorStore {
   updateActiveScene: (updater: (scene: SceneDefinition) => SceneDefinition) => void;
   applyLightingPreset: (preset: LightingPresetId) => void;
   updateLighting: (patch: Partial<LightingConfig>) => void;
+  updateDynamicLight: (
+    lightId: string,
+    updater: (light: SceneDynamicLight) => SceneDynamicLight
+  ) => void;
+  updateCollider: (colliderId: string, updater: (col: SceneCollider) => SceneCollider) => void;
   updatePostFx: (patch: Partial<PostFxConfig>) => void;
   setSceneParticles: (preset: SceneParticlePreset) => void;
   updatePhysics: (patch: Partial<PhysicsWorldConfig>) => void;
@@ -227,7 +246,7 @@ export interface EditorStore {
   removeNeuralBehavior: (nnId: string) => void;
 }
 
-const initialProject = createSampleProject();
+const initialProject = createNewProject({ title: "Sin título", genre: "blank" });
 
 function updateSceneHelper(
   project: VRMStageProject,
@@ -240,12 +259,18 @@ function updateSceneHelper(
 }
 
 export const useProjectStore = create<EditorStore>((set) => ({
+  activeView: "hub",
+  activeProjectId: null,
+  isDirty: false,
+  lastSavedAt: null,
   project: initialProject,
   assetBlobs: new Map(),
   activeTab: "character",
-  selectedCharacterId: initialProject.scenes[0].characters[0].id,
-  selectedAttachmentId: initialProject.scenes[0].characters[0].attachments[0]?.id ?? null,
-  selectedCinematicId: initialProject.cinematics[0].id,
+  selectedCharacterId: "",
+  selectedAttachmentId: null,
+  selectedLightId: null,
+  selectedColliderId: null,
+  selectedCinematicId: initialProject.cinematics[0]?.id ?? "",
   isPlaying: false,
   isRecording: false,
   aiSimulationActive: false,
@@ -271,7 +296,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
     createLogEntry(
       "info",
       "Motor",
-      "Motor VRMStage inicializado. Pulsa F1 para abrir el tutorial guiado."
+      "Motor VRMStage inicializado. Pulsa F1 dentro de un proyecto para ver el tutorial."
     )
   ],
   lastAutosavedAt: null,
@@ -287,6 +312,8 @@ export const useProjectStore = create<EditorStore>((set) => ({
       };
     }),
   setSelectedAttachmentId: (selectedAttachmentId) => set({ selectedAttachmentId }),
+  setSelectedLightId: (selectedLightId) => set({ selectedLightId }),
+  setSelectedColliderId: (selectedColliderId) => set({ selectedColliderId }),
   setSelectedCinematicId: (selectedCinematicId) => set({ selectedCinematicId }),
   setPlaying: (isPlaying) => set({ isPlaying }),
   setRecording: (isRecording) => set({ isRecording }),
@@ -302,6 +329,50 @@ export const useProjectStore = create<EditorStore>((set) => ({
       return { statusMessage, consoleLogs: nextLogs };
     }),
   setLastAutosavedAt: (lastAutosavedAt) => set({ lastAutosavedAt }),
+  markSaved: (savedAt) =>
+    set({
+      isDirty: false,
+      lastSavedAt: savedAt,
+      lastAutosavedAt: savedAt
+    }),
+  openProjectInEditor: (project, assetBlobs) => {
+    projectHistory.clear();
+    const scene =
+      project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
+    const firstChar = scene?.characters[0];
+    set({
+      activeView: "editor",
+      activeProjectId: project.meta.id ?? null,
+      isDirty: false,
+      lastSavedAt: project.meta.updatedAt ?? null,
+      lastAutosavedAt: project.meta.updatedAt ?? null,
+      project,
+      assetBlobs: assetBlobs ? new Map(assetBlobs) : new Map(),
+      activeTab: firstChar ? "character" : "lighting",
+      selectedCharacterId: firstChar?.id ?? "",
+      selectedAttachmentId: firstChar?.attachments[0]?.id ?? null,
+      selectedLightId: scene?.lighting.dynamicLights[0]?.id ?? null,
+      selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
+      selectedCinematicId: project.cinematics[0]?.id ?? "",
+      gizmoTargetKind: "character",
+      isPlaying: false,
+      aiSimulationActive: false,
+      ...getHistoryMeta()
+    });
+  },
+  closeProjectToHub: () => {
+    projectHistory.clear();
+    set({
+      activeView: "hub",
+      activeProjectId: null,
+      isPlaying: false,
+      isRecording: false,
+      aiSimulationActive: false,
+      isDirty: false,
+      statusMessage: null,
+      ...getHistoryMeta()
+    });
+  },
 
   undo: () =>
     set((state) => {
@@ -364,17 +435,30 @@ export const useProjectStore = create<EditorStore>((set) => ({
     })),
   clearConsoleLogs: () => set({ consoleLogs: [] }),
 
-  loadProject: (project) => {
-    projectHistory.clear();
-    set({
-      project,
-      selectedCharacterId: project.scenes[0]?.characters[0]?.id ?? "",
-      selectedAttachmentId: project.scenes[0]?.characters[0]?.attachments[0]?.id ?? null,
-      selectedCinematicId: project.cinematics[0]?.id ?? "",
-      isPlaying: false,
-      ...getHistoryMeta()
-    });
-  },
+  loadProject: (project) =>
+    set((state) => {
+      projectHistory.clear();
+      const resolvedId = project.meta.id ?? state.activeProjectId ?? undefined;
+      const nextProject: VRMStageProject =
+        resolvedId && project.meta.id !== resolvedId
+          ? { ...project, meta: { ...project.meta, id: resolvedId } }
+          : project;
+      const scene =
+        nextProject.scenes.find((s) => s.id === nextProject.activeSceneId) ??
+        nextProject.scenes[0];
+      return {
+        project: nextProject,
+        activeProjectId: resolvedId ?? state.activeProjectId,
+        selectedCharacterId: scene?.characters[0]?.id ?? "",
+        selectedAttachmentId: scene?.characters[0]?.attachments[0]?.id ?? null,
+        selectedLightId: scene?.lighting.dynamicLights[0]?.id ?? null,
+        selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
+        selectedCinematicId: nextProject.cinematics[0]?.id ?? "",
+        gizmoTargetKind: "character",
+        isPlaying: false,
+        ...getHistoryMeta()
+      };
+    }),
 
   updateMetaTitle: (title) =>
     set((state) =>
@@ -705,6 +789,38 @@ export const useProjectStore = create<EditorStore>((set) => ({
       )
     ),
 
+  updateDynamicLight: (lightId, updater) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Mover luz dinámica",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          lighting: {
+            ...s.lighting,
+            dynamicLights: s.lighting.dynamicLights.map((l) =>
+              l.id === lightId ? updater(l) : l
+            )
+          }
+        }))
+      )
+    ),
+
+  updateCollider: (colliderId, updater) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Editar colisionador",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          physics: {
+            ...s.physics,
+            colliders: s.physics.colliders.map((c) => (c.id === colliderId ? updater(c) : c))
+          }
+        }))
+      )
+    ),
+
   updatePostFx: (patch) =>
     set((state) =>
       commitProjectChange(
@@ -900,19 +1016,12 @@ export function createDefaultBoneAttachment(
   };
 }
 
-let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 let lastProjectRef: VRMStageProject = useProjectStore.getState().project;
 
 useProjectStore.subscribe((state) => {
   if (state.project === lastProjectRef) return;
   lastProjectRef = state.project;
-  if (autosaveTimer) {
-    clearTimeout(autosaveTimer);
+  if (state.activeView === "editor" && state.activeProjectId && !state.isDirty) {
+    useProjectStore.setState({ isDirty: true });
   }
-  autosaveTimer = setTimeout(() => {
-    const savedAt = saveProjectAutosave(useProjectStore.getState().project);
-    if (savedAt) {
-      useProjectStore.getState().setLastAutosavedAt(savedAt);
-    }
-  }, 800);
 });

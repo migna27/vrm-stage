@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, Search, Sparkles } from "lucide-react";
 import type { AvailableUpdateInfo } from "../../platform/UpdaterService";
 
 export interface MenuActionItem {
@@ -16,6 +16,7 @@ export interface MenuActionItem {
 export interface EngineMenuBarProps {
   projectTitle: string;
   onTitleChange: (title: string) => void;
+  isDirty: boolean;
   lastAutosavedAt: string | null;
   appVersion: string;
   availableUpdate: AvailableUpdateInfo | null;
@@ -34,8 +35,10 @@ export interface EngineMenuBarProps {
   showBottomDock: boolean;
   showViewportStats: boolean;
   tutorialActive: boolean;
+  onReturnToProjects: () => void;
   onOpenProject: () => void;
   onSaveProject: () => void;
+  onExportProjectJson: () => void;
   onOpenTemplates: () => void;
   onOpenExport: () => void;
   onUndo: () => void;
@@ -64,6 +67,7 @@ export interface EngineMenuBarProps {
 export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
   projectTitle,
   onTitleChange,
+  isDirty,
   lastAutosavedAt,
   appVersion,
   availableUpdate,
@@ -82,8 +86,10 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
   showBottomDock,
   showViewportStats,
   tutorialActive,
+  onReturnToProjects,
   onOpenProject,
   onSaveProject,
+  onExportProjectJson,
   onOpenTemplates,
   onOpenExport,
   onUndo,
@@ -118,10 +124,13 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
       id: "archivo",
       label: "Archivo",
       items: [
-        { id: "open", label: "Abrir proyecto JSON...", onSelect: onOpenProject },
-        { id: "save", label: "Guardar proyecto (.vrmproj.json)", onSelect: onSaveProject },
+        { id: "hub", label: "Volver a Proyectos", onSelect: onReturnToProjects },
+        { id: "sep0", label: "", separator: true },
+        { id: "save", label: "Guardar proyecto", shortcut: "Ctrl+S", onSelect: onSaveProject },
+        { id: "open", label: "Importar proyecto (.json)...", onSelect: onOpenProject },
+        { id: "export-json", label: "Exportar copia JSON...", onSelect: onExportProjectJson },
         { id: "sep1", label: "", separator: true },
-        { id: "templates", label: "Plantillas de proyecto...", onSelect: onOpenTemplates },
+        { id: "templates", label: "Cargar ejemplo...", onSelect: onOpenTemplates },
         { id: "sep2", label: "", separator: true },
         { id: "export", label: "Exportar juego...", onSelect: onOpenExport }
       ]
@@ -300,12 +309,19 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
     >
       {/* Left: Brand + Application Menu Bar */}
       <div className="flex min-w-0 items-center gap-1">
-        <div className="mr-1.5 flex shrink-0 items-center gap-1.5 px-1 text-sky-300">
+        <button
+          type="button"
+          onClick={onReturnToProjects}
+          title="Volver a la Ventana de Proyectos"
+          className="mr-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium text-amber-300 transition hover:bg-amber-400/15 hover:text-amber-200"
+        >
+          <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+          <span className="hidden sm:inline">Proyectos</span>
+        </button>
+
+        <div className="mr-1.5 flex shrink-0 items-center gap-1.5 px-1 text-amber-300">
           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="font-bold tracking-wide text-slate-100">VRMStage</span>
-          <span className="hidden rounded bg-slate-800/90 px-1 py-px font-mono text-[9px] text-slate-400 sm:inline">
-            ENGINE
-          </span>
         </div>
 
         <div role="menubar" aria-label="Menú del motor VRMStage" className="flex items-center">
@@ -345,9 +361,9 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
                       setOpenMenuId(menu.id);
                     }
                   }}
-                  className={`cursor-pointer px-2 py-0.5 text-[11px] font-medium transition focus-visible:outline-1 focus-visible:outline-sky-400 ${
+                  className={`cursor-pointer px-2 py-0.5 text-[11px] font-medium transition focus-visible:outline-1 focus-visible:outline-amber-400 ${
                     isOpen
-                      ? "bg-slate-800 text-sky-200"
+                      ? "bg-slate-800 text-amber-200"
                       : "text-slate-300 hover:bg-slate-800/70 hover:text-slate-100"
                   }`}
                 >
@@ -358,14 +374,14 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
                   <div
                     role="menu"
                     aria-label={menu.label}
-                    className="absolute top-full left-0 z-50 mt-0.5 min-w-56 rounded-md border border-[#2f384a] bg-[#141923] py-1 shadow-2xl"
+                    className="absolute top-full left-0 z-50 mt-0.5 min-w-56 rounded-md border border-[#2f3543] bg-[#141720] py-1 shadow-2xl"
                   >
                     {menu.items.map((item) => {
                       if (item.separator) {
                         return (
                           <hr
                             key={item.id}
-                            className="my-1 border-0 border-t border-[#252c3a]"
+                            className="my-1 border-0 border-t border-[#252a35]"
                           />
                         );
                       }
@@ -384,11 +400,11 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
                           className={`flex w-full cursor-pointer items-center justify-between gap-4 px-2.5 py-1.5 text-left text-[11px] transition disabled:cursor-not-allowed disabled:opacity-40 ${
                             item.danger
                               ? "text-rose-300 hover:bg-rose-500/15"
-                              : "text-slate-200 hover:bg-sky-500/20 hover:text-sky-100"
+                              : "text-slate-200 hover:bg-amber-400/15 hover:text-amber-100"
                           }`}
                         >
                           <span className="flex items-center gap-2 truncate">
-                            <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-sky-400">
+                            <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-amber-300">
                               {item.checked ? <Check className="h-3 w-3" /> : null}
                             </span>
                             <span className="truncate">{item.label}</span>
@@ -409,24 +425,36 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
         </div>
       </div>
 
-      {/* Right: Project title, autosave, version, Command Palette */}
+      {/* Right: Project title, dirty/save indicator, version, Command Palette */}
       <div className="flex shrink-0 items-center gap-1.5">
-        <input
-          value={projectTitle}
-          onChange={(e) => onTitleChange(e.target.value)}
-          aria-label="Título del proyecto"
-          title="Título del proyecto"
-          className="hidden w-36 rounded bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800 md:block xl:w-44"
-        />
+        <div className="hidden items-center gap-1 md:flex">
+          {isDirty && (
+            <span
+              title="Cambios sin guardar (Ctrl+S)"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+            />
+          )}
+          <input
+            value={projectTitle}
+            onChange={(e) => onTitleChange(e.target.value)}
+            aria-label="Título del proyecto"
+            title="Título del proyecto"
+            className="w-36 rounded bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-slate-200 outline-none hover:bg-slate-800/70 focus:bg-slate-800 xl:w-44"
+          />
+        </div>
 
-        {lastAutosavedAt && (
-          <span
-            className="hidden font-mono text-[9.5px] text-slate-500 xl:inline"
-            title="Último autoguardado local en el editor"
-          >
-            Guardado {new Date(lastAutosavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          </span>
-        )}
+        <span
+          className={`hidden font-mono text-[9.5px] xl:inline ${
+            isDirty ? "text-amber-300" : "text-slate-500"
+          }`}
+          title="Estado de guardado local en IndexedDB"
+        >
+          {isDirty
+            ? "Sin guardar"
+            : lastAutosavedAt
+              ? `Guardado ${new Date(lastAutosavedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+              : "Guardado"}
+        </span>
 
         <button
           type="button"
@@ -438,7 +466,7 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
           }
           className={`cursor-pointer rounded px-1.5 py-0.5 font-mono text-[9.5px] transition ${
             availableUpdate?.available
-              ? "bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50"
+              ? "bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/50"
               : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           }`}
         >
@@ -449,9 +477,9 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
           type="button"
           onClick={onOpenPalette}
           title="Abrir Paleta de Comandos (Ctrl+K)"
-          className="flex cursor-pointer items-center gap-1 rounded border border-[#2a3140] bg-[#141923] px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-sky-500/50 hover:text-sky-200"
+          className="flex cursor-pointer items-center gap-1 rounded border border-[#2a2f3c] bg-[#141720] px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-amber-400/50 hover:text-amber-200"
         >
-          <Search className="h-3 w-3 text-sky-400" aria-hidden="true" />
+          <Search className="h-3 w-3 text-amber-300" aria-hidden="true" />
           <span className="hidden sm:inline">Comandos</span>
           <kbd className="font-mono text-[9px] text-slate-400">Ctrl+K</kbd>
         </button>
