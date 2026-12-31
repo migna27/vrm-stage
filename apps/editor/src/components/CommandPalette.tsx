@@ -123,6 +123,7 @@ export const CommandPalette: React.FC<Props> = ({
     updateActiveScene,
     setActiveScene,
     addScene,
+    addSceneProp,
     duplicateActiveScene
   } = useProjectStore();
   const {
@@ -163,6 +164,16 @@ export const CommandPalette: React.FC<Props> = ({
     ];
 
     const sceneCmds: PaletteCommand[] = [
+      {
+        id: "scene:add_prop",
+        category: "Escena e Iluminación",
+        label: "Escena: Añadir objeto / prop 3D",
+        icon: <Package className="h-3.5 w-3.5 text-violet-400" />,
+        run: () => {
+          addSceneProp({ builtinProp: "chest" });
+          setActiveTab("lighting");
+        }
+      },
       {
         id: "scene:new",
         category: "Escena e Iluminación",
@@ -479,6 +490,7 @@ export const CommandPalette: React.FC<Props> = ({
     ];
   }, [
     addScene,
+    addSceneProp,
     aiSimulationActive,
     applyLightingPreset,
     applyQuickCamera,

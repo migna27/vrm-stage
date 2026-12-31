@@ -15,7 +15,8 @@
 - **Escenas, Iluminación y Editor 3D**:
   - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Timeline / Recursos / Atajos** y **Tutorial guiado adaptativo** (`F1`).
   - 4 escenarios base estilizados (*Plaza Cyber*, *Jardín Torii*, *Estudio Foto*, *Grilla Mínima*), cielo procedural, iluminación de 3 puntos, luces dinámicas, *Bloom*, rejilla 3D y colisionadores wireframe.
-  - **Selección directa 3D (raycasting)**, **Inspector de Transformada fijo** (`Posición / Rotación / Escala / Radio`), **ViewCube de ejes 3D**, **marcadores de cámara por escena** y **gizmos de precisión** para personajes, accesorios, luces dinámicas, colisionadores y triggers (`Q/W/E/R`, `X` Local/Global, `G` Snap, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara).
+  - **Objetos / Props 3D de escena**: 8 props estilizados integrados (*Cofre*, *Cristal*, *Portal*, *Farol*, *Árbol Sakura*, *Mesa*, *Pilar*, *Caja*) y colocación de modelos `.glb` propios con gizmo 3D, raycasting, shaders rápidos y colisión sólida automática.
+  - **Selección directa 3D (raycasting)**, **Inspector de Transformada fijo** (`Posición / Rotación / Escala / Radio`), **ViewCube de ejes 3D**, **marcadores de cámara por escena** y **gizmos de precisión** para personajes, accesorios, props, luces dinámicas, colisionadores y triggers (`Q/W/E/R`, `X` Local/Global, `G` Snap, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara).
   - **Multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) y **paleta de comandos** (`Ctrl+K`).
 - **Narrativa, Cinemáticas y Audio**:
   - Editor híbrido sincronizado: **Bloques Visuales ↔ Grafo Visual ↔ Script DSL ↔ JSON**.

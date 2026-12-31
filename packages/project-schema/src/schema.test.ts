@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { createSampleProject } from "./sampleProject.js";
 import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
-import { createFsmFromPreset, getTextSpeedTiming, resolveGameUiConfig } from "./presets.js";
+import {
+  BUILTIN_SCENE_PROP_LIST,
+  createFsmFromPreset,
+  getTextSpeedTiming,
+  resolveGameUiConfig
+} from "./presets.js";
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
 import { createNewProject, createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
 import { POSE_EDITABLE_BONES, POSE_PRESET_LIST } from "./poses.js";
@@ -476,6 +481,39 @@ Guía [sad]: "Necesitas la llave."
     ).toBe(true);
     expect(
       issues.some((i) => i.severity === "warning" && i.path === "$.gameUi.dialogueOpacity")
+    ).toBe(true);
+  });
+
+  it("exposes 8 built-in scene props, seeds vn_3d/rpg_3d starters, and validates glb assetId and scale", () => {
+    expect(BUILTIN_SCENE_PROP_LIST).toHaveLength(8);
+    const ids = new Set(BUILTIN_SCENE_PROP_LIST.map((p) => p.id));
+    expect(ids.size).toBe(8);
+
+    const vn = createNewProject({ title: "VN Props", genre: "vn_3d" });
+    const rpg = createNewProject({ title: "RPG Props", genre: "rpg_3d" });
+    const blank = createNewProject({ title: "Blank Props", genre: "blank" });
+
+    expect(vn.scenes[0].props?.length).toBe(2);
+    expect(rpg.scenes[0].props?.length).toBe(2);
+    expect(rpg.scenes[0].props?.every((p) => p.solid === true)).toBe(true);
+    expect(blank.scenes[0].props ?? []).toHaveLength(0);
+
+    vn.scenes[0].props?.push({
+      id: "prop_bad_glb",
+      name: "GLB Roto",
+      kind: "glb_asset",
+      visible: true,
+      position: [0, 0, 0],
+      rotationDeg: [0, 0, 0],
+      scale: [1, 0, -1],
+      assetId: "missing_prop_glb"
+    });
+    const issues = validateProject(vn);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path === "$.scenes.scene_main.props.prop_bad_glb.assetId")
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path === "$.scenes.scene_main.props.prop_bad_glb.scale")
     ).toBe(true);
   });
 });

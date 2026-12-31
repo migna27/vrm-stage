@@ -75,6 +75,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
     selectedLightId,
     selectedColliderId,
     selectedTriggerId,
+    selectedPropId,
     isPlaying,
     fps,
     statusMessage,
@@ -130,6 +131,10 @@ const StudioShell: React.FC<StudioShellProps> = ({
     updateSceneTrigger,
     duplicateSceneTrigger,
     removeSceneTrigger,
+    addSceneProp,
+    updateSceneProp,
+    duplicateSceneProp,
+    removeSceneProp,
     addCameraBookmark,
     removeCameraBookmark
   } = useProjectStore();
@@ -299,30 +304,42 @@ const StudioShell: React.FC<StudioShellProps> = ({
     gizmoTargetKind === "trigger" && selectedTriggerId
       ? activeScene?.triggers?.find((t) => t.id === selectedTriggerId) ?? null
       : null;
+  const activeProp =
+    gizmoTargetKind === "prop" && selectedPropId
+      ? activeScene?.props?.find((p) => p.id === selectedPropId) ?? null
+      : null;
   const currentMode: ControllerMode = activeChar?.controllerMode ?? "vn_stage";
   const activePanel = getPanelDescriptor(activeTab);
   const errorCount = consoleLogs.filter((l) => l.level === "error").length;
 
-  const selectionLabel = activeLight
-    ? `Luz › ${activeLight.name}`
-    : activeCollider
-      ? `Colisionador › ${activeCollider.name}`
-      : activeTrigger
-        ? `Trigger › ${activeTrigger.name}`
-        : activeAttachment
-          ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
-          : activeChar?.name ?? "Ninguno";
-  const selectionPosition: [number, number, number] | null = activeLight
-    ? activeLight.position
-    : activeCollider
-      ? activeCollider.position
-      : activeTrigger
-        ? activeTrigger.position
-        : activeAttachment
-          ? activeAttachment.position
-          : activeChar?.position ?? null;
+  const selectionLabel = activeProp
+    ? `Prop › ${activeProp.name}`
+    : activeLight
+      ? `Luz › ${activeLight.name}`
+      : activeCollider
+        ? `Colisionador › ${activeCollider.name}`
+        : activeTrigger
+          ? `Trigger › ${activeTrigger.name}`
+          : activeAttachment
+            ? `${activeChar?.name ?? "Avatar"} › ${activeAttachment.name}`
+            : activeChar?.name ?? "Ninguno";
+  const selectionPosition: [number, number, number] | null = activeProp
+    ? activeProp.position
+    : activeLight
+      ? activeLight.position
+      : activeCollider
+        ? activeCollider.position
+        : activeTrigger
+          ? activeTrigger.position
+          : activeAttachment
+            ? activeAttachment.position
+            : activeChar?.position ?? null;
 
   const handleDuplicateSelected = useCallback(() => {
+    if (gizmoTargetKind === "prop" && selectedPropId) {
+      duplicateSceneProp(selectedPropId);
+      return;
+    }
     if (gizmoTargetKind === "trigger" && selectedTriggerId) {
       duplicateSceneTrigger(selectedTriggerId);
       return;
@@ -337,13 +354,20 @@ const StudioShell: React.FC<StudioShellProps> = ({
     activeChar,
     duplicateAttachment,
     duplicateCharacter,
+    duplicateSceneProp,
     duplicateSceneTrigger,
     gizmoTargetKind,
     selectedAttachmentId,
+    selectedPropId,
     selectedTriggerId
   ]);
 
   const handleDeleteSelected = useCallback(() => {
+    if (gizmoTargetKind === "prop" && selectedPropId) {
+      removeSceneProp(selectedPropId);
+      setStatusMessage("Objeto 3D eliminado.");
+      return;
+    }
     if (gizmoTargetKind === "trigger" && selectedTriggerId) {
       removeSceneTrigger(selectedTriggerId);
       setStatusMessage("Trigger eliminado.");
@@ -364,8 +388,10 @@ const StudioShell: React.FC<StudioShellProps> = ({
     gizmoTargetKind,
     removeAttachment,
     removeCharacter,
+    removeSceneProp,
     removeSceneTrigger,
     selectedAttachmentId,
+    selectedPropId,
     selectedTriggerId,
     setGizmoTargetKind,
     setStatusMessage
@@ -585,7 +611,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
         canRedo={canRedo}
         undoLabel={undoLabel}
         redoLabel={redoLabel}
-        hasSelection={Boolean(activeChar || activeLight || activeCollider || activeTrigger)}
+        hasSelection={Boolean(activeChar || activeLight || activeCollider || activeTrigger || activeProp)}
         canRemoveScene={project.scenes.length > 1}
         gizmoSpace={gizmoSpace}
         gizmoSnapEnabled={gizmoSnapEnabled}
@@ -612,6 +638,10 @@ const StudioShell: React.FC<StudioShellProps> = ({
         onDuplicateScene={duplicateActiveScene}
         onRemoveScene={() => removeScene(project.activeSceneId)}
         onAddCharacter={() => addCharacter()}
+        onAddProp={() => {
+          addSceneProp({ builtinProp: "chest" });
+          setActiveTab("lighting");
+        }}
         onFocusSelected={focusSelected}
         onToggleGizmoSpace={toggleGizmoSpace}
         onToggleGizmoSnap={toggleGizmoSnap}
@@ -638,7 +668,7 @@ const StudioShell: React.FC<StudioShellProps> = ({
         gizmoScaleSnap={gizmoScaleSnap}
         gizmoSize={gizmoSize}
         hasSelectedAttachment={Boolean(selectedAttachmentId)}
-        hasSelection={Boolean(activeChar)}
+        hasSelection={Boolean(activeChar || activeTrigger || activeProp)}
         canUndo={canUndo}
         canRedo={canRedo}
         undoLabel={undoLabel}
@@ -869,20 +899,24 @@ const StudioShell: React.FC<StudioShellProps> = ({
                 light={activeLight}
                 collider={activeCollider}
                 trigger={activeTrigger}
+                propItem={activeProp}
                 canDelete={
-                  gizmoTargetKind === "trigger"
-                    ? Boolean(activeTrigger)
-                    : gizmoTargetKind === "attachment"
-                      ? Boolean(activeAttachment)
-                      : gizmoTargetKind === "character"
-                        ? Boolean(activeChar && activeScene && activeScene.characters.length > 1)
-                        : false
+                  gizmoTargetKind === "prop"
+                    ? Boolean(activeProp)
+                    : gizmoTargetKind === "trigger"
+                      ? Boolean(activeTrigger)
+                      : gizmoTargetKind === "attachment"
+                        ? Boolean(activeAttachment)
+                        : gizmoTargetKind === "character"
+                          ? Boolean(activeChar && activeScene && activeScene.characters.length > 1)
+                          : false
                 }
                 onFocus={focusSelected}
                 onDuplicate={
                   gizmoTargetKind === "character" ||
                   gizmoTargetKind === "attachment" ||
-                  gizmoTargetKind === "trigger"
+                  gizmoTargetKind === "trigger" ||
+                  gizmoTargetKind === "prop"
                     ? handleDuplicateSelected
                     : undefined
                 }
@@ -903,6 +937,9 @@ const StudioShell: React.FC<StudioShellProps> = ({
                 }}
                 onUpdateTrigger={(updater) => {
                   if (activeTrigger) updateSceneTrigger(activeTrigger.id, updater);
+                }}
+                onUpdateProp={(updater) => {
+                  if (activeProp) updateSceneProp(activeProp.id, updater);
                 }}
               />
 

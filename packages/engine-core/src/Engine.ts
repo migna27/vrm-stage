@@ -13,6 +13,7 @@ import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
 import { SimplePhysicsWorld, type IPhysicsWorld } from "./physics/PhysicsWorld.js";
 import { VrmCharacterManager } from "./vrm/VrmCharacterManager.js";
 import { LightingAndEffects } from "./scene/LightingAndEffects.js";
+import { buildSolidPropColliders, ScenePropManager } from "./scene/ScenePropManager.js";
 import {
   CharacterController,
   type VirtualControllerInput
@@ -65,6 +66,7 @@ export class VRMStageEngine {
   readonly gizmo: TransformGizmoController;
   readonly characters: VrmCharacterManager;
   readonly lightingAndEffects: LightingAndEffects;
+  readonly props: ScenePropManager;
   readonly controller: CharacterController;
   readonly cinematicPlayer: CinematicPlayer;
   readonly cinematicRecorder = new CinematicRecorder();
@@ -183,6 +185,9 @@ export class VRMStageEngine {
       (message) => this.events.emit("error", { scope: "Environment", message }),
       (stats) => this.events.emit("environmentStats", stats)
     );
+    this.props = new ScenePropManager(this.scene, this.shaderRegistry, (message) => {
+      this.events.emit("error", { scope: "Props", message });
+    });
     this.controller = new CharacterController();
     this.controller.attachInput();
 
@@ -457,12 +462,19 @@ export class VRMStageEngine {
     this.activeScene = scene;
     if (!scene) return;
 
-    this.physics.configure(scene.physics);
+    const sceneProps = scene.props ?? [];
+    const propColliders = buildSolidPropColliders(sceneProps);
+    this.physics.configure(
+      propColliders.length > 0
+        ? { ...scene.physics, colliders: [...scene.physics.colliders, ...propColliders] }
+        : scene.physics
+    );
     this.lightingAndEffects.syncColliderHelpers(
       scene.physics.colliders,
       this.showColliderHelpers
     );
     this.lightingAndEffects.syncTriggerHelpers(scene.triggers ?? [], this.showTriggerHelpers);
+    this.props.syncProps(sceneProps, project.assets);
     this.characters.syncCharacters(scene.characters, project.assets);
     this.lightingAndEffects.setStagePreset(scene.stagePreset ?? "cyber_plaza");
     this.lightingAndEffects.applyLighting(scene.lighting);
@@ -552,7 +564,8 @@ export class VRMStageEngine {
     const pickables: THREE.Object3D[] = [
       ...this.lightingAndEffects.getPickableLightHandles(),
       ...this.lightingAndEffects.getPickableColliderHandles(),
-      ...this.lightingAndEffects.getPickableTriggerHandles()
+      ...this.lightingAndEffects.getPickableTriggerHandles(),
+      ...this.props.getPickableHandles()
     ];
     for (const rt of this.characters.getAllCharacters()) {
       rt.container.userData = { pickKind: "character", id: rt.id };
@@ -571,6 +584,7 @@ export class VRMStageEngine {
           if (pickKind === "light") return { kind: "light", lightId: id };
           if (pickKind === "collider") return { kind: "collider", colliderId: id };
           if (pickKind === "trigger") return { kind: "trigger", triggerId: id };
+          if (pickKind === "prop") return { kind: "prop", propId: id };
           if (pickKind === "character") return { kind: "character", characterId: id };
         }
         cur = cur.parent;
@@ -645,6 +659,15 @@ export class VRMStageEngine {
         return true;
       }
     }
+    if (target?.kind === "prop") {
+      const obj = this.props.getPropObject(target.propId);
+      if (obj) {
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        this.cameraDirector.focusOnPoint(worldPos.add(new THREE.Vector3(0, 0.6, 0)), 2.6);
+        return true;
+      }
+    }
     if (target?.kind === "attachment") {
       const rt = this.characters.getCharacter(target.characterId);
       const pivot = rt?.attachmentManager.getAttachmentPivot(target.attachmentId);
@@ -710,6 +733,11 @@ export class VRMStageEngine {
     }
     if (target.kind === "trigger") {
       const obj = this.lightingAndEffects.getTriggerObject(target.triggerId);
+      this.gizmo.attach(target, obj);
+      return;
+    }
+    if (target.kind === "prop") {
+      const obj = this.props.getPropObject(target.propId);
       this.gizmo.attach(target, obj);
       return;
     }
@@ -1064,6 +1092,7 @@ export class VRMStageEngine {
       this.audio.getVoiceAmplitude()
     );
     this.lightingAndEffects.update(dt, wind);
+    this.props.update(this.elapsedSec);
     this.cameraDirector.update(dt);
     this.lightingAndEffects.render();
   };
@@ -1078,6 +1107,7 @@ export class VRMStageEngine {
     this.controller.detachInput();
     this.audio.dispose();
     this.neuralRuntime.dispose();
+    this.props.dispose();
     this.characters.dispose();
     this.lightingAndEffects.dispose();
     this.gizmo.dispose();

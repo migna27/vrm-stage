@@ -26,6 +26,7 @@ import {
   VrmCharacterManager,
   type LoadedCharacterRuntime
 } from "./vrm/VrmCharacterManager.js";
+import { buildSolidPropColliders, ScenePropManager } from "./scene/ScenePropManager.js";
 
 describe("@vrmstage/engine-core", () => {
   it("runs dialogue sequences, handles choices, and tracks backlog", () => {
@@ -1091,5 +1092,77 @@ describe("@vrmstage/engine-core", () => {
     expect(audio.getState().bgmVolume).toBe(0);
     expect(audio.getState().sfxVolume).toBe(1);
     audio.dispose();
+  });
+
+  it("builds centered solid prop colliders and manages ScenePropManager headlessly", () => {
+    const props = [
+      {
+        id: "p_chest",
+        name: "Cofre",
+        kind: "builtin_prop" as const,
+        builtinProp: "chest" as const,
+        visible: true,
+        position: [2, 0, -1] as [number, number, number],
+        rotationDeg: [0, 45, 0] as [number, number, number],
+        scale: [2, 1.5, 1] as [number, number, number],
+        solid: true,
+        colliderSize: [1, 1, 0.5] as [number, number, number]
+      },
+      {
+        id: "p_crystal",
+        name: "Cristal",
+        kind: "builtin_prop" as const,
+        builtinProp: "crystal" as const,
+        visible: true,
+        position: [0, 0, -2] as [number, number, number],
+        rotationDeg: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+        solid: false
+      },
+      {
+        id: "p_hidden",
+        name: "Oculto",
+        kind: "builtin_prop" as const,
+        builtinProp: "crate" as const,
+        visible: false,
+        position: [1, 0, 1] as [number, number, number],
+        rotationDeg: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+        solid: true
+      }
+    ];
+
+    const colliders = buildSolidPropColliders(props);
+    expect(colliders).toHaveLength(1);
+    expect(colliders[0]).toMatchObject({
+      id: "__prop_col_p_chest",
+      shape: "box",
+      position: [2, 0.75, -1],
+      size: [2, 1.5, 0.5]
+    });
+
+    const scene = new THREE.Scene();
+    const shaders = new ShaderRegistry();
+    const manager = new ScenePropManager(scene, shaders);
+
+    manager.syncProps(props, []);
+    expect(manager.getPropCount()).toBe(3);
+    // Only visible props are pickable
+    expect(manager.getPickableHandles()).toHaveLength(2);
+    expect(manager.getPropObject("p_chest")?.userData).toEqual({
+      pickKind: "prop",
+      id: "p_chest"
+    });
+    expect(() => manager.update(1.25)).not.toThrow();
+
+    // Removing a prop removes its pivot and disposes cleanly
+    manager.syncProps([props[1]], []);
+    expect(manager.getPropCount()).toBe(1);
+    expect(manager.getPropObject("p_chest")).toBeNull();
+    expect(manager.getPickableHandles()).toHaveLength(1);
+
+    manager.dispose();
+    expect(manager.getPropCount()).toBe(0);
+    shaders.dispose();
   });
 });

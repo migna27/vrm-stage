@@ -18,6 +18,7 @@ export type GizmoTarget =
   | { kind: "light"; lightId: string }
   | { kind: "collider"; colliderId: string }
   | { kind: "trigger"; triggerId: string }
+  | { kind: "prop"; propId: string }
   | null;
 
 export interface GizmoTransformCommit {

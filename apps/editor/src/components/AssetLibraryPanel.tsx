@@ -20,6 +20,7 @@ export const AssetLibraryPanel: React.FC = () => {
     addAttachment,
     updateActiveScene,
     updateSceneAudio,
+    addSceneProp,
     upsertNeuralBehavior,
     setActiveTab,
     setStatusMessage
@@ -42,7 +43,7 @@ export const AssetLibraryPanel: React.FC = () => {
 
   const applyAssetQuickAction = (
     asset: AssetEntry,
-    action: "avatar" | "attach" | "env" | "vrma" | "onnx" | "audio"
+    action: "avatar" | "attach" | "env" | "prop" | "vrma" | "onnx" | "audio"
   ) => {
     if (action === "avatar" && selectedCharacterId) {
       updateCharacter(selectedCharacterId, (c) => ({ ...c, assetId: asset.id }));
@@ -59,6 +60,14 @@ export const AssetLibraryPanel: React.FC = () => {
       addAttachment(selectedCharacterId, att);
       setActiveTab("character");
       setStatusMessage(`Modelo '${asset.name}' acoplado al hueso head.`);
+    } else if (action === "prop") {
+      addSceneProp({
+        name: asset.name.replace(/\.(glb|gltf)$/i, ""),
+        kind: "glb_asset",
+        assetId: asset.id,
+        solid: true
+      });
+      setActiveTab("lighting");
     } else if (action === "env") {
       updateActiveScene((s) => ({ ...s, environmentAssetId: asset.id }));
       setStatusMessage(`Escenario 3D cargado: ${asset.name}`);
@@ -206,9 +215,15 @@ export const AssetLibraryPanel: React.FC = () => {
                       <>
                         <button
                           className="studio-btn text-[11px]"
+                          onClick={() => applyAssetQuickAction(asset, "prop")}
+                        >
+                          <Box className="h-3 w-3 text-violet-400" /> Colocar como Objeto 3D
+                        </button>
+                        <button
+                          className="studio-btn text-[11px]"
                           onClick={() => applyAssetQuickAction(asset, "attach")}
                         >
-                          <Box className="h-3 w-3 text-emerald-400" /> Acoplar a Hueso
+                          <Sparkles className="h-3 w-3 text-emerald-400" /> Acoplar a Hueso
                         </button>
                         <button
                           className="studio-btn text-[11px]"

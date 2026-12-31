@@ -109,6 +109,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const selectedLightId = useProjectStore((s) => s.selectedLightId);
   const selectedColliderId = useProjectStore((s) => s.selectedColliderId);
   const selectedTriggerId = useProjectStore((s) => s.selectedTriggerId);
+  const selectedPropId = useProjectStore((s) => s.selectedPropId);
   const gizmoMode = useProjectStore((s) => s.gizmoMode);
   const gizmoTargetKind = useProjectStore((s) => s.gizmoTargetKind);
   const gizmoSpace = useProjectStore((s) => s.gizmoSpace);
@@ -133,12 +134,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setSelectedLightId = useProjectStore((s) => s.setSelectedLightId);
   const setSelectedColliderId = useProjectStore((s) => s.setSelectedColliderId);
   const setSelectedTriggerId = useProjectStore((s) => s.setSelectedTriggerId);
+  const setSelectedPropId = useProjectStore((s) => s.setSelectedPropId);
   const setGizmoTargetKind = useProjectStore((s) => s.setGizmoTargetKind);
   const updateCharacter = useProjectStore((s) => s.updateCharacter);
   const updateAttachment = useProjectStore((s) => s.updateAttachment);
   const updateDynamicLight = useProjectStore((s) => s.updateDynamicLight);
   const updateCollider = useProjectStore((s) => s.updateCollider);
   const updateSceneTrigger = useProjectStore((s) => s.updateSceneTrigger);
+  const updateSceneProp = useProjectStore((s) => s.updateSceneProp);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<VRMStageEngine | null>(null);
@@ -274,6 +277,17 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               radius: Number(Math.max(0.3, nextRadius).toFixed(2))
             };
           });
+        } else if (commit.target.kind === "prop") {
+          updateSceneProp(commit.target.propId, (p) => ({
+            ...p,
+            position: commit.position,
+            rotationDeg: commit.rotationDeg,
+            scale: [
+              Math.max(0.05, commit.scale[0]),
+              Math.max(0.05, commit.scale[1]),
+              Math.max(0.05, commit.scale[2])
+            ]
+          }));
         }
       }),
       engine.events.on("objectPicked", (target) => {
@@ -294,6 +308,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setSelectedTriggerId(target.triggerId);
           setGizmoTargetKind("trigger");
           setActiveTab("gameplay");
+        } else if (target.kind === "prop") {
+          setSelectedPropId(target.propId);
+          setGizmoTargetKind("prop");
+          setActiveTab("lighting");
         }
       }),
       engine.events.on("error", ({ scope, message }) => {
@@ -320,12 +338,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSelectedCharacterId,
     setSelectedColliderId,
     setSelectedLightId,
+    setSelectedPropId,
     setSelectedTriggerId,
     setStatusMessage,
     updateAttachment,
     updateCharacter,
     updateCollider,
     updateDynamicLight,
+    updateSceneProp,
     updateSceneTrigger
   ]);
 
@@ -411,6 +431,12 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
+    if (gizmoTargetKind === "prop" && selectedPropId) {
+      engine.setGizmoMode(gizmoMode);
+      engine.setGizmoTarget({ kind: "prop", propId: selectedPropId });
+      return;
+    }
+
     if (!activeChar || activeChar.controllerMode === "third_person") {
       engine.clearGizmo();
       return;
@@ -439,6 +465,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     selectedCharacterId,
     selectedColliderId,
     selectedLightId,
+    selectedPropId,
     selectedTriggerId
   ]);
 
@@ -714,6 +741,10 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (state.gizmoTargetKind === "trigger" && state.selectedTriggerId) {
       engine.focusTarget({ kind: "trigger", triggerId: state.selectedTriggerId });
+      return;
+    }
+    if (state.gizmoTargetKind === "prop" && state.selectedPropId) {
+      engine.focusTarget({ kind: "prop", propId: state.selectedPropId });
       return;
     }
     const activeChar = getActiveCharacter();

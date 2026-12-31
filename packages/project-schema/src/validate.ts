@@ -141,6 +141,26 @@ export function validateProject(project: unknown): ValidationIssue[] {
         });
       }
     }
+    for (const prop of scene.props ?? []) {
+      if (prop.kind === "glb_asset" && (!prop.assetId || !assetIds.has(prop.assetId))) {
+        issues.push({
+          path: `$.scenes.${scene.id}.props.${prop.id}.assetId`,
+          severity: "warning",
+          message: `El recurso GLB '${String(prop.assetId ?? "")}' del objeto '${prop.name}' no existe en assets.`
+        });
+      }
+      const validScale =
+        Array.isArray(prop.scale) &&
+        prop.scale.length === 3 &&
+        prop.scale.every((v) => Number.isFinite(v) && v > 0);
+      if (!validScale) {
+        issues.push({
+          path: `$.scenes.${scene.id}.props.${prop.id}.scale`,
+          severity: "warning",
+          message: `El objeto '${prop.name}' tiene una escala inválida (debe ser > 0).`
+        });
+      }
+    }
     for (const char of scene.characters ?? []) {
       if (char.assetId !== "builtin:demo-humanoid" && !assetIds.has(char.assetId)) {
         issues.push({

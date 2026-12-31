@@ -1,5 +1,6 @@
 import {
   DEFAULT_GAME_UI_CONFIG,
+  type BuiltinScenePropId,
   type FsmPresetId,
   type GameTextSpeed,
   type GameUiConfig,
@@ -8,7 +9,8 @@ import {
   type ProjectGenre,
   type StateMachineDefinition,
   type TinyMlpPresetId,
-  type TinyMlpWeights
+  type TinyMlpWeights,
+  type Vec3
 } from "./types.js";
 
 export interface FsmPresetMeta {
@@ -501,4 +503,75 @@ export function getTextSpeedTiming(speed: GameTextSpeed): {
     default:
       return { intervalMs: 24, charsPerTick: 2, autoDelayMs: 1700 };
   }
+}
+
+export interface BuiltinScenePropMeta {
+  id: BuiltinScenePropId;
+  label: string;
+  category: "rpg" | "vn" | "general";
+  defaultColor: string;
+  defaultColliderSize: Vec3;
+}
+
+export const BUILTIN_SCENE_PROP_LIST: BuiltinScenePropMeta[] = [
+  {
+    id: "chest",
+    label: "Cofre del Tesoro",
+    category: "rpg",
+    defaultColor: "#b45309",
+    defaultColliderSize: [0.95, 0.72, 0.65]
+  },
+  {
+    id: "crystal",
+    label: "Cristal Mágico",
+    category: "rpg",
+    defaultColor: "#38bdf8",
+    defaultColliderSize: [0.7, 1.6, 0.7]
+  },
+  {
+    id: "portal",
+    label: "Portal Rúnico",
+    category: "rpg",
+    defaultColor: "#a855f7",
+    defaultColliderSize: [1.6, 2.2, 0.45]
+  },
+  {
+    id: "lantern",
+    label: "Farol Japonés",
+    category: "vn",
+    defaultColor: "#fbbf24",
+    defaultColliderSize: [0.55, 1.6, 0.55]
+  },
+  {
+    id: "tree_sakura",
+    label: "Árbol Sakura",
+    category: "vn",
+    defaultColor: "#f472b6",
+    defaultColliderSize: [1.1, 2.8, 1.1]
+  },
+  {
+    id: "table",
+    label: "Mesa / Pupitre",
+    category: "vn",
+    defaultColor: "#92400e",
+    defaultColliderSize: [1.3, 0.82, 0.8]
+  },
+  {
+    id: "pillar",
+    label: "Pilar / Columna",
+    category: "general",
+    defaultColor: "#94a3b8",
+    defaultColliderSize: [0.85, 2.6, 0.85]
+  },
+  {
+    id: "crate",
+    label: "Caja de Madera",
+    category: "general",
+    defaultColor: "#a16207",
+    defaultColliderSize: [0.9, 0.9, 0.9]
+  }
+];
+
+export function getBuiltinScenePropMeta(id: BuiltinScenePropId | undefined): BuiltinScenePropMeta {
+  return BUILTIN_SCENE_PROP_LIST.find((item) => item.id === id) ?? BUILTIN_SCENE_PROP_LIST[0];
 }

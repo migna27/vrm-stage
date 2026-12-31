@@ -5,10 +5,12 @@ import {
   DEFAULT_SCENE_AUDIO,
   DEFAULT_SHADER_OVERRIDE,
   DEFAULT_SPRING_PHYSICS,
+  getBuiltinScenePropMeta,
   LIGHTING_PRESETS,
   resolveGameUiConfig,
   type AssetEntry,
   type BoneAttachment,
+  type BuiltinScenePropId,
   type CameraBookmark,
   type CameraShot,
   type CharacterInstance,
@@ -33,6 +35,7 @@ import {
   type SceneDefinition,
   type SceneDynamicLight,
   type SceneParticlePreset,
+  type SceneProp,
   type SceneTrigger,
   type StateMachineDefinition,
   type VRMStageProject
@@ -41,7 +44,7 @@ import { CommandHistoryStack, createSnapshotClone } from "../patterns/CommandHis
 
 export type StudioTab = "character" | "assets" | "lighting" | "cinematics" | "dialogue" | "gameplay";
 export type EditorGizmoMode = "translate" | "rotate" | "scale" | "off";
-export type EditorGizmoTargetKind = "character" | "attachment" | "light" | "collider" | "trigger";
+export type EditorGizmoTargetKind = "character" | "attachment" | "light" | "collider" | "trigger" | "prop";
 export type EditorGizmoSpace = "local" | "world";
 export type EditorActiveView = "hub" | "editor";
 export type ConsoleLogLevel = "info" | "warn" | "error";
@@ -129,6 +132,7 @@ export interface EditorStore {
   selectedLightId: string | null;
   selectedColliderId: string | null;
   selectedTriggerId: string | null;
+  selectedPropId: string | null;
   selectedCinematicId: string;
   selectedCinematicStepId: string | null;
   isPlaying: boolean;
@@ -162,6 +166,7 @@ export interface EditorStore {
   setSelectedLightId: (id: string | null) => void;
   setSelectedColliderId: (id: string | null) => void;
   setSelectedTriggerId: (id: string | null) => void;
+  setSelectedPropId: (id: string | null) => void;
   setSelectedCinematicId: (id: string) => void;
   setSelectedCinematicStepId: (id: string | null) => void;
   setPlaying: (playing: boolean) => void;
@@ -239,6 +244,10 @@ export interface EditorStore {
   ) => void;
   duplicateSceneTrigger: (triggerId: string) => void;
   removeSceneTrigger: (triggerId: string) => void;
+  addSceneProp: (partial?: Partial<SceneProp> & { builtinProp?: BuiltinScenePropId }) => string;
+  updateSceneProp: (propId: string, updater: (prop: SceneProp) => SceneProp) => void;
+  duplicateSceneProp: (propId: string) => void;
+  removeSceneProp: (propId: string) => void;
   addCameraBookmark: (name: string, shot: CameraShot) => void;
   updateCameraBookmark: (
     bookmarkId: string,
@@ -302,6 +311,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   selectedLightId: null,
   selectedColliderId: null,
   selectedTriggerId: null,
+  selectedPropId: null,
   selectedCinematicId: initialProject.cinematics[0]?.id ?? "",
   selectedCinematicStepId: null,
   isPlaying: false,
@@ -348,6 +358,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setSelectedLightId: (selectedLightId) => set({ selectedLightId }),
   setSelectedColliderId: (selectedColliderId) => set({ selectedColliderId }),
   setSelectedTriggerId: (selectedTriggerId) => set({ selectedTriggerId }),
+  setSelectedPropId: (selectedPropId) => set({ selectedPropId }),
   setSelectedCinematicId: (selectedCinematicId) =>
     set({ selectedCinematicId, selectedCinematicStepId: null }),
   setSelectedCinematicStepId: (selectedCinematicStepId) => set({ selectedCinematicStepId }),
@@ -390,6 +401,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
       selectedLightId: scene?.lighting.dynamicLights[0]?.id ?? null,
       selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
       selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
+      selectedPropId: scene?.props?.[0]?.id ?? null,
       selectedCinematicId: project.cinematics[0]?.id ?? "",
       selectedCinematicStepId: null,
       gizmoTargetKind: "character",
@@ -404,6 +416,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
       activeView: "hub",
       activeProjectId: null,
       selectedTriggerId: null,
+      selectedPropId: null,
       selectedCinematicStepId: null,
       isPlaying: false,
       isRecording: false,
@@ -495,6 +508,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
         selectedLightId: scene?.lighting.dynamicLights[0]?.id ?? null,
         selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
         selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
+        selectedPropId: scene?.props?.[0]?.id ?? null,
         selectedCinematicId: nextProject.cinematics[0]?.id ?? "",
         selectedCinematicStepId: null,
         gizmoTargetKind: "character",
@@ -746,7 +760,8 @@ export const useProjectStore = create<EditorStore>((set) => ({
       const nextScene = nextProject.scenes.find((s) => s.id === sceneId);
       const extra = {
         ...sel,
-        selectedTriggerId: nextScene?.triggers?.[0]?.id ?? null
+        selectedTriggerId: nextScene?.triggers?.[0]?.id ?? null,
+        selectedPropId: nextScene?.props?.[0]?.id ?? null
       };
       if (recordHistory) {
         return commitProjectChange(state, "Cambiar escena", nextProject, extra);
@@ -979,6 +994,115 @@ export const useProjectStore = create<EditorStore>((set) => ({
           selectedTriggerId: nextSelected,
           gizmoTargetKind:
             state.gizmoTargetKind === "trigger" && !nextSelected ? "character" : state.gizmoTargetKind
+        }
+      );
+    }),
+
+  addSceneProp: (partial) => {
+    let createdId = "";
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const existing = scene?.props ?? [];
+      const idx = existing.length + 1;
+      const kind = partial?.kind ?? "builtin_prop";
+      const builtinId = partial?.builtinProp ?? "chest";
+      const meta = getBuiltinScenePropMeta(builtinId);
+      const id =
+        partial?.id ?? `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      createdId = id;
+      const offsetX = Number((((idx - 1) % 5) * 0.9 - (idx > 1 ? 0.5 : 0)).toFixed(2));
+      const prop: SceneProp = {
+        id,
+        name: partial?.name ?? (kind === "glb_asset" ? `Objeto GLB ${idx}` : meta.label),
+        kind,
+        visible: partial?.visible ?? true,
+        position: partial?.position ?? [offsetX, 0, -1.0],
+        rotationDeg: partial?.rotationDeg ?? [0, 0, 0],
+        scale: partial?.scale ?? [1, 1, 1],
+        ...(kind === "builtin_prop" ? { builtinProp: builtinId } : {}),
+        ...(partial?.assetId ? { assetId: partial.assetId } : {}),
+        color: partial?.color ?? meta.defaultColor,
+        solid: partial?.solid ?? true,
+        ...(partial?.colliderSize ? { colliderSize: partial.colliderSize } : {}),
+        ...(partial?.shaderOverride ? { shaderOverride: partial.shaderOverride } : {})
+      };
+      return commitProjectChange(
+        state,
+        "Añadir objeto 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          props: [...(s.props ?? []), prop]
+        })),
+        {
+          selectedPropId: id,
+          gizmoTargetKind: "prop",
+          statusMessage: `Objeto 3D añadido: ${prop.name}`
+        }
+      );
+    });
+    return createdId;
+  },
+
+  updateSceneProp: (propId, updater) =>
+    set((state) =>
+      commitProjectChange(
+        state,
+        "Editar objeto 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          props: (s.props ?? []).map((p) => (p.id === propId ? updater(p) : p))
+        }))
+      )
+    ),
+
+  duplicateSceneProp: (propId) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const orig = scene?.props?.find((p) => p.id === propId);
+      if (!orig) return state;
+      const newId = `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const clone: SceneProp = {
+        ...createSnapshotClone(orig),
+        id: newId,
+        name: `${orig.name} (Copia)`,
+        position: [
+          Number((orig.position[0] + 0.6).toFixed(2)),
+          orig.position[1],
+          orig.position[2]
+        ]
+      };
+      return commitProjectChange(
+        state,
+        "Duplicar objeto 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          props: [...(s.props ?? []), clone]
+        })),
+        {
+          selectedPropId: newId,
+          gizmoTargetKind: "prop",
+          statusMessage: `Objeto 3D duplicado: ${clone.name}`
+        }
+      );
+    }),
+
+  removeSceneProp: (propId) =>
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const nextProps = (scene?.props ?? []).filter((p) => p.id !== propId);
+      const nextSelected =
+        state.selectedPropId === propId ? nextProps[0]?.id ?? null : state.selectedPropId;
+      return commitProjectChange(
+        state,
+        "Eliminar objeto 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          props: nextProps
+        })),
+        {
+          selectedPropId: nextSelected,
+          gizmoTargetKind:
+            state.gizmoTargetKind === "prop" && !nextSelected ? "character" : state.gizmoTargetKind
         }
       );
     }),

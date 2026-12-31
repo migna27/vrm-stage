@@ -700,6 +700,34 @@ export interface CameraBookmark {
   shot: CameraShot;
 }
 
+export type BuiltinScenePropId =
+  | "chest"
+  | "crystal"
+  | "lantern"
+  | "pillar"
+  | "crate"
+  | "table"
+  | "portal"
+  | "tree_sakura";
+
+export type ScenePropKind = "builtin_prop" | "glb_asset";
+
+export interface SceneProp {
+  id: string;
+  name: string;
+  kind: ScenePropKind;
+  visible: boolean;
+  position: Vec3;
+  rotationDeg: Vec3;
+  scale: Vec3;
+  builtinProp?: BuiltinScenePropId;
+  assetId?: string;
+  color?: string;
+  solid?: boolean;
+  colliderSize?: Vec3;
+  shaderOverride?: ShaderOverrideConfig;
+}
+
 export interface SceneDefinition {
   id: string;
   name: string;
@@ -707,6 +735,7 @@ export interface SceneDefinition {
   autoOptimizeEnvironment?: boolean;
   environmentAssetId?: string;
   characters: CharacterInstance[];
+  props?: SceneProp[];
   lighting: LightingConfig;
   postFx: PostFxConfig;
   sceneParticles: SceneParticlePreset;

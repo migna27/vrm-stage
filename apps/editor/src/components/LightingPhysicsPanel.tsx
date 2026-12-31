@@ -1,12 +1,31 @@
 import React from "react";
-import { Box, Layers, Lightbulb, Music, Plus, Sparkles, Sun, Trash2, Wind } from "lucide-react";
 import {
+  Box,
+  Copy,
+  Eye,
+  EyeOff,
+  Layers,
+  Lightbulb,
+  Music,
+  Package,
+  Plus,
+  Sparkles,
+  Sun,
+  Trash2,
+  Wind
+} from "lucide-react";
+import {
+  BUILTIN_SCENE_PROP_LIST,
   DEFAULT_SCENE_AUDIO,
+  DEFAULT_SHADER_OVERRIDE,
+  getBuiltinScenePropMeta,
   type BgmPresetId,
+  type BuiltinScenePropId,
   type LightingPresetId,
   type SceneCollider,
   type SceneParticlePreset,
   type SfxPresetId,
+  type ShaderPresetId,
   type StagePresetId
 } from "@vrmstage/project-schema";
 import { useProjectStore } from "../store/useProjectStore";
@@ -57,10 +76,27 @@ const PARTICLE_PRESETS: { id: SceneParticlePreset; label: string }[] = [
   { id: "snow", label: "Nieve" }
 ];
 
+const PROP_SHADER_PRESETS: { id: ShaderPresetId; label: string }[] = [
+  { id: "original", label: "Material original" },
+  { id: "hologram", label: "Holograma" },
+  { id: "neon_emissive", label: "Neón emisivo" },
+  { id: "crystal_ghost", label: "Cristal / Fantasma" },
+  { id: "rim_glow", label: "Rim Glow Anime" },
+  { id: "toon_flat", label: "Toon Plano" }
+];
+
 export const LightingPhysicsPanel: React.FC = () => {
   const { environmentStats, playSfx, showColliderHelpers, setShowColliderHelpers } = useEngine();
   const {
     project,
+    selectedPropId,
+    gizmoTargetKind,
+    setSelectedPropId,
+    setGizmoTargetKind,
+    addSceneProp,
+    updateSceneProp,
+    duplicateSceneProp,
+    removeSceneProp,
     updateActiveScene,
     applyLightingPreset,
     updateLighting,
@@ -74,6 +110,9 @@ export const LightingPhysicsPanel: React.FC = () => {
   if (!scene) return null;
 
   const { lighting, postFx, physics } = scene;
+  const sceneProps = scene.props ?? [];
+  const selectedProp = sceneProps.find((p) => p.id === selectedPropId) ?? null;
+  const glbAssets = project.assets.filter((a) => a.kind === "glb");
   const audio = scene.audio ?? DEFAULT_SCENE_AUDIO;
   const audioAssets = project.assets.filter((a) => a.kind === "audio");
   const activeStage: StagePresetId = scene.stagePreset ?? "cyber_plaza";
@@ -136,6 +175,297 @@ export const LightingPhysicsPanel: React.FC = () => {
             GLB: {environmentStats.meshCount} mallas ·{" "}
             {environmentStats.triangleCount.toLocaleString()} tris ·{" "}
             {environmentStats.optimized ? "Optimizado" : "Sin optimizar"}
+          </div>
+        )}
+      </StudioCard>
+
+      {/* 3D Scene Props */}
+      <StudioCard>
+        <StudioSectionTitle
+          icon={<Package className="h-3.5 w-3.5 text-violet-400" />}
+          title={`Objetos / Props 3D (${sceneProps.length})`}
+          accent="indigo"
+        />
+        <div className="space-y-1.5">
+          <div className="text-[10px] text-slate-400">Añadir rápido (8 props integrados)</div>
+          <div className="grid grid-cols-4 gap-1">
+            {BUILTIN_SCENE_PROP_LIST.map((meta) => (
+              <button
+                key={meta.id}
+                type="button"
+                title={`Añadir ${meta.label}`}
+                onClick={() =>
+                  addSceneProp({
+                    builtinProp: meta.id,
+                    name: meta.label,
+                    color: meta.defaultColor,
+                    solid: true
+                  })
+                }
+                className="flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded border border-slate-800 bg-slate-950/70 px-1 py-1.5 text-center text-[9.5px] font-medium text-slate-200 transition hover:border-violet-400/60 hover:bg-violet-500/15"
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: meta.defaultColor }}
+                  aria-hidden="true"
+                />
+                <span className="w-full truncate">{meta.label.split(" ")[0]}</span>
+              </button>
+            ))}
+          </div>
+
+          {glbAssets.length > 0 && (
+            <label className="block space-y-1 pt-1 text-[10px] text-slate-400">
+              <span>Colocar modelo .GLB de tu biblioteca</span>
+              <select
+                value=""
+                onChange={(e) => {
+                  const assetId = e.target.value;
+                  if (!assetId) return;
+                  const asset = glbAssets.find((a) => a.id === assetId);
+                  if (!asset) return;
+                  addSceneProp({
+                    name: asset.name.replace(/\.(glb|gltf)$/i, ""),
+                    kind: "glb_asset",
+                    assetId: asset.id,
+                    solid: true
+                  });
+                }}
+                className="studio-input text-[10.5px]"
+              >
+                <option value="">+ Elegir archivo .GLB...</option>
+                {glbAssets.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+
+        {/* Prop list */}
+        <div className="max-h-36 space-y-1 overflow-y-auto pt-1">
+          {sceneProps.length === 0 ? (
+            <div className="rounded border border-dashed border-slate-800 bg-slate-950/40 px-2.5 py-2 text-center text-[10.5px] text-slate-500">
+              Sin objetos 3D en esta escena. Usa los botones de arriba o importa un .GLB.
+            </div>
+          ) : (
+            sceneProps.map((prop) => {
+              const isSelected = selectedPropId === prop.id && gizmoTargetKind === "prop";
+              return (
+                <div
+                  key={prop.id}
+                  className={`flex items-center justify-between gap-1 rounded border px-2 py-1 text-[11px] transition ${
+                    isSelected
+                      ? "border-violet-400/60 bg-violet-500/20 text-violet-100"
+                      : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-600"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPropId(prop.id);
+                      setGizmoTargetKind("prop");
+                    }}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                  >
+                    <Package
+                      className="h-3 w-3 shrink-0"
+                      style={{ color: prop.visible ? prop.color || "#a78bfa" : "#475569" }}
+                      aria-hidden="true"
+                    />
+                    <span className={`truncate ${!prop.visible ? "line-through opacity-50" : ""}`}>
+                      {prop.name}
+                    </span>
+                    {prop.solid && (
+                      <span className="shrink-0 rounded bg-cyan-500/15 px-1 font-mono text-[8.5px] text-cyan-300">
+                        sólido
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      title={prop.visible ? "Ocultar objeto" : "Mostrar objeto"}
+                      onClick={() =>
+                        updateSceneProp(prop.id, (prev) => ({ ...prev, visible: !prev.visible }))
+                      }
+                      className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                    >
+                      {prop.visible ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      title="Duplicar objeto"
+                      onClick={() => duplicateSceneProp(prop.id)}
+                      className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Eliminar objeto"
+                      onClick={() => removeSceneProp(prop.id)}
+                      className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Inline Editor for Selected Prop */}
+        {selectedProp && (
+          <div className="space-y-2 rounded-lg border border-violet-500/25 bg-slate-950/65 p-2.5 text-[10.5px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-semibold text-violet-200">{selectedProp.name}</span>
+              <select
+                aria-label="Tipo de objeto 3D"
+                value={selectedProp.kind}
+                onChange={(e) => {
+                  const nextKind = e.target.value as "builtin_prop" | "glb_asset";
+                  updateSceneProp(selectedProp.id, (prev) =>
+                    nextKind === "builtin_prop"
+                      ? {
+                          ...prev,
+                          kind: "builtin_prop",
+                          builtinProp: prev.builtinProp ?? "chest",
+                          color: prev.color ?? getBuiltinScenePropMeta(prev.builtinProp).defaultColor
+                        }
+                      : {
+                          ...prev,
+                          kind: "glb_asset",
+                          assetId: prev.assetId ?? glbAssets[0]?.id
+                        }
+                  );
+                }}
+                className="studio-input w-28 py-0.5 text-[10px]"
+              >
+                <option value="builtin_prop">Integrado</option>
+                <option value="glb_asset">Modelo .GLB</option>
+              </select>
+            </div>
+
+            {selectedProp.kind === "builtin_prop" ? (
+              <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] text-slate-400">Forma 3D</span>
+                  <select
+                    value={selectedProp.builtinProp ?? "chest"}
+                    onChange={(e) => {
+                      const nextBuiltin = e.target.value as BuiltinScenePropId;
+                      const meta = getBuiltinScenePropMeta(nextBuiltin);
+                      updateSceneProp(selectedProp.id, (prev) => ({
+                        ...prev,
+                        builtinProp: nextBuiltin,
+                        color: meta.defaultColor
+                      }));
+                    }}
+                    className="studio-input py-0.5 text-[10.5px]"
+                  >
+                    {BUILTIN_SCENE_PROP_LIST.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="rounded bg-slate-900/80 px-1.5 py-1">
+                  <StudioColorPicker
+                    label="Color"
+                    value={
+                      selectedProp.color ?? getBuiltinScenePropMeta(selectedProp.builtinProp).defaultColor
+                    }
+                    onChange={(color) =>
+                      updateSceneProp(selectedProp.id, (prev) => ({ ...prev, color }))
+                    }
+                  />
+                </div>
+              </div>
+            ) : (
+              <label className="block space-y-0.5">
+                <span className="text-[10px] text-slate-400">Archivo .GLB</span>
+                <select
+                  value={selectedProp.assetId ?? ""}
+                  onChange={(e) =>
+                    updateSceneProp(selectedProp.id, (prev) => ({
+                      ...prev,
+                      assetId: e.target.value || undefined
+                    }))
+                  }
+                  className="studio-input py-0.5 text-[10.5px]"
+                >
+                  <option value="">(Sin asignar)</option>
+                  {glbAssets.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <div className="flex items-center justify-between gap-2 text-[10.5px]">
+              <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={selectedProp.solid ?? false}
+                  onChange={(e) =>
+                    updateSceneProp(selectedProp.id, (prev) => ({
+                      ...prev,
+                      solid: e.target.checked
+                    }))
+                  }
+                  className="accent-violet-400"
+                />
+                Sólido (colisión automática)
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={selectedProp.visible}
+                  onChange={(e) =>
+                    updateSceneProp(selectedProp.id, (prev) => ({
+                      ...prev,
+                      visible: e.target.checked
+                    }))
+                  }
+                  className="accent-violet-400"
+                />
+                Visible
+              </label>
+            </div>
+
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-400">Shader rápido</span>
+              <select
+                value={selectedProp.shaderOverride?.preset ?? "original"}
+                onChange={(e) => {
+                  const preset = e.target.value as ShaderPresetId;
+                  updateSceneProp(selectedProp.id, (prev) => ({
+                    ...prev,
+                    shaderOverride:
+                      preset === "original"
+                        ? undefined
+                        : {
+                            ...(prev.shaderOverride ?? DEFAULT_SHADER_OVERRIDE),
+                            preset
+                          }
+                  }));
+                }}
+                className="studio-input py-0.5 text-[10.5px]"
+              >
+                {PROP_SHADER_PRESETS.map((sh) => (
+                  <option key={sh.id} value={sh.id}>
+                    {sh.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         )}
       </StudioCard>

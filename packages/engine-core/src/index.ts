@@ -8,6 +8,7 @@ export * from "./vrm/ProceduralAnimator.js";
 export * from "./vrm/BoneAttachmentManager.js";
 export * from "./vrm/VrmCharacterManager.js";
 export * from "./scene/LightingAndEffects.js";
+export * from "./scene/ScenePropManager.js";
 export * from "./controllers/CharacterController.js";
 export * from "./camera/CameraDirector.js";
 export * from "./camera/TransformGizmo.js";

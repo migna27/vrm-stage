@@ -12,6 +12,7 @@ import {
   Layers,
   Lightbulb,
   MapPin,
+  Package,
   Plus,
   Search,
   Sparkles,
@@ -40,6 +41,7 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     selectedLightId,
     selectedColliderId,
     selectedTriggerId,
+    selectedPropId,
     gizmoTargetKind,
     setActiveScene,
     addScene,
@@ -50,6 +52,7 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     setSelectedLightId,
     setSelectedColliderId,
     setSelectedTriggerId,
+    setSelectedPropId,
     setGizmoTargetKind,
     setActiveTab,
     addCharacter,
@@ -63,6 +66,10 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
     updateSceneTrigger,
     duplicateSceneTrigger,
     removeSceneTrigger,
+    addSceneProp,
+    updateSceneProp,
+    duplicateSceneProp,
+    removeSceneProp,
     addCameraBookmark,
     updateCameraBookmark,
     removeCameraBookmark,
@@ -73,6 +80,7 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
   const [filter, setFilter] = useState("");
   const [scenesOpen, setScenesOpen] = useState(true);
   const [actorsOpen, setActorsOpen] = useState(true);
+  const [propsOpen, setPropsOpen] = useState(true);
   const [camerasOpen, setCamerasOpen] = useState(true);
   const [lightsOpen, setLightsOpen] = useState(true);
   const [collidersOpen, setCollidersOpen] = useState(false);
@@ -88,6 +96,12 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
       !q ||
       c.name.toLowerCase().includes(q) ||
       c.attachments.some((a) => a.name.toLowerCase().includes(q) || a.bone.toLowerCase().includes(q))
+  );
+  const filteredProps = (activeScene.props ?? []).filter(
+    (p) =>
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      (p.builtinProp ?? "").toLowerCase().includes(q)
   );
   const filteredLights = (activeScene.lighting.dynamicLights ?? []).filter(
     (l) => !q || l.name.toLowerCase().includes(q)
@@ -422,6 +436,118 @@ export const SceneHierarchyPanel: React.FC<SceneHierarchyPanelProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </div>
+
+        {/* Objetos / Props 3D */}
+        <div>
+          <div className="flex items-center justify-between px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => setPropsOpen((v) => !v)}
+              className="flex flex-1 cursor-pointer items-center gap-1 text-[10px] font-semibold tracking-wider text-slate-400 uppercase hover:text-slate-200"
+            >
+              {propsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              <span>Objetos 3D ({filteredProps.length})</span>
+            </button>
+            <button
+              type="button"
+              title="Añadir Objeto / Prop 3D (Cofre)"
+              aria-label="Añadir Objeto 3D"
+              onClick={() => {
+                addSceneProp({ builtinProp: "chest" });
+                setPropsOpen(true);
+                setActiveTab("lighting");
+              }}
+              className="cursor-pointer rounded p-0.5 text-violet-400 hover:bg-slate-800 hover:text-violet-200"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {propsOpen && (
+            <div className="mt-0.5 space-y-0.5 pl-1">
+              {filteredProps.length === 0 ? (
+                <div className="px-2 py-1 text-[10px] text-slate-500">Sin objetos 3D</div>
+              ) : (
+                filteredProps.map((prop) => {
+                  const isPropSelected =
+                    gizmoTargetKind === "prop" && selectedPropId === prop.id;
+                  return (
+                    <div
+                      key={prop.id}
+                      className={`group flex items-center justify-between gap-1 rounded px-2 py-0.5 transition ${
+                        isPropSelected
+                          ? "bg-violet-500/20 text-violet-100 ring-1 ring-violet-400/45"
+                          : "text-slate-300 hover:bg-slate-800/50"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedPropId(prop.id);
+                          setGizmoTargetKind("prop");
+                          setActiveTab("lighting");
+                        }}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                      >
+                        <Package
+                          className="h-3 w-3 shrink-0"
+                          style={{ color: prop.visible ? prop.color || "#a78bfa" : "#475569" }}
+                          aria-hidden="true"
+                        />
+                        <span className={`truncate ${!prop.visible ? "line-through opacity-50" : ""}`}>
+                          {prop.name}
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          title="Enfocar objeto (F)"
+                          onClick={() => {
+                            setSelectedPropId(prop.id);
+                            setGizmoTargetKind("prop");
+                            setTimeout(focusSelected, 10);
+                          }}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-violet-200 group-hover:inline-flex"
+                        >
+                          <Crosshair className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={prop.visible ? "Ocultar objeto" : "Mostrar objeto"}
+                          onClick={() =>
+                            updateSceneProp(prop.id, (prev) => ({
+                              ...prev,
+                              visible: !prev.visible
+                            }))
+                          }
+                          className="cursor-pointer rounded p-0.5 text-slate-500 hover:text-slate-100"
+                        >
+                          {prop.visible ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          title="Duplicar objeto (Ctrl+D)"
+                          onClick={() => duplicateSceneProp(prop.id)}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-500 hover:text-emerald-300 group-hover:inline-flex"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Eliminar objeto"
+                          onClick={() => removeSceneProp(prop.id)}
+                          className="hidden cursor-pointer rounded p-0.5 text-slate-500 hover:text-rose-300 group-hover:inline-flex"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
         </div>

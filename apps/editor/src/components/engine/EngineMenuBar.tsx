@@ -51,6 +51,7 @@ export interface EngineMenuBarProps {
   onDuplicateScene: () => void;
   onRemoveScene: () => void;
   onAddCharacter: () => void;
+  onAddProp: () => void;
   onFocusSelected: () => void;
   onToggleGizmoSpace: () => void;
   onToggleGizmoSnap: () => void;
@@ -104,6 +105,7 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
   onDuplicateScene,
   onRemoveScene,
   onAddCharacter,
+  onAddProp,
   onFocusSelected,
   onToggleGizmoSpace,
   onToggleGizmoSnap,
@@ -192,6 +194,7 @@ export const EngineMenuBar: React.FC<EngineMenuBarProps> = ({
         },
         { id: "sep1", label: "", separator: true },
         { id: "add-char", label: "Añadir personaje VRM", onSelect: onAddCharacter },
+        { id: "add-prop", label: "Añadir objeto / prop 3D", onSelect: onAddProp },
         { id: "focus", label: "Enfocar seleccionado", shortcut: "F", onSelect: onFocusSelected }
       ]
     },

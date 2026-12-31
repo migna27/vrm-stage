@@ -7,6 +7,7 @@ import {
   Crosshair,
   Lightbulb,
   MapPin,
+  Package,
   Sparkles,
   Trash2,
   User
@@ -16,6 +17,7 @@ import type {
   CharacterInstance,
   SceneCollider,
   SceneDynamicLight,
+  SceneProp,
   SceneTrigger,
   Vec3
 } from "@vrmstage/project-schema";
@@ -120,6 +122,7 @@ export interface InspectorTransformHeaderProps {
   light: SceneDynamicLight | null;
   collider: SceneCollider | null;
   trigger: SceneTrigger | null;
+  propItem: SceneProp | null;
   canDelete: boolean;
   onFocus: () => void;
   onDuplicate?: () => void;
@@ -129,6 +132,7 @@ export interface InspectorTransformHeaderProps {
   onUpdateLight: (updater: (l: SceneDynamicLight) => SceneDynamicLight) => void;
   onUpdateCollider: (updater: (c: SceneCollider) => SceneCollider) => void;
   onUpdateTrigger: (updater: (t: SceneTrigger) => SceneTrigger) => void;
+  onUpdateProp: (updater: (p: SceneProp) => SceneProp) => void;
 }
 
 export const InspectorTransformHeader: React.FC<InspectorTransformHeaderProps> = ({
@@ -138,6 +142,7 @@ export const InspectorTransformHeader: React.FC<InspectorTransformHeaderProps> =
   light,
   collider,
   trigger,
+  propItem,
   canDelete,
   onFocus,
   onDuplicate,
@@ -146,56 +151,67 @@ export const InspectorTransformHeader: React.FC<InspectorTransformHeaderProps> =
   onUpdateAttachment,
   onUpdateLight,
   onUpdateCollider,
-  onUpdateTrigger
+  onUpdateTrigger,
+  onUpdateProp
 }) => {
   const [expanded, setExpanded] = useState(true);
 
   const activeObj =
-    targetKind === "trigger"
-      ? trigger
-      : targetKind === "collider"
-        ? collider
-        : targetKind === "light"
-          ? light
-          : targetKind === "attachment"
-            ? attachment
-            : character;
+    targetKind === "prop"
+      ? propItem
+      : targetKind === "trigger"
+        ? trigger
+        : targetKind === "collider"
+          ? collider
+          : targetKind === "light"
+            ? light
+            : targetKind === "attachment"
+              ? attachment
+              : character;
 
   if (!activeObj) return null;
 
   const meta =
-    targetKind === "trigger"
+    targetKind === "prop"
       ? {
-          badge: "TRIGGER",
-          className: "bg-emerald-500/20 text-emerald-300 ring-emerald-400/40",
-          icon: <MapPin className="h-3 w-3 text-emerald-300" aria-hidden="true" />
+          badge: "PROP",
+          className: "bg-violet-500/20 text-violet-300 ring-violet-400/40",
+          icon: <Package className="h-3 w-3 text-violet-300" aria-hidden="true" />
         }
-      : targetKind === "collider"
+      : targetKind === "trigger"
         ? {
-            badge: "COLISIÓN",
-            className: "bg-cyan-500/20 text-cyan-300 ring-cyan-400/40",
-            icon: <Box className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+            badge: "TRIGGER",
+            className: "bg-emerald-500/20 text-emerald-300 ring-emerald-400/40",
+            icon: <MapPin className="h-3 w-3 text-emerald-300" aria-hidden="true" />
           }
-        : targetKind === "light"
+        : targetKind === "collider"
           ? {
-              badge: "LUZ",
-              className: "bg-amber-400/20 text-amber-200 ring-amber-400/40",
-              icon: <Lightbulb className="h-3 w-3 text-amber-300" aria-hidden="true" />
+              badge: "COLISIÓN",
+              className: "bg-cyan-500/20 text-cyan-300 ring-cyan-400/40",
+              icon: <Box className="h-3 w-3 text-cyan-300" aria-hidden="true" />
             }
-          : targetKind === "attachment"
+          : targetKind === "light"
             ? {
-                badge: "ACCESORIO",
-                className: "bg-amber-500/15 text-amber-200 ring-amber-400/35",
-                icon: <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                badge: "LUZ",
+                className: "bg-amber-400/20 text-amber-200 ring-amber-400/40",
+                icon: <Lightbulb className="h-3 w-3 text-amber-300" aria-hidden="true" />
               }
-            : {
-                badge: "AVATAR",
-                className: "bg-sky-500/20 text-sky-300 ring-sky-400/40",
-                icon: <User className="h-3 w-3 text-sky-300" aria-hidden="true" />
-              };
+            : targetKind === "attachment"
+              ? {
+                  badge: "ACCESORIO",
+                  className: "bg-amber-500/15 text-amber-200 ring-amber-400/35",
+                  icon: <Sparkles className="h-3 w-3 text-amber-300" aria-hidden="true" />
+                }
+              : {
+                  badge: "AVATAR",
+                  className: "bg-sky-500/20 text-sky-300 ring-sky-400/40",
+                  icon: <User className="h-3 w-3 text-sky-300" aria-hidden="true" />
+                };
 
   const handleNameChange = (nextName: string) => {
-    if (targetKind === "trigger" && trigger) {
+    if (targetKind === "prop" && propItem) {
+      onUpdateProp((p) => ({ ...p, name: nextName }));
+    } else if (targetKind === "trigger" && trigger) {
       onUpdateTrigger((t) => ({ ...t, name: nextName }));
     } else if (targetKind === "collider" && collider) {
       onUpdateCollider((c) => ({ ...c, name: nextName }));
@@ -367,6 +383,29 @@ export const InspectorTransformHeader: React.FC<InspectorTransformHeaderProps> =
                   <AxisNumberInput label="D" tone="sky" step={0.1} min={0.1} value={collider.size[2]} onChange={(v) => onUpdateCollider((c) => ({ ...c, size: setVec(c.size, 2, Math.max(0.1, v)) }))} />
                 </div>
               )}
+            </>
+          )}
+
+          {targetKind === "prop" && propItem && (
+            <>
+              <div className="grid grid-cols-[44px_1fr_1fr_1fr] items-center gap-1">
+                <span className="text-slate-500">Pos.</span>
+                <AxisNumberInput label="X" tone="rose" value={propItem.position[0]} onChange={(v) => onUpdateProp((p) => ({ ...p, position: setVec(p.position, 0, v) }))} />
+                <AxisNumberInput label="Y" tone="emerald" value={propItem.position[1]} onChange={(v) => onUpdateProp((p) => ({ ...p, position: setVec(p.position, 1, v) }))} />
+                <AxisNumberInput label="Z" tone="sky" value={propItem.position[2]} onChange={(v) => onUpdateProp((p) => ({ ...p, position: setVec(p.position, 2, v) }))} />
+              </div>
+              <div className="grid grid-cols-[44px_1fr_1fr_1fr] items-center gap-1">
+                <span className="text-slate-500">Rot°</span>
+                <AxisNumberInput label="X" tone="rose" step={1} value={propItem.rotationDeg[0]} onChange={(v) => onUpdateProp((p) => ({ ...p, rotationDeg: setVec(p.rotationDeg, 0, v) }))} />
+                <AxisNumberInput label="Y" tone="emerald" step={1} value={propItem.rotationDeg[1]} onChange={(v) => onUpdateProp((p) => ({ ...p, rotationDeg: setVec(p.rotationDeg, 1, v) }))} />
+                <AxisNumberInput label="Z" tone="sky" step={1} value={propItem.rotationDeg[2]} onChange={(v) => onUpdateProp((p) => ({ ...p, rotationDeg: setVec(p.rotationDeg, 2, v) }))} />
+              </div>
+              <div className="grid grid-cols-[44px_1fr_1fr_1fr] items-center gap-1">
+                <span className="text-slate-500">Esc.</span>
+                <AxisNumberInput label="X" tone="rose" step={0.05} min={0.05} value={propItem.scale[0]} onChange={(v) => onUpdateProp((p) => ({ ...p, scale: setVec(p.scale, 0, Math.max(0.05, v)) }))} />
+                <AxisNumberInput label="Y" tone="emerald" step={0.05} min={0.05} value={propItem.scale[1]} onChange={(v) => onUpdateProp((p) => ({ ...p, scale: setVec(p.scale, 1, Math.max(0.05, v)) }))} />
+                <AxisNumberInput label="Z" tone="sky" step={0.05} min={0.05} value={propItem.scale[2]} onChange={(v) => onUpdateProp((p) => ({ ...p, scale: setVec(p.scale, 2, Math.max(0.05, v)) }))} />
+              </div>
             </>
           )}
 

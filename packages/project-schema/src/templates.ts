@@ -5,6 +5,7 @@ import {
   type LightingPresetId,
   type ProjectGenre,
   type QualityPreset,
+  type SceneProp,
   type StagePresetId,
   type VRMStageProject
 } from "./types.js";
@@ -92,6 +93,7 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
         genre === "vn_3d" ? "protagonista" : genre === "rpg_3d" ? "jugador" : undefined
     },
     cameraBookmarks: [],
+    props: [] as SceneProp[],
     activeDialogueId: "main_story"
   };
 
@@ -232,6 +234,32 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
             text: "Escena inicial de tu novela visual. Edita este diálogo en el panel Diálogos."
           }
         ]
+      }
+    ];
+    baseProject.scenes[0].props = [
+      {
+        id: "prop_farol",
+        name: "Farol del Santuario",
+        kind: "builtin_prop",
+        builtinProp: "lantern",
+        visible: true,
+        position: [-2.1, 0, -1.2],
+        rotationDeg: [0, 18, 0],
+        scale: [1, 1, 1],
+        color: "#fbbf24",
+        solid: false
+      },
+      {
+        id: "prop_sakura",
+        name: "Árbol Sakura",
+        kind: "builtin_prop",
+        builtinProp: "tree_sakura",
+        visible: true,
+        position: [2.6, 0, -2.0],
+        rotationDeg: [0, -20, 0],
+        scale: [1, 1, 1],
+        color: "#f472b6",
+        solid: false
       }
     ];
     baseProject.variables = { afinidad: 0 };
@@ -384,6 +412,32 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
           { type: "notify", message: "Has encontrado al Guía." },
           { type: "set_anim", characterId: "npc_guia", animation: "wave", expression: "happy" }
         ]
+      }
+    ];
+    baseProject.scenes[0].props = [
+      {
+        id: "prop_cofre",
+        name: "Cofre del Tesoro",
+        kind: "builtin_prop",
+        builtinProp: "chest",
+        visible: true,
+        position: [2.4, 0, -0.8],
+        rotationDeg: [0, -25, 0],
+        scale: [1, 1, 1],
+        color: "#b45309",
+        solid: true
+      },
+      {
+        id: "prop_cristal",
+        name: "Cristal Rúnico",
+        kind: "builtin_prop",
+        builtinProp: "crystal",
+        visible: true,
+        position: [0.4, 0, -3.2],
+        rotationDeg: [0, 0, 0],
+        scale: [1, 1, 1],
+        color: "#38bdf8",
+        solid: true
       }
     ];
     baseProject.stateMachines = [createFsmFromPreset("friendly_npc", "npc_guia")];
