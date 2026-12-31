@@ -4,6 +4,7 @@ import {
   getBuiltinScenePropMeta,
   type AssetEntry,
   type BuiltinScenePropId,
+  type PropStateMode,
   type SceneCollider,
   type SceneProp
 } from "@vrmstage/project-schema";
@@ -42,6 +43,8 @@ export interface BuiltinPropMeshResult {
   animated?: THREE.Object3D;
   animMode?: "bob" | "spin";
   animBaseY?: number;
+  lidPivot?: THREE.Object3D;
+  glowMaterials?: THREE.MeshStandardMaterial[];
 }
 
 /**
@@ -60,6 +63,8 @@ export function createBuiltinScenePropMesh(
   let animated: THREE.Object3D | undefined;
   let animMode: "bob" | "spin" | undefined;
   let animBaseY: number | undefined;
+  let lidPivot: THREE.Object3D | undefined;
+  let glowMaterials: THREE.MeshStandardMaterial[] | undefined;
 
   const primaryMat = new THREE.MeshStandardMaterial({
     color: primaryHex,
@@ -88,14 +93,17 @@ export function createBuiltinScenePropMesh(
       base.position.set(0, 0.22, 0);
       root.add(base);
 
-      const lid = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.29, 0.29, 0.9, 12, 1, false, 0, Math.PI),
-        primaryMat
-      );
-      lid.rotation.z = Math.PI / 2;
-      lid.rotation.y = Math.PI / 2;
-      lid.position.set(0, 0.44, 0);
-      root.add(lid);
+      const innerGlowMat = new THREE.MeshStandardMaterial({
+        color: "#fbbf24",
+        emissive: "#fbbf24",
+        emissiveIntensity: 0.85,
+        roughness: 0.25,
+        metalness: 0.6
+      });
+      const treasure = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.06, 0.5), innerGlowMat);
+      treasure.position.set(0, 0.41, 0);
+      root.add(treasure);
+      glowMaterials = [innerGlowMat];
 
       const bandL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.47, 0.61), metalMat);
       bandL.position.set(-0.28, 0.24, 0);
@@ -104,13 +112,30 @@ export function createBuiltinScenePropMesh(
       bandR.position.set(0.28, 0.24, 0);
       root.add(bandR);
 
+      // Rear hinge pivot so negative X rotation opens the lid backward cleanly
+      const hinge = new THREE.Group();
+      hinge.name = "ChestLidPivot";
+      hinge.position.set(0, 0.44, -0.29);
+
+      const lid = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.29, 0.29, 0.9, 12, 1, false, 0, Math.PI),
+        primaryMat
+      );
+      lid.rotation.z = Math.PI / 2;
+      lid.rotation.y = Math.PI / 2;
+      lid.position.set(0, 0, 0.29);
+      hinge.add(lid);
+
       const trim = new THREE.Mesh(new THREE.BoxGeometry(0.93, 0.05, 0.61), metalMat);
-      trim.position.set(0, 0.44, 0);
-      root.add(trim);
+      trim.position.set(0, 0, 0.29);
+      hinge.add(trim);
 
       const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.06), metalMat);
-      clasp.position.set(0, 0.42, 0.3);
-      root.add(clasp);
+      clasp.position.set(0, -0.02, 0.59);
+      hinge.add(clasp);
+
+      root.add(hinge);
+      lidPivot = hinge;
       break;
     }
 
@@ -151,6 +176,7 @@ export function createBuiltinScenePropMesh(
       animated = cluster;
       animMode = "bob";
       animBaseY = 0.9;
+      glowMaterials = [glowMat];
       break;
     }
 
@@ -185,6 +211,7 @@ export function createBuiltinScenePropMesh(
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), stoneMat);
       finial.position.set(0, 1.64, 0);
       root.add(finial);
+      glowMaterials = [lampMat];
       break;
     }
 
@@ -300,6 +327,7 @@ export function createBuiltinScenePropMesh(
       root.add(innerGroup);
       animated = innerGroup;
       animMode = "spin";
+      glowMaterials = [vortexMat];
       break;
     }
 
@@ -347,7 +375,7 @@ export function createBuiltinScenePropMesh(
     }
   });
 
-  return { root, animated, animMode, animBaseY };
+  return { root, animated, animMode, animBaseY, lidPivot, glowMaterials };
 }
 
 interface MountedSceneProp {
@@ -357,9 +385,17 @@ interface MountedSceneProp {
   sourceSig: string;
   shaderSig: string;
   loadToken: number;
+  baseVisible: boolean;
+  authoredInitialState: PropStateMode;
+  runtimeState: PropStateMode;
   animated?: THREE.Object3D;
   animMode?: "bob" | "spin";
   animBaseY?: number;
+  lidPivot?: THREE.Object3D;
+  glowMaterials?: THREE.MeshStandardMaterial[];
+  baseEmissiveIntensities?: number[];
+  openProgress: number;
+  pulseTimer: number;
 }
 
 function disposeObjectResources(root: THREE.Object3D): void {
@@ -384,9 +420,11 @@ function disposeObjectResources(root: THREE.Object3D): void {
   for (const m of materials) m.dispose();
 }
 
+const CHEST_OPEN_ANGLE_RAD = Math.PI * 0.58;
+
 /**
  * Manages interactive 3D scene props (8 built-in stylized meshes + GLB asset props).
- * Supports per-prop shader overrides, raycasting handles, animated props, and race-safe GLB loading.
+ * Supports per-prop shader overrides, raycasting handles, animated state transitions, and race-safe GLB loading.
  */
 export class ScenePropManager {
   private readonly group = new THREE.Group();
@@ -412,6 +450,7 @@ export class ScenePropManager {
 
     for (const prop of props) {
       activeIds.add(prop.id);
+      const initialState: PropStateMode = prop.initialState ?? "default";
       let entry = this.mounted.get(prop.id);
       if (!entry) {
         const pivot = new THREE.Group();
@@ -424,12 +463,25 @@ export class ScenePropManager {
           content: null,
           sourceSig: "",
           shaderSig: "",
-          loadToken: 0
+          loadToken: 0,
+          baseVisible: prop.visible,
+          authoredInitialState: initialState,
+          runtimeState: initialState,
+          openProgress: initialState === "open" ? 1 : 0,
+          pulseTimer: 0
         };
         this.mounted.set(prop.id, entry);
+      } else if (entry.authoredInitialState !== initialState) {
+        entry.authoredInitialState = initialState;
+        entry.runtimeState = initialState;
+        entry.openProgress = initialState === "open" ? 1 : 0;
+        if (entry.lidPivot) {
+          entry.lidPivot.rotation.x = -entry.openProgress * CHEST_OPEN_ANGLE_RAD;
+        }
       }
 
-      entry.pivot.visible = prop.visible;
+      entry.baseVisible = prop.visible;
+      entry.pivot.visible = entry.runtimeState === "hidden" ? false : prop.visible;
       entry.pivot.position.set(prop.position[0], prop.position[1], prop.position[2]);
       entry.pivot.rotation.set(
         THREE.MathUtils.degToRad(prop.rotationDeg[0]),
@@ -461,6 +513,13 @@ export class ScenePropManager {
           entry.animated = built.animated;
           entry.animMode = built.animMode;
           entry.animBaseY = built.animBaseY;
+          entry.lidPivot = built.lidPivot;
+          entry.glowMaterials = built.glowMaterials;
+          entry.baseEmissiveIntensities = built.glowMaterials?.map((m) => m.emissiveIntensity);
+          entry.openProgress = entry.runtimeState === "open" ? 1 : 0;
+          if (entry.lidPivot) {
+            entry.lidPivot.rotation.x = -entry.openProgress * CHEST_OPEN_ANGLE_RAD;
+          }
           entry.pivot.add(built.root);
           this.applyShader(entry, prop);
           entry.shaderSig = shaderSig;
@@ -526,6 +585,71 @@ export class ScenePropManager {
     }
   }
 
+  setPropState(propId: string, state: PropStateMode): boolean {
+    const entry = this.mounted.get(propId);
+    if (!entry) return false;
+    entry.runtimeState = state;
+    entry.pivot.visible = state === "hidden" ? false : entry.baseVisible;
+    entry.pulseTimer = 1.0;
+    return true;
+  }
+
+  getPropState(propId: string): PropStateMode | null {
+    return this.mounted.get(propId)?.runtimeState ?? null;
+  }
+
+  exportStates(): Record<string, PropStateMode> {
+    const out: Record<string, PropStateMode> = {};
+    for (const [id, entry] of this.mounted.entries()) {
+      out[id] = entry.runtimeState;
+    }
+    return out;
+  }
+
+  importStates(states: Record<string, PropStateMode> | undefined): void {
+    this.resetStates();
+    if (!states) return;
+    for (const [id, state] of Object.entries(states)) {
+      const entry = this.mounted.get(id);
+      if (!entry) continue;
+      entry.runtimeState = state;
+      entry.pivot.visible = state === "hidden" ? false : entry.baseVisible;
+      entry.openProgress = state === "open" ? 1 : 0;
+      if (entry.lidPivot) {
+        entry.lidPivot.rotation.x = -entry.openProgress * CHEST_OPEN_ANGLE_RAD;
+      }
+    }
+  }
+
+  resetStates(): void {
+    for (const entry of this.mounted.values()) {
+      entry.runtimeState = entry.authoredInitialState;
+      entry.pivot.visible = entry.runtimeState === "hidden" ? false : entry.baseVisible;
+      entry.openProgress = entry.runtimeState === "open" ? 1 : 0;
+      entry.pulseTimer = 0;
+      if (entry.lidPivot) {
+        entry.lidPivot.rotation.x = -entry.openProgress * CHEST_OPEN_ANGLE_RAD;
+      }
+      if (entry.content) {
+        entry.content.scale.set(1, 1, 1);
+      }
+      if (entry.glowMaterials && entry.baseEmissiveIntensities) {
+        entry.glowMaterials.forEach((mat, i) => {
+          mat.emissiveIntensity = entry.baseEmissiveIntensities?.[i] ?? mat.emissiveIntensity;
+        });
+      }
+    }
+  }
+
+  getEffectiveSolidProps(authoredProps: SceneProp[]): SceneProp[] {
+    return authoredProps.map((prop) => {
+      const entry = this.mounted.get(prop.id);
+      if (!entry) return prop;
+      const effectiveVisible = entry.runtimeState === "hidden" ? false : prop.visible;
+      return effectiveVisible === prop.visible ? prop : { ...prop, visible: effectiveVisible };
+    });
+  }
+
   private applyShader(entry: MountedSceneProp, prop: SceneProp): void {
     if (!entry.content) return;
     if (prop.shaderOverride && prop.shaderOverride.preset !== "original") {
@@ -544,23 +668,65 @@ export class ScenePropManager {
     entry.animated = undefined;
     entry.animMode = undefined;
     entry.animBaseY = undefined;
+    entry.lidPivot = undefined;
+    entry.glowMaterials = undefined;
+    entry.baseEmissiveIntensities = undefined;
   }
 
-  update(elapsedSec: number): void {
+  update(elapsedSec: number, dt = 1 / 60): void {
+    const safeDt = Math.max(0.001, Math.min(0.25, dt));
+    const lerpAlpha = Math.min(1, safeDt * 8);
+
     for (const entry of this.mounted.values()) {
-      if (!entry.pivot.visible || !entry.animated) continue;
-      if (entry.animMode === "bob") {
-        const baseY = entry.animBaseY ?? entry.animated.position.y;
-        entry.animated.position.y = baseY + Math.sin(elapsedSec * 2.2) * 0.08;
-        entry.animated.rotation.y = elapsedSec * 0.65;
-      } else if (entry.animMode === "spin") {
-        entry.animated.rotation.z = elapsedSec * 0.85;
+      if (!entry.pivot.visible) continue;
+
+      if (entry.lidPivot) {
+        const targetOpen = entry.runtimeState === "open" ? 1 : 0;
+        entry.openProgress = THREE.MathUtils.lerp(entry.openProgress, targetOpen, lerpAlpha);
+        if (Math.abs(entry.openProgress - targetOpen) < 0.002) {
+          entry.openProgress = targetOpen;
+        }
+        entry.lidPivot.rotation.x = -entry.openProgress * CHEST_OPEN_ANGLE_RAD;
+      }
+
+      if (entry.animated) {
+        const speedMult = entry.runtimeState === "activated" ? 2.1 : 1.0;
+        if (entry.animMode === "bob") {
+          const baseY = entry.animBaseY ?? entry.animated.position.y;
+          entry.animated.position.y = baseY + Math.sin(elapsedSec * 2.2 * speedMult) * 0.08;
+          entry.animated.rotation.y = elapsedSec * 0.65 * speedMult;
+        } else if (entry.animMode === "spin") {
+          entry.animated.rotation.z = elapsedSec * 0.85 * speedMult;
+        }
+      }
+
+      if (entry.glowMaterials && entry.baseEmissiveIntensities) {
+        const isActivated = entry.runtimeState === "activated";
+        for (let i = 0; i < entry.glowMaterials.length; i++) {
+          const base = entry.baseEmissiveIntensities[i] ?? 0.8;
+          entry.glowMaterials[i].emissiveIntensity = isActivated
+            ? base * (1.7 + 0.45 * Math.sin(elapsedSec * 5))
+            : base;
+        }
+      }
+
+      if (entry.pulseTimer > 0 && entry.content) {
+        entry.pulseTimer = Math.max(0, entry.pulseTimer - safeDt * 2.4);
+        const s = 1 + Math.sin(entry.pulseTimer * Math.PI) * 0.08;
+        entry.content.scale.set(s, s, s);
+        if (entry.pulseTimer === 0) {
+          entry.content.scale.set(1, 1, 1);
+        }
       }
     }
   }
 
   getPropObject(propId: string): THREE.Object3D | null {
     return this.mounted.get(propId)?.pivot ?? null;
+  }
+
+  getLidPivot(propId: string): THREE.Object3D | null {
+    return this.mounted.get(propId)?.lidPivot ?? null;
   }
 
   getPickableHandles(): THREE.Object3D[] {

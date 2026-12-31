@@ -208,7 +208,7 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.events.on("inventoryChanged", (inv) => setRuntimeInventory(inv)),
       engine.events.on("nearbyTriggerChanged", (nearby) => setNearbyTrigger(nearby)),
       engine.events.on("gameNotification", (notif) => {
-        setNotifications((prev) => [...prev.slice(-2), notif]);
+        setNotifications((prev) => [...prev.slice(-3), notif]);
         setTimeout(() => {
           setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
         }, 3200);

@@ -6,6 +6,7 @@ import {
   EyeOff,
   Layers,
   Lightbulb,
+  Link2,
   Music,
   Package,
   Plus,
@@ -19,9 +20,13 @@ import {
   DEFAULT_SCENE_AUDIO,
   DEFAULT_SHADER_OVERRIDE,
   getBuiltinScenePropMeta,
+  getDefaultInteractionPresetForProp,
+  PROP_INTERACTION_PRESET_LIST,
   type BgmPresetId,
   type BuiltinScenePropId,
   type LightingPresetId,
+  type PropInteractionPresetId,
+  type PropStateMode,
   type SceneCollider,
   type SceneParticlePreset,
   type SfxPresetId,
@@ -92,11 +97,14 @@ export const LightingPhysicsPanel: React.FC = () => {
     selectedPropId,
     gizmoTargetKind,
     setSelectedPropId,
+    setSelectedTriggerId,
     setGizmoTargetKind,
+    setActiveTab,
     addSceneProp,
     updateSceneProp,
     duplicateSceneProp,
     removeSceneProp,
+    linkPropToTrigger,
     updateActiveScene,
     applyLightingPreset,
     updateLighting,
@@ -466,6 +474,96 @@ export const LightingPhysicsPanel: React.FC = () => {
                 ))}
               </select>
             </label>
+
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-400">Estado inicial al jugar</span>
+              <select
+                aria-label="Estado inicial del objeto 3D"
+                value={selectedProp.initialState ?? "default"}
+                onChange={(e) =>
+                  updateSceneProp(selectedProp.id, (prev) => ({
+                    ...prev,
+                    initialState: e.target.value as PropStateMode
+                  }))
+                }
+                className="studio-input py-0.5 text-[10.5px]"
+              >
+                <option value="default">Normal / Cerrado</option>
+                <option value="open">Abierto (Cofre)</option>
+                <option value="activated">Activado (Brillo / Giro)</option>
+                <option value="hidden">Oculto (Recogido)</option>
+              </select>
+            </label>
+
+            {/* Linked Triggers (Props ↔ Triggers) */}
+            {(() => {
+              const linkedTriggers = (scene.triggers ?? []).filter(
+                (t) => t.linkedPropId === selectedProp.id
+              );
+              const defaultPreset = getDefaultInteractionPresetForProp(selectedProp);
+              const defaultMeta =
+                PROP_INTERACTION_PRESET_LIST.find((p) => p.id === defaultPreset) ??
+                PROP_INTERACTION_PRESET_LIST[0];
+              return (
+                <div className="space-y-1.5 border-t border-violet-500/20 pt-2">
+                  <div className="flex items-center justify-between text-[10px] font-semibold text-violet-200">
+                    <span className="flex items-center gap-1">
+                      <Link2 className="h-3 w-3 text-emerald-400" />
+                      Interacción RPG ({linkedTriggers.length})
+                    </span>
+                  </div>
+
+                  {linkedTriggers.length > 0 && (
+                    <div className="space-y-1">
+                      {linkedTriggers.map((tr) => (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTriggerId(tr.id);
+                            setGizmoTargetKind("trigger");
+                            setActiveTab("gameplay");
+                          }}
+                          className="flex w-full cursor-pointer items-center justify-between gap-1 rounded border border-emerald-500/35 bg-emerald-950/30 px-2 py-1 text-left text-[10px] text-emerald-200 transition hover:border-emerald-400/70 hover:bg-emerald-950/50"
+                        >
+                          <span className="truncate font-medium">{tr.name}</span>
+                          <span className="shrink-0 font-mono text-[9px] text-emerald-300/80">
+                            Editar →
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => linkPropToTrigger(selectedProp.id, defaultPreset)}
+                    className="flex w-full cursor-pointer items-center justify-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
+                  >
+                    <Plus className="h-3 w-3" />
+                    Vincular: {defaultMeta.label}
+                  </button>
+
+                  <select
+                    aria-label="Añadir otro preset de interacción"
+                    value=""
+                    onChange={(e) => {
+                      const preset = e.target.value as PropInteractionPresetId;
+                      if (!preset) return;
+                      linkPropToTrigger(selectedProp.id, preset);
+                    }}
+                    className="studio-input py-0.5 text-[10px]"
+                  >
+                    <option value="">+ Otra interacción (5 presets)...</option>
+                    {PROP_INTERACTION_PRESET_LIST.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })()}
           </div>
         )}
       </StudioCard>

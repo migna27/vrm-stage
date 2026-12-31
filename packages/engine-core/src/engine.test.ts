@@ -1165,4 +1165,162 @@ describe("@vrmstage/engine-core", () => {
     expect(manager.getPropCount()).toBe(0);
     shaders.dispose();
   });
+
+  it("animates ScenePropManager states, drops hidden colliders, and supports export/import/reset", () => {
+    const props = [
+      {
+        id: "p_chest",
+        name: "Cofre",
+        kind: "builtin_prop" as const,
+        builtinProp: "chest" as const,
+        visible: true,
+        position: [0, 0, 0] as [number, number, number],
+        rotationDeg: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+        solid: true
+      },
+      {
+        id: "p_crystal",
+        name: "Cristal",
+        kind: "builtin_prop" as const,
+        builtinProp: "crystal" as const,
+        visible: true,
+        position: [2, 0, 0] as [number, number, number],
+        rotationDeg: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+        solid: true
+      },
+      {
+        id: "p_crate",
+        name: "Caja",
+        kind: "builtin_prop" as const,
+        builtinProp: "crate" as const,
+        visible: true,
+        position: [-2, 0, 0] as [number, number, number],
+        rotationDeg: [0, 0, 0] as [number, number, number],
+        scale: [1, 1, 1] as [number, number, number],
+        solid: true
+      }
+    ];
+
+    const scene = new THREE.Scene();
+    const shaders = new ShaderRegistry();
+    const manager = new ScenePropManager(scene, shaders);
+    manager.syncProps(props, []);
+
+    const lid = manager.getLidPivot("p_chest");
+    expect(lid).not.toBeNull();
+    expect(lid!.rotation.x).toBeCloseTo(0, 4);
+
+    // Open chest animates lidPivot negatively around X
+    expect(manager.setPropState("p_chest", "open")).toBe(true);
+    for (let i = 0; i < 30; i++) {
+      manager.update(i * 0.05, 0.05);
+    }
+    expect(lid!.rotation.x).toBeLessThan(-1.5);
+
+    // Activate crystal & hide crate (drops crate from pickables & solid colliders)
+    expect(manager.setPropState("p_crystal", "activated")).toBe(true);
+    expect(manager.setPropState("p_crate", "hidden")).toBe(true);
+    expect(manager.getPickableHandles()).toHaveLength(2);
+    expect(buildSolidPropColliders(manager.getEffectiveSolidProps(props))).toHaveLength(2);
+
+    const exported = manager.exportStates();
+    expect(exported).toEqual({
+      p_chest: "open",
+      p_crystal: "activated",
+      p_crate: "hidden"
+    });
+
+    // Reset restores authored initial state ("default") and brings crate back
+    manager.resetStates();
+    expect(manager.getPropState("p_chest")).toBe("default");
+    expect(manager.getPropState("p_crate")).toBe("default");
+    expect(lid!.rotation.x).toBeCloseTo(0, 4);
+    expect(manager.getPickableHandles()).toHaveLength(3);
+    expect(buildSolidPropColliders(manager.getEffectiveSolidProps(props))).toHaveLength(3);
+
+    // Import restores saved states immediately
+    manager.importStates(exported);
+    expect(manager.getPropState("p_chest")).toBe("open");
+    expect(manager.getPropState("p_crate")).toBe("hidden");
+    expect(lid!.rotation.x).toBeLessThan(-1.5);
+    expect(manager.getPickableHandles()).toHaveLength(2);
+
+    manager.dispose();
+    shaders.dispose();
+  });
+
+  it("executes set_prop_state and quick_save trigger actions, emits item notification kinds, and keeps linkedPropId", () => {
+    const notifications: { msg: string; kind: string }[] = [];
+    const propCalls: string[] = [];
+    const saveCalls: string[] = [];
+    const nearbySeen: { triggerId: string; linkedPropId?: string; position?: [number, number, number] }[] = [];
+
+    const sys = new QuestEventSystem({
+      onVariablesChanged: vi.fn(),
+      onQuestsChanged: vi.fn(),
+      onNearbyTriggerChanged: (near) => {
+        if (near) {
+          nearbySeen.push({
+            triggerId: near.triggerId,
+            linkedPropId: near.linkedPropId,
+            position: near.position
+          });
+        }
+      },
+      onNotify: (msg, kind) => notifications.push({ msg, kind }),
+      onStartDialogue: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSetLight: vi.fn(),
+      onSetParticles: vi.fn(),
+      onSetAnim: vi.fn(),
+      onSetFsmState: vi.fn(),
+      onSetPropState: (propId, state) => propCalls.push(`${propId}:${state}`),
+      onQuickSave: (slotId) => saveCalls.push(slotId)
+    });
+
+    const proj = createSampleProject();
+    proj.items = [
+      { id: "llave_antigua", name: "Llave Antigua", description: "Llave", kind: "key" }
+    ];
+    sys.resetRuntime(proj);
+
+    const triggers = [
+      {
+        id: "t_chest",
+        name: "Cofre",
+        enabled: true,
+        once: true,
+        kind: "interact" as const,
+        position: [1, 0, 0] as [number, number, number],
+        radius: 2.0,
+        promptLabel: "Abrir Cofre",
+        linkedPropId: "prop_cofre",
+        actions: [
+          { type: "set_prop_state" as const, propId: "prop_cofre", state: "open" as const },
+          { type: "give_item" as const, itemId: "llave_antigua", quantity: 1 },
+          { type: "remove_item" as const, itemId: "llave_antigua", quantity: 1 },
+          { type: "quick_save" as const, slotId: "slot_2" }
+        ]
+      }
+    ];
+
+    const playerObj = new THREE.Group();
+    playerObj.position.set(1.2, 0, 0);
+    const playerRt = { id: "jugador", container: playerObj } as unknown as LoadedCharacterRuntime;
+
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(nearbySeen[0]).toEqual({
+      triggerId: "t_chest",
+      linkedPropId: "prop_cofre",
+      position: [1, 0, 0]
+    });
+
+    expect(sys.interactWithNearbyTrigger(triggers)).toBe(true);
+    expect(propCalls).toEqual(["prop_cofre:open"]);
+    expect(saveCalls).toEqual(["slot_2"]);
+    expect(notifications.some((n) => n.kind === "item" && n.msg.includes("+1 Llave Antigua"))).toBe(true);
+    expect(notifications.some((n) => n.kind === "item" && n.msg.includes("-1 Llave Antigua"))).toBe(true);
+  });
 });

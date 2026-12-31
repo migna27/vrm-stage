@@ -7,6 +7,7 @@ import type {
   GameVariableValue,
   ItemDefinition,
   LightingPresetId,
+  PropStateMode,
   QuestDefinition,
   SceneParticlePreset,
   SceneTrigger,
@@ -68,7 +69,7 @@ export interface QuestEventCallbacks {
   onQuestsChanged: (quests: QuestDefinition[]) => void;
   onInventoryChanged?: (inventory: Record<string, number>) => void;
   onNearbyTriggerChanged?: (nearby: NearbyTriggerInfo | null) => void;
-  onNotify: (message: string, kind: "info" | "quest" | "event") => void;
+  onNotify: (message: string, kind: "info" | "quest" | "event" | "item") => void;
   onStartDialogue: (dialogueId: string, startNodeId?: string) => void;
   onPlayCinematic: (cinematicId: string) => void;
   onSetLight: (preset: LightingPresetId) => void;
@@ -77,6 +78,8 @@ export interface QuestEventCallbacks {
   onSetFsmState: (characterId: string, stateId: string) => void;
   onPlaySfx?: (sfx: SfxPresetId) => void;
   onSetBgm?: (bgm: BgmPresetId) => void;
+  onSetPropState?: (propId: string, state: PropStateMode) => void;
+  onQuickSave?: (slotId: string) => void;
   onChangeScene?: (sceneId: string, fade?: ScreenFadeMode, startDialogueId?: string) => void;
   onQuestCompleted?: (questId: string) => void;
 }
@@ -283,7 +286,7 @@ export class QuestEventSystem {
     this.inventory[itemId] = next;
     this.callbacks.onInventoryChanged?.(this.getInventory());
     if (notify) {
-      this.callbacks.onNotify(`+${next - current || qty} ${def?.name ?? itemId}`, "info");
+      this.callbacks.onNotify(`+${next - current || qty} ${def?.name ?? itemId}`, "item");
     }
     this.evaluateBoundObjectives();
   }
@@ -301,7 +304,7 @@ export class QuestEventSystem {
     this.callbacks.onInventoryChanged?.(this.getInventory());
     if (notify) {
       const def = this.itemDefs.find((i) => i.id === itemId);
-      this.callbacks.onNotify(`-${qty} ${def?.name ?? itemId}`, "info");
+      this.callbacks.onNotify(`-${qty} ${def?.name ?? itemId}`, "item");
     }
     this.evaluateBoundObjectives();
     return true;
@@ -481,7 +484,9 @@ export class QuestEventSystem {
             triggerId: tr.id,
             name: tr.name,
             promptLabel: tr.promptLabel?.trim() || tr.name,
-            distance: Number(dist.toFixed(2))
+            distance: Number(dist.toFixed(2)),
+            linkedPropId: tr.linkedPropId,
+            position: [tr.position[0], tr.position[1], tr.position[2]]
           };
         }
       }
@@ -491,7 +496,8 @@ export class QuestEventSystem {
     const changed =
       prev?.triggerId !== closest?.triggerId ||
       prev?.promptLabel !== closest?.promptLabel ||
-      prev?.name !== closest?.name;
+      prev?.name !== closest?.name ||
+      prev?.linkedPropId !== closest?.linkedPropId;
     this.activeNearbyTrigger = closest;
     if (changed) {
       this.callbacks.onNearbyTriggerChanged?.(closest ? { ...closest } : null);
@@ -591,7 +597,7 @@ export class QuestEventSystem {
           this.giveItem(action.itemId, action.quantity ?? 1, true);
           break;
         case "remove_item":
-          this.removeItem(action.itemId, action.quantity ?? 1, false);
+          this.removeItem(action.itemId, action.quantity ?? 1, true);
           break;
         case "start_quest":
           this.startQuest(action.questId);
@@ -625,6 +631,12 @@ export class QuestEventSystem {
           break;
         case "set_bgm":
           this.callbacks.onSetBgm?.(action.bgm);
+          break;
+        case "set_prop_state":
+          this.callbacks.onSetPropState?.(action.propId, action.state);
+          break;
+        case "quick_save":
+          this.callbacks.onQuickSave?.(action.slotId || "slot_1");
           break;
         case "change_scene":
           this.callbacks.onChangeScene?.(action.sceneId, action.fade, action.startDialogueId);

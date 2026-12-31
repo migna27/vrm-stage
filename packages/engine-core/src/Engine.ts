@@ -8,7 +8,7 @@ import {
   type SceneDefinition,
   type VRMStageProject
 } from "@vrmstage/project-schema";
-import { EngineEventBus, type RenderStats } from "./EventBus.js";
+import { EngineEventBus, type NearbyTriggerInfo, type RenderStats } from "./EventBus.js";
 import { ShaderRegistry } from "./shaders/ShaderRegistry.js";
 import { SimplePhysicsWorld, type IPhysicsWorld } from "./physics/PhysicsWorld.js";
 import { VrmCharacterManager } from "./vrm/VrmCharacterManager.js";
@@ -86,6 +86,8 @@ export class VRMStageEngine {
   private fpsFrames = 0;
   private fpsAccum = 0;
   private windScratch = new THREE.Vector3();
+  private projScratch = new THREE.Vector3();
+  private lastProjectedNearby: { triggerId: string; x: number; y: number; visible: boolean } | null = null;
   private disposed = false;
   private onCinematicCompleteCallback: (() => void) | null = null;
   private notifCounter = 1;
@@ -212,7 +214,23 @@ export class VRMStageEngine {
       onVariablesChanged: (vars) => this.events.emit("variablesChanged", vars),
       onQuestsChanged: (quests) => this.events.emit("questsChanged", quests),
       onInventoryChanged: (inventory) => this.events.emit("inventoryChanged", inventory),
-      onNearbyTriggerChanged: (nearby) => this.events.emit("nearbyTriggerChanged", nearby),
+      onNearbyTriggerChanged: (nearby) => {
+        if (!nearby) {
+          this.lastProjectedNearby = null;
+          this.events.emit("nearbyTriggerChanged", null);
+          return;
+        }
+        const projected = this.projectNearbyTrigger(nearby);
+        if (projected.screenPos) {
+          this.lastProjectedNearby = {
+            triggerId: projected.triggerId,
+            x: projected.screenPos.x,
+            y: projected.screenPos.y,
+            visible: projected.screenPos.visible
+          };
+        }
+        this.events.emit("nearbyTriggerChanged", projected);
+      },
       onNotify: (message, kind) =>
         this.events.emit("gameNotification", {
           id: `notif_${this.notifCounter++}`,
@@ -237,6 +255,14 @@ export class VRMStageEngine {
       onSetFsmState: (characterId, stateId) => this.aiManager.forceState(characterId, stateId),
       onPlaySfx: (sfx) => this.audio.playSfx(sfx),
       onSetBgm: (bgm) => this.audio.playBgmPreset(bgm),
+      onSetPropState: (propId, state) => {
+        if (this.props.setPropState(propId, state)) {
+          this.refreshPhysicsColliders();
+        }
+      },
+      onQuickSave: (slotId) => {
+        this.captureSaveSnapshot(slotId || "slot_1");
+      },
       onChangeScene: (sceneId, fade, startDialogueId) => {
         this.switchScene(sceneId, { fade, startDialogueId });
       },
@@ -463,18 +489,13 @@ export class VRMStageEngine {
     if (!scene) return;
 
     const sceneProps = scene.props ?? [];
-    const propColliders = buildSolidPropColliders(sceneProps);
-    this.physics.configure(
-      propColliders.length > 0
-        ? { ...scene.physics, colliders: [...scene.physics.colliders, ...propColliders] }
-        : scene.physics
-    );
+    this.props.syncProps(sceneProps, project.assets);
+    this.refreshPhysicsColliders();
     this.lightingAndEffects.syncColliderHelpers(
       scene.physics.colliders,
       this.showColliderHelpers
     );
     this.lightingAndEffects.syncTriggerHelpers(scene.triggers ?? [], this.showTriggerHelpers);
-    this.props.syncProps(sceneProps, project.assets);
     this.characters.syncCharacters(scene.characters, project.assets);
     this.lightingAndEffects.setStagePreset(scene.stagePreset ?? "cyber_plaza");
     this.lightingAndEffects.applyLighting(scene.lighting);
@@ -500,6 +521,49 @@ export class VRMStageEngine {
     if (!this.gizmo.isDragging()) {
       this.refreshGizmoAttachment();
     }
+  }
+
+  private refreshPhysicsColliders(): void {
+    const scene = this.activeScene;
+    if (!scene) return;
+    const effectiveProps = this.props.getEffectiveSolidProps(scene.props ?? []);
+    const propColliders = buildSolidPropColliders(effectiveProps);
+    this.physics.configure(
+      propColliders.length > 0
+        ? { ...scene.physics, colliders: [...scene.physics.colliders, ...propColliders] }
+        : scene.physics
+    );
+  }
+
+  private projectNearbyTrigger(info: NearbyTriggerInfo): NearbyTriggerInfo {
+    const v = this.projScratch;
+    let hasWorldPos = false;
+    if (info.linkedPropId) {
+      const propObj = this.props.getPropObject(info.linkedPropId);
+      if (propObj) {
+        propObj.getWorldPosition(v);
+        hasWorldPos = true;
+      }
+    }
+    if (!hasWorldPos && info.position) {
+      v.set(info.position[0], info.position[1], info.position[2]);
+      hasWorldPos = true;
+    }
+    if (!hasWorldPos) return info;
+
+    v.y += 1.45;
+    v.project(this.cameraDirector.camera);
+    const visible = v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1.05 && Math.abs(v.y) <= 1.05;
+    const x = Math.min(0.9, Math.max(0.1, v.x * 0.5 + 0.5));
+    const y = Math.min(0.84, Math.max(0.14, -v.y * 0.5 + 0.5));
+    return {
+      ...info,
+      screenPos: {
+        x: Number(x.toFixed(4)),
+        y: Number(y.toFixed(4)),
+        visible
+      }
+    };
   }
 
   setShowColliderHelpers(visible: boolean): void {
@@ -761,6 +825,9 @@ export class VRMStageEngine {
     if (!this.project) return;
     this.characters.resetCharactersToConfig();
     this.controller.resetBodies();
+    this.props.resetStates();
+    this.refreshPhysicsColliders();
+    this.lastProjectedNearby = null;
     this.questEvents.resetRuntime(this.project);
     this.aiManager.resetStates();
   }
@@ -918,6 +985,7 @@ export class VRMStageEngine {
       variables,
       quests,
       inventory,
+      propStates: this.props.exportStates(),
       characterStates
     };
     return this.saves.save(slotId, snapshot);
@@ -928,6 +996,8 @@ export class VRMStageEngine {
     if (this.activeScene?.id !== save.sceneId) {
       this.switchScene(save.sceneId, { fade: "fade_black" });
     }
+    this.props.importStates(save.propStates);
+    this.refreshPhysicsColliders();
     this.questEvents.importState({
       variables: save.variables,
       quests: save.quests,
@@ -1092,8 +1162,34 @@ export class VRMStageEngine {
       this.audio.getVoiceAmplitude()
     );
     this.lightingAndEffects.update(dt, wind);
-    this.props.update(this.elapsedSec);
+    this.props.update(this.elapsedSec, dt);
     this.cameraDirector.update(dt);
+
+    if (!dialogueActive) {
+      const activeNearby = this.questEvents.getActiveNearbyTrigger();
+      if (activeNearby) {
+        const projected = this.projectNearbyTrigger(activeNearby);
+        const sp = projected.screenPos;
+        const prev = this.lastProjectedNearby;
+        if (
+          sp &&
+          (!prev ||
+            prev.triggerId !== projected.triggerId ||
+            prev.visible !== sp.visible ||
+            Math.abs(prev.x - sp.x) >= 0.005 ||
+            Math.abs(prev.y - sp.y) >= 0.005)
+        ) {
+          this.lastProjectedNearby = {
+            triggerId: projected.triggerId,
+            x: sp.x,
+            y: sp.y,
+            visible: sp.visible
+          };
+          this.events.emit("nearbyTriggerChanged", projected);
+        }
+      }
+    }
+
     this.lightingAndEffects.render();
   };
 

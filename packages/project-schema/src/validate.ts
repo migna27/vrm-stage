@@ -39,6 +39,9 @@ export function validateProject(project: unknown): ValidationIssue[] {
   const cinematicIds = new Set((p.cinematics ?? []).map((c) => c.id));
   const questIds = new Set((p.quests ?? []).map((q) => q.id));
   const itemIds = new Set((p.items ?? []).map((i) => i.id));
+  const allPropIds = new Set(
+    (p.scenes ?? []).flatMap((s) => (s.props ?? []).map((pr) => pr.id))
+  );
 
   const validateActions = (actions: GameAction[] | undefined, basePath: string) => {
     for (const action of actions ?? []) {
@@ -85,10 +88,18 @@ export function validateProject(project: unknown): ValidationIssue[] {
           message: `La acción ${action.type} referencia un ítem inexistente: '${action.itemId}'.`
         });
       }
+      if (action.type === "set_prop_state" && !allPropIds.has(action.propId)) {
+        issues.push({
+          path: basePath,
+          severity: "warning",
+          message: `La acción set_prop_state referencia un objeto 3D inexistente: '${action.propId}'.`
+        });
+      }
     }
   };
 
   for (const scene of p.scenes ?? []) {
+    const scenePropIds = new Set((scene.props ?? []).map((pr) => pr.id));
     if (scene.environmentAssetId && !assetIds.has(scene.environmentAssetId)) {
       issues.push({
         path: `$.scenes.${scene.id}.environmentAssetId`,
@@ -122,6 +133,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
           path: `$.scenes.${scene.id}.triggers.${tr.id}.radius`,
           severity: "warning",
           message: `El trigger '${tr.name}' tiene un radio inválido (debe ser > 0).`
+        });
+      }
+      if (tr.linkedPropId && !scenePropIds.has(tr.linkedPropId)) {
+        issues.push({
+          path: `$.scenes.${scene.id}.triggers.${tr.id}.linkedPropId`,
+          severity: "warning",
+          message: `El trigger '${tr.name}' apunta a un prop 3D inexistente en la escena: '${tr.linkedPropId}'.`
         });
       }
       validateActions(tr.actions, `$.scenes.${scene.id}.triggers.${tr.id}.actions`);

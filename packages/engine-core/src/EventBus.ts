@@ -27,7 +27,7 @@ export interface EnvironmentStats {
 export interface GameNotification {
   id: string;
   message: string;
-  kind: "info" | "quest" | "event";
+  kind: "info" | "quest" | "event" | "item";
 }
 
 export interface FsmStateChangeEvent {
@@ -53,6 +53,9 @@ export interface NearbyTriggerInfo {
   name: string;
   promptLabel: string;
   distance: number;
+  linkedPropId?: string;
+  position?: [number, number, number];
+  screenPos?: { x: number; y: number; visible: boolean };
 }
 
 export interface RenderStats {

@@ -360,6 +360,46 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
           { type: "complete_objective", questId: "quest_inicio", objectiveId: "obj_hablar_guia" },
           { type: "start_dialogue", dialogueId: "main_story" }
         ]
+      },
+      {
+        id: "trig_cofre",
+        name: "Abrir Cofre del Tesoro",
+        enabled: true,
+        once: true,
+        kind: "interact",
+        position: [2.4, 0, -0.8],
+        radius: 1.85,
+        promptLabel: "Abrir Cofre del Tesoro",
+        color: "#f59e0b",
+        linkedPropId: "prop_cofre",
+        actions: [
+          { type: "set_prop_state", propId: "prop_cofre", state: "open" },
+          { type: "play_sfx", sfx: "quest_complete" },
+          { type: "give_item", itemId: "llave_antigua", quantity: 1 },
+          { type: "set_var", variable: "oro", op: "add", value: 25 },
+          { type: "complete_objective", questId: "quest_inicio", objectiveId: "obj_abrir_cofre" },
+          { type: "notify", message: "¡Encontraste una Llave Antigua y 25 de Oro!" }
+        ]
+      },
+      {
+        id: "trig_cristal",
+        name: "Cristal de Curación y Guardado",
+        enabled: true,
+        once: false,
+        kind: "interact",
+        position: [0.4, 0, -3.2],
+        radius: 2.0,
+        promptLabel: "Curar y Guardar (Cristal Rúnico)",
+        color: "#38bdf8",
+        linkedPropId: "prop_cristal",
+        actions: [
+          { type: "set_prop_state", propId: "prop_cristal", state: "activated" },
+          { type: "set_var", variable: "hp", op: "set", value: 100 },
+          { type: "set_var", variable: "mp", op: "set", value: 40 },
+          { type: "play_sfx", sfx: "magic_sparkle" },
+          { type: "quick_save", slotId: "slot_1" },
+          { type: "notify", message: "HP/MP restaurados y partida guardada (Ranura 1)." }
+        ]
       }
     ];
     baseProject.quests = [
@@ -373,6 +413,11 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
           {
             id: "obj_hablar_guia",
             label: "Hablar con el Guía",
+            completed: false
+          },
+          {
+            id: "obj_abrir_cofre",
+            label: "Abrir el Cofre del Tesoro",
             completed: false
           }
         ]

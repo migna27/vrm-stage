@@ -15,7 +15,7 @@
 - **Escenas, Iluminación y Editor 3D**:
   - Espacio de trabajo estilo **Game Engine** acoplable y redimensionable: barra de menús y herramientas, **Jerarquía de Escena**, **Viewport 3D** con HUD GPU, **Inspector**, **Consola / Timeline / Recursos / Atajos** y **Tutorial guiado adaptativo** (`F1`).
   - 4 escenarios base estilizados (*Plaza Cyber*, *Jardín Torii*, *Estudio Foto*, *Grilla Mínima*), cielo procedural, iluminación de 3 puntos, luces dinámicas, *Bloom*, rejilla 3D y colisionadores wireframe.
-  - **Objetos / Props 3D de escena**: 8 props estilizados integrados (*Cofre*, *Cristal*, *Portal*, *Farol*, *Árbol Sakura*, *Mesa*, *Pilar*, *Caja*) y colocación de modelos `.glb` propios con gizmo 3D, raycasting, shaders rápidos y colisión sólida automática.
+  - **Objetos / Props 3D de escena**: 8 props estilizados integrados (*Cofre*, *Cristal*, *Portal*, *Farol*, *Árbol Sakura*, *Mesa*, *Pilar*, *Caja*) y colocación de modelos `.glb` propios con gizmo 3D, raycasting, shaders rápidos, colisión sólida automática y **estados animados** (`normal`, `abierto`, `activado`, `oculto`) persistidos en el guardado.
   - **Selección directa 3D (raycasting)**, **Inspector de Transformada fijo** (`Posición / Rotación / Escala / Radio`), **ViewCube de ejes 3D**, **marcadores de cámara por escena** y **gizmos de precisión** para personajes, accesorios, props, luces dinámicas, colisionadores y triggers (`Q/W/E/R`, `X` Local/Global, `G` Snap, `F` Enfocar, `Ctrl+D` Duplicar, FOV y velocidad de cámara).
   - **Multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) y **paleta de comandos** (`Ctrl+K`).
 - **Narrativa, Cinemáticas y Audio**:
@@ -25,8 +25,8 @@
   - **Timeline visual multipista de cinemáticas** (`Cámara`, `Animación`, `Diálogo`, `FX/Luz`, `Otros`), **“Jugar desde aquí”** (escena actual o nodo de diálogo) y grabación a `.webm`.
   - Audio WebAudio con 4 pistas BGM procedurales, pistas importadas, 7 SFX y *voice blips* (`@bgm`, `@sfx`).
 - **Lógica de Juego, RPG e IA**:
-  - Variables tipadas, misiones con objetivos auto-completables, reglas de eventos y *Quest Tracker HUD*.
-  - **Triggers / Zonas 3D** interactuables (`[E]` o al entrar), **base de ítems RPG**, inventario/mochila y **HUD de estadísticas** (`HP/MP/Oro/Nivel`) tanto en editor como en el player exportado (`@give_item`, `@remove_item`, `@if item:<id>`).
+  - Variables tipadas, misiones con objetivos auto-completables, **barra de progreso de misiones**, reglas de eventos y *Quest Tracker HUD*.
+  - **Props ↔ Triggers interactivos en 1 clic** (cofres abribles, cristales de curación/guardado rápido, portales y objetos recogibles) con **marcador flotante 3D `[E]`**, **pop-ups de ítems**, **base de ítems RPG**, inventario/mochila y **HUD de estadísticas** (`HP/MP/Oro/Nivel`) tanto en editor como en el player exportado (`@give_item`, `@remove_item`, `@if item:<id>`).
   - **FSM** pre-hechas (5 plantillas) con grafo visual en vivo y **redes neuronales** (MLP integrado + soporte `.onnx` vía `onnxruntime-web`).
 - **Exportación de Juegos**:
   - **Ajustes del Juego y Temas UI**: portada personalizada (título, subtítulo, autor, imagen de portada), 4 temas visuales (`Cristal Nocturno`, `Novela Sakura`, `Crónica RPG`, `Cyber Neón`), disposición de diálogo, opacidad y velocidad de texto, además de menú de **Opciones** integrado en el player (volúmenes BGM/SFX, velocidad, pantalla completa y volver al título).

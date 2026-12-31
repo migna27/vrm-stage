@@ -2,10 +2,12 @@ import { create } from "zustand";
 import {
   createNewProject,
   createSampleProject,
+  createTriggerForProp,
   DEFAULT_SCENE_AUDIO,
   DEFAULT_SHADER_OVERRIDE,
   DEFAULT_SPRING_PHYSICS,
   getBuiltinScenePropMeta,
+  getDefaultInteractionPresetForProp,
   LIGHTING_PRESETS,
   resolveGameUiConfig,
   type AssetEntry,
@@ -28,6 +30,7 @@ import {
   type PhysicsWorldConfig,
   type PostFxConfig,
   type ProjectMeta,
+  type PropInteractionPresetId,
   type QuestDefinition,
   type RenderSettings,
   type SceneAudioConfig,
@@ -248,6 +251,7 @@ export interface EditorStore {
   updateSceneProp: (propId: string, updater: (prop: SceneProp) => SceneProp) => void;
   duplicateSceneProp: (propId: string) => void;
   removeSceneProp: (propId: string) => void;
+  linkPropToTrigger: (propId: string, preset?: PropInteractionPresetId) => string | null;
   addCameraBookmark: (name: string, shot: CameraShot) => void;
   updateCameraBookmark: (
     bookmarkId: string,
@@ -1048,10 +1052,26 @@ export const useProjectStore = create<EditorStore>((set) => ({
       commitProjectChange(
         state,
         "Editar objeto 3D",
-        updateSceneHelper(state.project, (s) => ({
-          ...s,
-          props: (s.props ?? []).map((p) => (p.id === propId ? updater(p) : p))
-        }))
+        updateSceneHelper(state.project, (s) => {
+          const prevProp = (s.props ?? []).find((p) => p.id === propId);
+          if (!prevProp) return s;
+          const nextProp = updater(prevProp);
+          const posChanged =
+            nextProp.position[0] !== prevProp.position[0] ||
+            nextProp.position[1] !== prevProp.position[1] ||
+            nextProp.position[2] !== prevProp.position[2];
+          return {
+            ...s,
+            props: (s.props ?? []).map((p) => (p.id === propId ? nextProp : p)),
+            triggers: posChanged
+              ? (s.triggers ?? []).map((t) =>
+                  t.linkedPropId === propId
+                    ? { ...t, position: [...nextProp.position] as [number, number, number] }
+                    : t
+                )
+              : s.triggers
+          };
+        })
       )
     ),
 
@@ -1097,7 +1117,10 @@ export const useProjectStore = create<EditorStore>((set) => ({
         "Eliminar objeto 3D",
         updateSceneHelper(state.project, (s) => ({
           ...s,
-          props: nextProps
+          props: nextProps,
+          triggers: (s.triggers ?? []).map((t) =>
+            t.linkedPropId === propId ? { ...t, linkedPropId: undefined } : t
+          )
         })),
         {
           selectedPropId: nextSelected,
@@ -1106,6 +1129,36 @@ export const useProjectStore = create<EditorStore>((set) => ({
         }
       );
     }),
+
+  linkPropToTrigger: (propId, preset) => {
+    let createdTriggerId: string | null = null;
+    set((state) => {
+      const scene = state.project.scenes.find((s) => s.id === state.project.activeSceneId);
+      const prop = scene?.props?.find((p) => p.id === propId);
+      if (!scene || !prop) return state;
+      const resolvedPreset = preset ?? getDefaultInteractionPresetForProp(prop);
+      const otherScene = state.project.scenes.find((s) => s.id !== scene.id);
+      const trigger = createTriggerForProp(prop, resolvedPreset, {
+        firstItemId: state.project.items?.[0]?.id,
+        targetSceneId: otherScene?.id ?? scene.id,
+        firstDialogueId: state.project.dialogues[0]?.id
+      });
+      createdTriggerId = trigger.id;
+      return commitProjectChange(
+        state,
+        "Vincular trigger a prop 3D",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          triggers: [...(s.triggers ?? []), trigger]
+        })),
+        {
+          selectedTriggerId: trigger.id,
+          statusMessage: `Interacción vinculada: ${trigger.name}`
+        }
+      );
+    });
+    return createdTriggerId;
+  },
 
   addCameraBookmark: (name, shot) =>
     set((state) => {

@@ -7,6 +7,8 @@ import {
   type GameUiThemePreset,
   type NeuralBehaviorConfig,
   type ProjectGenre,
+  type SceneProp,
+  type SceneTrigger,
   type StateMachineDefinition,
   type TinyMlpPresetId,
   type TinyMlpWeights,
@@ -574,4 +576,167 @@ export const BUILTIN_SCENE_PROP_LIST: BuiltinScenePropMeta[] = [
 
 export function getBuiltinScenePropMeta(id: BuiltinScenePropId | undefined): BuiltinScenePropMeta {
   return BUILTIN_SCENE_PROP_LIST.find((item) => item.id === id) ?? BUILTIN_SCENE_PROP_LIST[0];
+}
+
+export type PropInteractionPresetId =
+  | "open_chest"
+  | "heal_save_crystal"
+  | "pickup_item"
+  | "portal_scene"
+  | "talk_inspect";
+
+export const PROP_INTERACTION_PRESET_LIST: {
+  id: PropInteractionPresetId;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "open_chest",
+    label: "Cofre con Tesoro",
+    description: "Abre el cofre, otorga ítem + oro y suena fanfarria"
+  },
+  {
+    id: "heal_save_crystal",
+    label: "Cristal Curar y Guardar",
+    description: "Activa el cristal, restaura HP/MP y guarda en Ranura 1"
+  },
+  {
+    id: "pickup_item",
+    label: "Recoger Objeto",
+    description: "Oculta el objeto al recogerlo y lo añade a la mochila"
+  },
+  {
+    id: "portal_scene",
+    label: "Portal entre Escenas",
+    description: "Cambia de escena con fundido al acercarte"
+  },
+  {
+    id: "talk_inspect",
+    label: "Examinar / Diálogo",
+    description: "Inicia un diálogo al interactuar con [E]"
+  }
+];
+
+export function getDefaultInteractionPresetForProp(prop: SceneProp): PropInteractionPresetId {
+  switch (prop.builtinProp) {
+    case "chest":
+      return "open_chest";
+    case "crystal":
+      return "heal_save_crystal";
+    case "portal":
+      return "portal_scene";
+    case "crate":
+      return "pickup_item";
+    default:
+      return "talk_inspect";
+  }
+}
+
+export function createTriggerForProp(
+  prop: SceneProp,
+  preset: PropInteractionPresetId,
+  ctx?: {
+    triggerId?: string;
+    firstItemId?: string;
+    targetSceneId?: string;
+    firstDialogueId?: string;
+  }
+): SceneTrigger {
+  const id = ctx?.triggerId ?? `trig_${prop.id}_${Date.now().toString(36).slice(-4)}`;
+  const position: Vec3 = [prop.position[0], prop.position[1], prop.position[2]];
+
+  switch (preset) {
+    case "open_chest":
+      return {
+        id,
+        name: `Abrir ${prop.name}`,
+        enabled: true,
+        once: true,
+        kind: "interact",
+        position,
+        radius: 1.85,
+        promptLabel: `Abrir ${prop.name}`,
+        color: "#f59e0b",
+        linkedPropId: prop.id,
+        actions: [
+          { type: "set_prop_state", propId: prop.id, state: "open" },
+          { type: "play_sfx", sfx: "quest_complete" },
+          { type: "give_item", itemId: ctx?.firstItemId ?? "pocion_vida", quantity: 1 },
+          { type: "set_var", variable: "oro", op: "add", value: 25 },
+          { type: "notify", message: `¡Abriste ${prop.name}! +25 Oro` }
+        ]
+      };
+    case "heal_save_crystal":
+      return {
+        id,
+        name: `Activar ${prop.name}`,
+        enabled: true,
+        once: false,
+        kind: "interact",
+        position,
+        radius: 2.0,
+        promptLabel: `Curar y Guardar (${prop.name})`,
+        color: "#38bdf8",
+        linkedPropId: prop.id,
+        actions: [
+          { type: "set_prop_state", propId: prop.id, state: "activated" },
+          { type: "set_var", variable: "hp", op: "set", value: 100 },
+          { type: "set_var", variable: "mp", op: "set", value: 40 },
+          { type: "play_sfx", sfx: "magic_sparkle" },
+          { type: "quick_save", slotId: "slot_1" },
+          { type: "notify", message: "HP/MP restaurados y partida guardada (Ranura 1)." }
+        ]
+      };
+    case "pickup_item":
+      return {
+        id,
+        name: `Recoger ${prop.name}`,
+        enabled: true,
+        once: true,
+        kind: "interact",
+        position,
+        radius: 1.7,
+        promptLabel: `Recoger ${prop.name}`,
+        color: "#10b981",
+        linkedPropId: prop.id,
+        actions: [
+          { type: "set_prop_state", propId: prop.id, state: "hidden" },
+          { type: "play_sfx", sfx: "chime" },
+          { type: "give_item", itemId: ctx?.firstItemId ?? "llave_antigua", quantity: 1 }
+        ]
+      };
+    case "portal_scene":
+      return {
+        id,
+        name: `Portal ${prop.name}`,
+        enabled: true,
+        once: false,
+        kind: "enter",
+        position,
+        radius: 1.6,
+        promptLabel: `Cruzar ${prop.name}`,
+        color: "#a855f7",
+        linkedPropId: prop.id,
+        actions: [
+          { type: "set_prop_state", propId: prop.id, state: "activated" },
+          { type: "play_sfx", sfx: "whoosh" },
+          { type: "change_scene", sceneId: ctx?.targetSceneId ?? "scene_main", fade: "fade_black" }
+        ]
+      };
+    case "talk_inspect":
+    default:
+      return {
+        id,
+        name: `Examinar ${prop.name}`,
+        enabled: true,
+        once: false,
+        kind: "interact",
+        position,
+        radius: 1.85,
+        promptLabel: `Examinar ${prop.name}`,
+        color: "#f472b6",
+        linkedPropId: prop.id,
+        actions: [{ type: "start_dialogue", dialogueId: ctx?.firstDialogueId ?? "main_story" }]
+      };
+  }
 }

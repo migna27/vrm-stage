@@ -201,7 +201,7 @@ export const PlayerApp: React.FC = () => {
       engine.events.on("inventoryChanged", (nextInv) => setInventory(nextInv)),
       engine.events.on("nearbyTriggerChanged", (nextNearby) => setNearbyTrigger(nextNearby)),
       engine.events.on("gameNotification", (notif) => {
-        setNotifications((prev) => [...prev.slice(-2), notif]);
+        setNotifications((prev) => [...prev.slice(-3), notif]);
         setTimeout(() => {
           setNotifications((prev) => prev.filter((item) => item.id !== notif.id));
         }, 3200);
@@ -694,18 +694,46 @@ export const PlayerApp: React.FC = () => {
       )}
 
       {started && nearbyTrigger && !dialogue.active && (
-        <div className="pointer-events-auto absolute inset-x-0 bottom-20 z-20 flex justify-center px-4 sm:bottom-8">
-          <button
-            type="button"
-            onClick={() => engineRef.current?.interactWithNearbyTrigger()}
-            className="flex cursor-pointer items-center gap-2.5 rounded-full border border-amber-400/65 bg-slate-950/88 px-4 py-2 text-xs font-semibold text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-950/75"
+        nearbyTrigger.screenPos?.visible ? (
+          <div
+            className="pointer-events-auto absolute z-20"
+            style={{
+              left: `${nearbyTrigger.screenPos.x * 100}%`,
+              top: `${nearbyTrigger.screenPos.y * 100}%`,
+              transform: "translate(-50%, -100%)"
+            }}
           >
-            <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 shadow">
-              E
-            </kbd>
-            <span>{nearbyTrigger.promptLabel}</span>
-          </button>
-        </div>
+            <div className="relative flex flex-col items-center">
+              <button
+                type="button"
+                onClick={() => engineRef.current?.interactWithNearbyTrigger()}
+                className="flex cursor-pointer items-center gap-2 rounded-full border border-amber-400/75 bg-slate-950/90 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-105 hover:border-amber-300 hover:bg-amber-950/80"
+              >
+                <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-slate-950 shadow">
+                  E
+                </kbd>
+                <span>{nearbyTrigger.promptLabel}</span>
+              </button>
+              <span
+                aria-hidden="true"
+                className="h-0 w-0 border-x-[6px] border-t-[6px] border-x-transparent border-t-amber-400/75"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="pointer-events-auto absolute inset-x-0 bottom-20 z-20 flex justify-center px-4 sm:bottom-8">
+            <button
+              type="button"
+              onClick={() => engineRef.current?.interactWithNearbyTrigger()}
+              className="flex cursor-pointer items-center gap-2.5 rounded-full border border-amber-400/65 bg-slate-950/88 px-4 py-2 text-xs font-semibold text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-950/75"
+            >
+              <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 shadow">
+                E
+              </kbd>
+              <span>{nearbyTrigger.promptLabel}</span>
+            </button>
+          </div>
+        )
       )}
 
       {started && mode === "third_person" && touchControlsVisible && (
@@ -790,20 +818,65 @@ export const PlayerApp: React.FC = () => {
       )}
 
       {started && trackedQuests.length > 0 && (
-        <div className="pointer-events-none absolute right-4 top-4 z-20 w-60 space-y-2 rounded-xl border border-amber-400/35 bg-slate-950/80 p-2.5 text-[11px] backdrop-blur-md">
-          <div className="font-semibold text-amber-300">Misiones</div>
-          {trackedQuests.map((q) => (
-            <div key={q.id} className="space-y-1">
-              <div className={q.status === "completed" ? "font-medium text-emerald-300 line-through" : "font-medium text-slate-100"}>
-                {q.title}
-              </div>
-              {q.objectives.map((obj) => (
-                <div key={obj.id} className={`text-[10px] ${obj.completed ? "text-emerald-300/80 line-through" : "text-slate-300"}`}>
-                  {obj.completed ? "✓" : "○"} {obj.label}
+        <div className="pointer-events-none absolute right-4 top-4 z-20 w-60 space-y-2 rounded-xl border border-amber-400/35 bg-slate-950/82 p-2.5 text-[11px] shadow-lg backdrop-blur-md">
+          <div className="flex items-center justify-between font-semibold text-amber-300">
+            <span>Misiones</span>
+            <span className="font-mono text-[9.5px] text-amber-200/80">
+              {trackedQuests.filter((q) => q.status === "completed").length}/{trackedQuests.length}
+            </span>
+          </div>
+          {trackedQuests.map((q) => {
+            const total = q.objectives.length;
+            const done = q.objectives.filter((o) => o.completed).length;
+            const pct = total > 0 ? Math.round((done / total) * 100) : q.status === "completed" ? 100 : 0;
+            const firstOpenIdx = q.objectives.findIndex((o) => !o.completed);
+            return (
+              <div
+                key={q.id}
+                className={`space-y-1 rounded-lg bg-slate-900/55 p-1.5 ${
+                  q.status === "completed" ? "opacity-75" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 font-medium text-slate-100">
+                  <span className={`truncate ${q.status === "completed" ? "text-emerald-300 line-through" : ""}`}>
+                    {q.title}
+                  </span>
+                  <span
+                    className={`shrink-0 font-mono text-[9px] font-bold ${
+                      q.status === "completed" ? "text-emerald-400" : "text-amber-300"
+                    }`}
+                  >
+                    {q.status === "completed" ? "LISTO" : `${done}/${total}`}
+                  </span>
                 </div>
-              ))}
-            </div>
-          ))}
+                <div className="h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      q.status === "completed" ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                {q.objectives.map((obj, idx) => (
+                  <div
+                    key={obj.id}
+                    className={`flex items-center gap-1.5 text-[10px] ${
+                      obj.completed
+                        ? "text-emerald-300/75 line-through"
+                        : idx === firstOpenIdx
+                          ? "font-medium text-slate-100"
+                          : "text-slate-400"
+                    }`}
+                  >
+                    <span className="shrink-0">
+                      {obj.completed ? "✓" : idx === firstOpenIdx ? "●" : "○"}
+                    </span>
+                    <span>{obj.label}</span>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -812,13 +885,16 @@ export const PlayerApp: React.FC = () => {
           {notifications.map((n) => (
             <div
               key={n.id}
-              className={`rounded-full border px-4 py-1 text-xs font-semibold shadow-lg backdrop-blur-md ${
-                n.kind === "quest"
-                  ? "border-amber-400/50 bg-amber-950/85 text-amber-200"
-                  : "border-fuchsia-400/50 bg-fuchsia-950/85 text-fuchsia-200"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1 text-xs font-semibold shadow-lg backdrop-blur-md ${
+                n.kind === "item"
+                  ? "border-emerald-400/60 bg-emerald-950/90 text-emerald-100"
+                  : n.kind === "quest"
+                    ? "border-amber-400/50 bg-amber-950/85 text-amber-200"
+                    : "border-fuchsia-400/50 bg-fuchsia-950/85 text-fuchsia-200"
               }`}
             >
-              {n.message}
+              {n.kind === "item" && <span aria-hidden="true">◆</span>}
+              <span>{n.message}</span>
             </div>
           ))}
         </div>

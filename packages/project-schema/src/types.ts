@@ -435,6 +435,8 @@ export interface ItemDefinition {
 
 export type SceneTriggerKind = "interact" | "enter";
 
+export type PropStateMode = "default" | "open" | "activated" | "hidden";
+
 export interface SceneTrigger {
   id: string;
   name: string;
@@ -445,6 +447,7 @@ export interface SceneTrigger {
   radius: number;
   promptLabel?: string;
   color?: string;
+  linkedPropId?: string;
   actions: GameAction[];
 }
 
@@ -463,6 +466,8 @@ export type GameAction =
   | { type: "set_fsm_state"; characterId: string; stateId: string }
   | { type: "play_sfx"; sfx: SfxPresetId }
   | { type: "set_bgm"; bgm: BgmPresetId }
+  | { type: "set_prop_state"; propId: string; state: PropStateMode }
+  | { type: "quick_save"; slotId?: string }
   | { type: "change_scene"; sceneId: string; fade?: ScreenFadeMode; startDialogueId?: string }
   | { type: "notify"; message: string };
 
@@ -685,6 +690,7 @@ export interface SaveSlotData {
   variables: Record<string, GameVariableValue>;
   quests: QuestDefinition[];
   inventory?: Record<string, number>;
+  propStates?: Record<string, PropStateMode>;
   characterStates: SaveSlotCharacterState[];
 }
 
@@ -725,6 +731,7 @@ export interface SceneProp {
   color?: string;
   solid?: boolean;
   colliderSize?: Vec3;
+  initialState?: PropStateMode;
   shaderOverride?: ShaderOverrideConfig;
 }
 

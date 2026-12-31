@@ -5,7 +5,10 @@ import { validateProject } from "./validate.js";
 import {
   BUILTIN_SCENE_PROP_LIST,
   createFsmFromPreset,
+  createTriggerForProp,
+  getDefaultInteractionPresetForProp,
   getTextSpeedTiming,
+  PROP_INTERACTION_PRESET_LIST,
   resolveGameUiConfig
 } from "./presets.js";
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
@@ -351,8 +354,17 @@ Hana [happy]: "¡Escucha la música!"
     expect(rpg.stateMachines?.length).toBe(1);
     expect(rpg.items?.length).toBe(2);
     expect(rpg.startingInventory?.pocion_vida).toBe(2);
-    expect(rpg.scenes[0].triggers?.length).toBe(1);
+    expect(rpg.quests?.[0].objectives).toHaveLength(2);
+    expect(rpg.scenes[0].triggers?.length).toBe(3);
     expect(rpg.scenes[0].triggers?.[0].kind).toBe("interact");
+    expect(rpg.scenes[0].triggers?.[1]).toMatchObject({
+      id: "trig_cofre",
+      linkedPropId: "prop_cofre"
+    });
+    expect(rpg.scenes[0].triggers?.[2]).toMatchObject({
+      id: "trig_cristal",
+      linkedPropId: "prop_cristal"
+    });
   });
 
   it("round-trips RPG item DSL directives and @if item:<id> conditions", () => {
@@ -514,6 +526,75 @@ Guía [sad]: "Necesitas la llave."
     ).toBe(true);
     expect(
       issues.some((i) => i.severity === "warning" && i.path === "$.scenes.scene_main.props.prop_bad_glb.scale")
+    ).toBe(true);
+  });
+
+  it("builds valid triggers from all 5 prop interaction presets and warns on broken linkedPropId/set_prop_state", () => {
+    expect(PROP_INTERACTION_PRESET_LIST).toHaveLength(5);
+
+    const chestProp = {
+      id: "p_chest",
+      name: "Cofre Real",
+      kind: "builtin_prop" as const,
+      builtinProp: "chest" as const,
+      visible: true,
+      position: [1, 0, -2] as [number, number, number],
+      rotationDeg: [0, 0, 0] as [number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+      solid: true
+    };
+    expect(getDefaultInteractionPresetForProp(chestProp)).toBe("open_chest");
+    expect(getDefaultInteractionPresetForProp({ ...chestProp, builtinProp: "crystal" })).toBe(
+      "heal_save_crystal"
+    );
+    expect(getDefaultInteractionPresetForProp({ ...chestProp, builtinProp: "portal" })).toBe(
+      "portal_scene"
+    );
+    expect(getDefaultInteractionPresetForProp({ ...chestProp, builtinProp: "crate" })).toBe(
+      "pickup_item"
+    );
+    expect(getDefaultInteractionPresetForProp({ ...chestProp, builtinProp: "table" })).toBe(
+      "talk_inspect"
+    );
+
+    const proj = createNewProject({ title: "Prop Links", genre: "rpg_3d" });
+    proj.scenes[0].props?.push(chestProp);
+    for (const meta of PROP_INTERACTION_PRESET_LIST) {
+      const trig = createTriggerForProp(chestProp, meta.id, {
+        firstItemId: "pocion_vida",
+        targetSceneId: "scene_main",
+        firstDialogueId: "main_story"
+      });
+      expect(trig.linkedPropId).toBe("p_chest");
+      expect(trig.position).toEqual([1, 0, -2]);
+      proj.scenes[0].triggers?.push(trig);
+    }
+    expect(validateProject(proj).filter((i) => i.severity === "error")).toHaveLength(0);
+
+    proj.scenes[0].triggers?.push({
+      id: "trig_broken_link",
+      name: "Link Roto",
+      enabled: true,
+      kind: "interact",
+      position: [0, 0, 0],
+      radius: 1.5,
+      linkedPropId: "missing_prop_link",
+      actions: [{ type: "set_prop_state", propId: "missing_prop_action", state: "open" }]
+    });
+    const issues = validateProject(proj);
+    expect(
+      issues.some(
+        (i) =>
+          i.severity === "warning" &&
+          i.path === "$.scenes.scene_main.triggers.trig_broken_link.linkedPropId"
+      )
+    ).toBe(true);
+    expect(
+      issues.some(
+        (i) =>
+          i.severity === "warning" &&
+          i.message.includes("missing_prop_action")
+      )
     ).toBe(true);
   });
 });

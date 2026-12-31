@@ -29,6 +29,7 @@ import {
   type GameVariableValue,
   type ItemKind,
   type LightingPresetId,
+  type PropStateMode,
   type SceneTriggerKind,
   type TinyMlpPresetId
 } from "@vrmstage/project-schema";
@@ -123,6 +124,7 @@ export const GameplayAiPanel: React.FC = () => {
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const characters = activeScene?.characters ?? [];
   const triggers = activeScene?.triggers ?? [];
+  const sceneProps = activeScene?.props ?? [];
   const items = project.items ?? [];
   const startingInventory = project.startingInventory ?? {};
   const targetCharId =
@@ -558,6 +560,40 @@ export const GameplayAiPanel: React.FC = () => {
                       </div>
 
                       <div className="space-y-1 border-t border-slate-800/80 pt-1.5">
+                        <label className="block space-y-0.5 text-[9.5px] text-slate-400">
+                          <span>Prop 3D vinculado</span>
+                          <select
+                            className="studio-input text-[10px]"
+                            value={tr.linkedPropId ?? ""}
+                            onChange={(e) => {
+                              const nextPropId = e.target.value || undefined;
+                              const linked = nextPropId
+                                ? sceneProps.find((p) => p.id === nextPropId)
+                                : undefined;
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                linkedPropId: nextPropId,
+                                ...(linked
+                                  ? {
+                                      position: [
+                                        linked.position[0],
+                                        linked.position[1],
+                                        linked.position[2]
+                                      ] as [number, number, number]
+                                    }
+                                  : {})
+                              }));
+                            }}
+                          >
+                            <option value="">(Sin prop vinculado)</option>
+                            {sceneProps.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
                         <select
                           className="studio-input text-[10px]"
                           value={firstAct?.type ?? "notify"}
@@ -580,6 +616,17 @@ export const GameplayAiPanel: React.FC = () => {
                                 type,
                                 itemId: items[0]?.id ?? "pocion_vida",
                                 quantity: 1
+                              };
+                            } else if (type === "set_prop_state") {
+                              nextAction = {
+                                type,
+                                propId: tr.linkedPropId ?? sceneProps[0]?.id ?? "",
+                                state: "open"
+                              };
+                            } else if (type === "quick_save") {
+                              nextAction = {
+                                type,
+                                slotId: "slot_1"
                               };
                             } else if (type === "change_scene") {
                               nextAction = {
@@ -616,6 +663,8 @@ export const GameplayAiPanel: React.FC = () => {
                           }}
                         >
                           <option value="start_dialogue">Iniciar Diálogo</option>
+                          <option value="set_prop_state">Cambiar Estado de Prop 3D</option>
+                          <option value="quick_save">Guardado Rápido (Ranura)</option>
                           <option value="give_item">Dar Ítem RPG</option>
                           <option value="remove_item">Quitar Ítem RPG</option>
                           <option value="change_scene">Cambiar Escena</option>
@@ -625,6 +674,68 @@ export const GameplayAiPanel: React.FC = () => {
                           <option value="notify">Mostrar Notificación</option>
                         </select>
 
+                        {firstAct?.type === "set_prop_state" && (
+                          <div className="grid grid-cols-[1fr_92px] gap-1">
+                            <select
+                              className="studio-input text-[10px]"
+                              value={firstAct.propId}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, propId: e.target.value },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            >
+                              <option value="">(Elegir prop)</option>
+                              {sceneProps.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              className="studio-input text-[10px]"
+                              value={firstAct.state}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [
+                                    { ...firstAct, state: e.target.value as PropStateMode },
+                                    ...prev.actions.slice(1)
+                                  ]
+                                }))
+                              }
+                            >
+                              <option value="default">Normal</option>
+                              <option value="open">Abierto</option>
+                              <option value="activated">Activado</option>
+                              <option value="hidden">Oculto</option>
+                            </select>
+                          </div>
+                        )}
+                        {firstAct?.type === "quick_save" && (
+                          <select
+                            className="studio-input text-[10px]"
+                            value={firstAct.slotId ?? "slot_1"}
+                            onChange={(e) =>
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                actions: [
+                                  { type: "quick_save", slotId: e.target.value },
+                                  ...prev.actions.slice(1)
+                                ]
+                              }))
+                            }
+                          >
+                            <option value="slot_1">Ranura 1</option>
+                            <option value="slot_2">Ranura 2</option>
+                            <option value="slot_3">Ranura 3</option>
+                            <option value="slot_4">Ranura 4</option>
+                          </select>
+                        )}
                         {firstAct?.type === "start_dialogue" && (
                           <select
                             className="studio-input text-[10px]"
@@ -769,6 +880,90 @@ export const GameplayAiPanel: React.FC = () => {
                             />
                           </div>
                         )}
+
+                        {/* Chained extra actions summary & quick append */}
+                        <div className="flex flex-wrap items-center gap-1 pt-1">
+                          {tr.actions.slice(1).map((act, idx) => {
+                            const label =
+                              act.type === "give_item"
+                                ? `+Ítem ${act.itemId}`
+                                : act.type === "remove_item"
+                                  ? `-Ítem ${act.itemId}`
+                                  : act.type === "set_var"
+                                    ? `${act.variable} ${act.op} ${String(act.value)}`
+                                    : act.type === "play_sfx"
+                                      ? `SFX: ${act.sfx}`
+                                      : act.type === "set_prop_state"
+                                        ? `Prop → ${act.state}`
+                                        : act.type === "quick_save"
+                                          ? `Guardar ${act.slotId ?? "slot_1"}`
+                                          : act.type === "complete_objective"
+                                            ? `Objetivo`
+                                            : act.type === "notify"
+                                              ? `Aviso`
+                                              : act.type;
+                            return (
+                              <span
+                                key={`${act.type}_${idx}`}
+                                className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/90 px-1.5 py-0.5 text-[9px] text-slate-300"
+                              >
+                                <span className="max-w-[110px] truncate">{label}</span>
+                                <button
+                                  type="button"
+                                  title="Quitar acción encadenada"
+                                  onClick={() =>
+                                    updateSceneTrigger(tr.id, (prev) => ({
+                                      ...prev,
+                                      actions: prev.actions.filter((_, i) => i !== idx + 1)
+                                    }))
+                                  }
+                                  className="cursor-pointer text-slate-500 hover:text-rose-400"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                          <select
+                            aria-label="Encadenar acción extra"
+                            value=""
+                            onChange={(e) => {
+                              const kind = e.target.value;
+                              if (!kind) return;
+                              let extra: GameAction | null = null;
+                              if (kind === "set_prop_state") {
+                                extra = {
+                                  type: "set_prop_state",
+                                  propId: tr.linkedPropId ?? sceneProps[0]?.id ?? "",
+                                  state: "open"
+                                };
+                              } else if (kind === "give_item") {
+                                extra = {
+                                  type: "give_item",
+                                  itemId: items[0]?.id ?? "pocion_vida",
+                                  quantity: 1
+                                };
+                              } else if (kind === "play_sfx") {
+                                extra = { type: "play_sfx", sfx: "chime" };
+                              } else if (kind === "notify") {
+                                extra = { type: "notify", message: "¡Hecho!" };
+                              }
+                              if (extra) {
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  actions: [...prev.actions, extra!]
+                                }));
+                              }
+                            }}
+                            className="cursor-pointer rounded border border-dashed border-slate-700 bg-slate-950/80 px-1 py-0.5 text-[9px] text-slate-400 outline-none hover:border-emerald-400/50 hover:text-emerald-200"
+                          >
+                            <option value="">+ Acción</option>
+                            <option value="set_prop_state">Estado Prop</option>
+                            <option value="give_item">Dar Ítem</option>
+                            <option value="play_sfx">SFX</option>
+                            <option value="notify">Notificar</option>
+                          </select>
+                        </div>
                       </div>
                     </div>
                   );
