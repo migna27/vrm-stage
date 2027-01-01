@@ -430,7 +430,36 @@ export interface ItemDefinition {
   icon?: string;
   stackable?: boolean;
   maxStack?: number;
+  atkBonus?: number;
+  defBonus?: number;
   statEffects?: VariableMutation[];
+}
+
+export interface BattleSkillDefinition {
+  id: string;
+  name: string;
+  mpCost: number;
+  power: number;
+  kind: "damage" | "heal";
+  description?: string;
+}
+
+export interface BattleEncounterDefinition {
+  id: string;
+  name: string;
+  enemyCharacterId?: string;
+  enemyName: string;
+  enemyMaxHp: number;
+  enemyAtk: number;
+  enemyDef: number;
+  canFlee?: boolean;
+  rewardExp: number;
+  rewardGold: number;
+  rewardItemId?: string;
+  rewardItemQty?: number;
+  skills?: BattleSkillDefinition[];
+  onVictoryActions?: GameAction[];
+  onDefeatActions?: GameAction[];
 }
 
 export type SceneTriggerKind = "interact" | "enter";
@@ -461,6 +490,7 @@ export type GameAction =
   | { type: "complete_objective"; questId: string; objectiveId: string }
   | { type: "complete_quest"; questId: string }
   | { type: "start_dialogue"; dialogueId: string; startNodeId?: string }
+  | { type: "start_battle"; encounterId: string }
   | { type: "play_cinematic"; cinematicId: string }
   | { type: "set_light"; lightPreset: LightingPresetId }
   | { type: "set_particles"; sceneParticles: SceneParticlePreset }
@@ -674,6 +704,11 @@ export type DialogueNode =
     }
   | {
       id: string;
+      type: "battle";
+      encounterId: string;
+    }
+  | {
+      id: string;
       type: "scene";
       sceneId: string;
       fade?: ScreenFadeMode;
@@ -700,6 +735,7 @@ export interface SaveSlotData {
   variables: Record<string, GameVariableValue>;
   quests: QuestDefinition[];
   inventory?: Record<string, number>;
+  equippedItems?: string[];
   propStates?: Record<string, PropStateMode>;
   characterStates: SaveSlotCharacterState[];
 }
@@ -792,6 +828,8 @@ export interface VRMStageProject {
   events?: GameEventRule[];
   items?: ItemDefinition[];
   startingInventory?: Record<string, number>;
+  startingEquippedItems?: string[];
+  battles?: BattleEncounterDefinition[];
   stateMachines?: StateMachineDefinition[];
   neuralBehaviors?: NeuralBehaviorConfig[];
   gameUi?: GameUiConfig;

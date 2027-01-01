@@ -12,6 +12,7 @@ import type {
 } from "@vrmstage/project-schema";
 import {
   VRMStageEngine,
+  type BattleStateSnapshot,
   type CameraAxisView,
   type DialogueDisplayState,
   type EnvironmentStats,
@@ -45,6 +46,8 @@ export interface EngineContextValue {
   runtimeVars: Record<string, GameVariableValue>;
   runtimeQuests: QuestDefinition[];
   runtimeInventory: Record<string, number>;
+  runtimeEquipped: string[];
+  battleState: BattleStateSnapshot | null;
   nearbyTrigger: NearbyTriggerInfo | null;
   notifications: GameNotification[];
   fsmStates: Record<string, FsmStateChangeEvent>;
@@ -79,6 +82,14 @@ export interface EngineContextValue {
   triggerEvent: (eventId: string) => boolean;
   interactWithNearbyTrigger: () => boolean;
   useInventoryItem: (itemId: string) => boolean;
+  toggleEquipItem: (itemId: string) => boolean;
+  startBattle: (encounterId: string) => boolean;
+  battleAttack: () => void;
+  battleUseSkill: (skillId: string) => void;
+  battleDefend: () => void;
+  battleUseItem: (itemId: string) => void;
+  battleFlee: () => void;
+  closeBattle: () => void;
   forceFsmState: (charId: string, stateId: string) => void;
   syncResetCamera: (project: VRMStageProject) => void;
   toggleAudioMute: () => void;
@@ -156,6 +167,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [runtimeVars, setRuntimeVars] = useState<Record<string, GameVariableValue>>({});
   const [runtimeQuests, setRuntimeQuests] = useState<QuestDefinition[]>([]);
   const [runtimeInventory, setRuntimeInventory] = useState<Record<string, number>>({});
+  const [runtimeEquipped, setRuntimeEquipped] = useState<string[]>([]);
+  const [battleState, setBattleState] = useState<BattleStateSnapshot | null>(null);
   const [nearbyTrigger, setNearbyTrigger] = useState<NearbyTriggerInfo | null>(null);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [audioMuted, setAudioMuted] = useState(false);
@@ -206,6 +219,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       engine.events.on("variablesChanged", (vars) => setRuntimeVars(vars)),
       engine.events.on("questsChanged", (quests) => setRuntimeQuests(quests)),
       engine.events.on("inventoryChanged", (inv) => setRuntimeInventory(inv)),
+      engine.events.on("equippedItemsChanged", (eq) => setRuntimeEquipped(eq)),
+      engine.events.on("battleState", (bs) => setBattleState(bs)),
       engine.events.on("nearbyTriggerChanged", (nearby) => setNearbyTrigger(nearby)),
       engine.events.on("gameNotification", (notif) => {
         setNotifications((prev) => [...prev.slice(-3), notif]);
@@ -646,6 +661,38 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return engineRef.current?.useInventoryItem(itemId) ?? false;
   }, []);
 
+  const toggleEquipItem = useCallback((itemId: string) => {
+    return engineRef.current?.toggleEquipItem(itemId) ?? false;
+  }, []);
+
+  const startBattle = useCallback((encounterId: string) => {
+    return engineRef.current?.startBattle(encounterId) ?? false;
+  }, []);
+
+  const battleAttack = useCallback(() => {
+    engineRef.current?.battleAttack();
+  }, []);
+
+  const battleUseSkill = useCallback((skillId: string) => {
+    engineRef.current?.battleUseSkill(skillId);
+  }, []);
+
+  const battleDefend = useCallback(() => {
+    engineRef.current?.battleDefend();
+  }, []);
+
+  const battleUseItem = useCallback((itemId: string) => {
+    engineRef.current?.battleUseItem(itemId);
+  }, []);
+
+  const battleFlee = useCallback(() => {
+    engineRef.current?.battleFlee();
+  }, []);
+
+  const closeBattle = useCallback(() => {
+    engineRef.current?.closeBattle();
+  }, []);
+
   const forceFsmState = useCallback((charId: string, stateId: string) => {
     engineRef.current?.aiManager.forceState(charId, stateId);
   }, []);
@@ -782,6 +829,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       runtimeVars,
       runtimeQuests,
       runtimeInventory,
+      runtimeEquipped,
+      battleState,
       nearbyTrigger,
       notifications,
       fsmStates,
@@ -815,6 +864,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       triggerEvent,
       interactWithNearbyTrigger,
       useInventoryItem,
+      toggleEquipItem,
+      startBattle,
+      battleAttack,
+      battleUseSkill,
+      battleDefend,
+      battleUseItem,
+      battleFlee,
+      closeBattle,
       forceFsmState,
       syncResetCamera,
       toggleAudioMute,
@@ -837,6 +894,8 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       runtimeVars,
       runtimeQuests,
       runtimeInventory,
+      runtimeEquipped,
+      battleState,
       nearbyTrigger,
       notifications,
       fsmStates,
@@ -870,6 +929,14 @@ export const EngineProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       triggerEvent,
       interactWithNearbyTrigger,
       useInventoryItem,
+      toggleEquipItem,
+      startBattle,
+      battleAttack,
+      battleUseSkill,
+      battleDefend,
+      battleUseItem,
+      battleFlee,
+      closeBattle,
       forceFsmState,
       syncResetCamera,
       toggleAudioMute,

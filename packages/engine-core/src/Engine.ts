@@ -29,6 +29,7 @@ import {
 import { CinematicPlayer, CinematicRecorder } from "./cinematics/CinematicPlayer.js";
 import { DialogueRunner } from "./dialogue/DialogueRunner.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
+import { BattleSystem } from "./gameplay/BattleSystem.js";
 import { NeuralBehaviorRuntime } from "./behavior/NeuralBehaviorRuntime.js";
 import { AiBehaviorManager } from "./behavior/FsmRuntime.js";
 import { AudioManager } from "./audio/AudioManager.js";
@@ -72,6 +73,7 @@ export class VRMStageEngine {
   readonly cinematicRecorder = new CinematicRecorder();
   readonly dialogueRunner: DialogueRunner;
   readonly questEvents: QuestEventSystem;
+  readonly battle: BattleSystem;
   readonly neuralRuntime: NeuralBehaviorRuntime;
   readonly aiManager: AiBehaviorManager;
 
@@ -91,6 +93,7 @@ export class VRMStageEngine {
   private activeVoiceSpeakerId: string | undefined = undefined;
   private disposed = false;
   private onCinematicCompleteCallback: (() => void) | null = null;
+  private onBattleCompleteCallback: (() => void) | null = null;
   private notifCounter = 1;
   private desiredGizmoTarget: GizmoTarget = null;
   private showColliderHelpers = true;
@@ -124,7 +127,7 @@ export class VRMStageEngine {
     if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
       return;
     }
-    if (this.dialogueRunner.isActive()) return;
+    if (this.dialogueRunner.isActive() || this.battle.isActive()) return;
     const hasPlayer = this.characters
       .getAllCharacters()
       .some((c) => c.config.controllerMode === "third_person");
@@ -215,6 +218,7 @@ export class VRMStageEngine {
       onVariablesChanged: (vars) => this.events.emit("variablesChanged", vars),
       onQuestsChanged: (quests) => this.events.emit("questsChanged", quests),
       onInventoryChanged: (inventory) => this.events.emit("inventoryChanged", inventory),
+      onEquippedChanged: (equipped) => this.events.emit("equippedItemsChanged", equipped),
       onNearbyTriggerChanged: (nearby) => {
         if (!nearby) {
           this.lastProjectedNearby = null;
@@ -239,6 +243,9 @@ export class VRMStageEngine {
           kind
         }),
       onStartDialogue: (dialogueId, startNodeId) => this.startDialogue(dialogueId, startNodeId),
+      onStartBattle: (encounterId) => {
+        this.startBattle(encounterId);
+      },
       onPlayCinematic: (cinematicId) => this.playCinematic(cinematicId),
       onSetLight: (preset) => {
         if (!this.activeScene) return;
@@ -268,6 +275,26 @@ export class VRMStageEngine {
         this.switchScene(sceneId, { fade, startDialogueId });
       },
       onQuestCompleted: () => this.audio.playSfx("quest_complete")
+    });
+
+    this.battle = new BattleSystem({
+      onStateChanged: (state) => this.events.emit("battleState", state),
+      onPlaySfx: (sfx) => this.audio.playSfx(sfx),
+      onCameraShake: (intensity) => this.cameraDirector.triggerShake(intensity),
+      onFocusEnemy: (characterId) => {
+        if (characterId) {
+          this.applyCameraShot({ preset: "medium", targetCharacterId: characterId }, 0.55);
+        }
+      },
+      onCharacterAnim: (characterId, animation, expression) => {
+        this.characters.setCharacterAnimation(characterId, animation, expression);
+      },
+      onRunActions: (actions) => this.questEvents.runActions(actions),
+      onBattleFinished: () => {
+        const cb = this.onBattleCompleteCallback;
+        this.onBattleCompleteCallback = null;
+        cb?.();
+      }
     });
 
     this.cinematicPlayer = new CinematicPlayer({
@@ -491,6 +518,11 @@ export class VRMStageEngine {
         this.audio.playAudioClip(asset.url);
         return true;
       },
+      onStartBattle: (encounterId, onDone) => {
+        if (!this.startBattle(encounterId, onDone)) {
+          onDone();
+        }
+      },
       onEnd: (dialogueId) => this.questEvents.onDialogueEnd(dialogueId)
     });
 
@@ -615,6 +647,53 @@ export class VRMStageEngine {
 
   useInventoryItem(itemId: string): boolean {
     return this.questEvents.useItem(itemId);
+  }
+
+  toggleEquipItem(itemId: string): boolean {
+    return this.questEvents.toggleEquipItem(itemId);
+  }
+
+  startBattle(encounterId: string, onComplete?: () => void): boolean {
+    if (!this.project) return false;
+    const encounter = (this.project.battles ?? []).find((b) => b.id === encounterId);
+    if (!encounter) {
+      this.events.emit("error", {
+        scope: "Battle",
+        message: `Encuentro '${encounterId}' no encontrado.`
+      });
+      return false;
+    }
+    this.gizmo.detach();
+    this.onBattleCompleteCallback = onComplete ?? null;
+    const allChars = this.characters.getAllCharacters();
+    const playerChar =
+      allChars.find((c) => c.config.controllerMode === "third_person") ?? allChars[0];
+    this.battle.start(encounter, this.questEvents, playerChar?.id);
+    return true;
+  }
+
+  battleAttack(): void {
+    this.battle.playerAttack();
+  }
+
+  battleUseSkill(skillId: string): void {
+    this.battle.playerUseSkill(skillId);
+  }
+
+  battleDefend(): void {
+    this.battle.playerDefend();
+  }
+
+  battleUseItem(itemId: string): void {
+    this.battle.playerUseItem(itemId);
+  }
+
+  battleFlee(): void {
+    this.battle.playerFlee();
+  }
+
+  closeBattle(): void {
+    this.battle.closeBattle();
   }
 
   setGizmoMode(mode: GizmoMode): void {
@@ -845,6 +924,8 @@ export class VRMStageEngine {
 
   resetGameplayState(): void {
     if (!this.project) return;
+    this.battle.forceStop();
+    this.onBattleCompleteCallback = null;
     this.audio.stopVoiceClip();
     this.activeVoiceSpeakerId = undefined;
     this.characters.resetCharactersToConfig();
@@ -938,6 +1019,8 @@ export class VRMStageEngine {
   }
 
   stopPlayback(): void {
+    this.battle.forceStop();
+    this.onBattleCompleteCallback = null;
     this.dialogueRunner.stop();
     this.cinematicPlayer.stop();
     this.audio.stopVoiceClip();
@@ -960,6 +1043,8 @@ export class VRMStageEngine {
       return false;
     }
 
+    this.battle.forceStop();
+    this.onBattleCompleteCallback = null;
     if (opts?.fade && opts.fade !== "none") {
       this.events.emit("screenFade", opts.fade);
     }
@@ -986,7 +1071,7 @@ export class VRMStageEngine {
   captureSaveSnapshot(slotId: string): SaveSlotData | null {
     if (!this.project || !this.activeScene) return null;
     const pos = this.dialogueRunner.getPosition();
-    const { variables, quests, inventory } = this.questEvents.exportState();
+    const { variables, quests, inventory, equippedItems } = this.questEvents.exportState();
     const characterStates = this.characters.getAllCharacters().map((rt) => ({
       id: rt.id,
       position: [
@@ -1011,6 +1096,7 @@ export class VRMStageEngine {
       variables,
       quests,
       inventory,
+      equippedItems,
       propStates: this.props.exportStates(),
       characterStates
     };
@@ -1027,7 +1113,8 @@ export class VRMStageEngine {
     this.questEvents.importState({
       variables: save.variables,
       quests: save.quests,
-      inventory: save.inventory
+      inventory: save.inventory,
+      equippedItems: save.equippedItems
     });
     this.controller.resetBodies();
 
@@ -1147,8 +1234,9 @@ export class VRMStageEngine {
     const allChars = this.characters.getAllCharacters();
     const playerChar = allChars.find((c) => c.config.controllerMode === "third_person");
     const dialogueActive = this.dialogueRunner.isActive();
+    const battleActive = this.battle.isActive();
 
-    if (!dialogueActive) {
+    if (!dialogueActive && !battleActive) {
       this.controller.update(playerChar, this.cameraDirector.camera, this.physics, dt);
       if (playerChar) {
         this.cameraDirector.followThirdPerson(playerChar, dt);
@@ -1156,7 +1244,7 @@ export class VRMStageEngine {
     }
 
     const shouldRunAi =
-      this.aiSimulationActive || dialogueActive || Boolean(playerChar);
+      this.aiSimulationActive || dialogueActive || battleActive || Boolean(playerChar);
     if (shouldRunAi && this.project) {
       this.aiManager.update({
         dt,
@@ -1169,11 +1257,11 @@ export class VRMStageEngine {
         physics: this.physics
       });
       this.questEvents.updateProximity(allChars);
-      if (this.activeScene) {
+      if (this.activeScene && !battleActive) {
         this.questEvents.updateSceneTriggers(
           this.activeScene.triggers ?? [],
           playerChar,
-          this.dialogueRunner.isActive()
+          dialogueActive
         );
       }
     }
@@ -1195,7 +1283,7 @@ export class VRMStageEngine {
     this.props.update(this.elapsedSec, dt);
     this.cameraDirector.update(dt);
 
-    if (!dialogueActive) {
+    if (!dialogueActive && !battleActive) {
       const activeNearby = this.questEvents.getActiveNearbyTrigger();
       if (activeNearby) {
         const projected = this.projectNearbyTrigger(activeNearby);

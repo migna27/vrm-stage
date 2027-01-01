@@ -20,7 +20,7 @@
   - **Multi-escena** (`@scene`), **Undo/Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`) y **paleta de comandos** (`Ctrl+K`).
 - **Narrativa, Cinemáticas y Audio**:
   - Editor híbrido sincronizado: **Bloques Visuales ↔ Grafo Visual ↔ Script DSL ↔ JSON**, con **gestor de múltiples guiones** por proyecto (crear, duplicar, renombrar, eliminar y asignar diálogo inicial por escena).
-  - Interpolación dinámica `{var}` / `{item:id}` en diálogos, opciones y avisos, **auto-cámara por línea** (`cam=`), nodos `@prop` y **voz por línea con lip-sync** aislado por personaje (más *voice blips* automáticos).
+  - Interpolación dinámica `{var}` / `{item:id}` en diálogos, opciones y avisos, **auto-cámara por línea** (`cam=`), nodos `@prop` / `@battle` y **voz por línea con lip-sync** aislado por personaje (más *voice blips* automáticos).
   - Modo **Novela Visual** con *Auto*, *Skip*, *Historial (Backlog)*, atajos de teclado (`Espacio`/`Enter`, `1`–`9`, `Esc`) y **4 ranuras de guardado**.
   - Modo **3ª Persona** con teclado (`WASD` + `Shift` + `Espacio` + `E`), **Gamepad** y **controles táctiles**.
   - **Timeline visual multipista de cinemáticas** (`Cámara`, `Animación`, `Diálogo`, `FX/Luz`, `Otros`), **“Jugar desde aquí”** (escena actual o nodo de diálogo) y grabación a `.webm`.
@@ -28,6 +28,7 @@
 - **Lógica de Juego, RPG e IA**:
   - Variables tipadas, misiones con objetivos auto-completables, **barra de progreso de misiones**, reglas de eventos y *Quest Tracker HUD*.
   - **Props ↔ Triggers interactivos en 1 clic** (cofres abribles, cristales de curación/guardado rápido, portales y objetos recogibles) con **condiciones y candado** (`lockedMessage`, requisito de ítems/variables sin consumir `once`), **marcador flotante 3D `[E]`**, **pop-ups de ítems**, **base de ítems RPG**, inventario/mochila y **HUD de estadísticas** (`HP/MP/Oro/Nivel`) tanto en editor como en el player exportado (`@give_item`, `@remove_item`, `@if item:<id>`).
+  - **Combate RPG 3D por turnos, Equipo (`ATK`/`DEF`) y Subida de Nivel**: encuentros configurables (`Atacar`, `Habilidades` con MP, `Defender` +MP, `Mochila` en batalla y `Huir`), bonos de equipo equipable persistidos en los slots de guardado, recompensas de EXP/Oro/Ítems y **subida de nivel automática** (`@battle <id>`).
   - **FSM** pre-hechas (5 plantillas) con grafo visual en vivo y **redes neuronales** (MLP integrado + soporte `.onnx` vía `onnxruntime-web`).
 - **Exportación de Juegos**:
   - **Ajustes del Juego y Temas UI**: portada personalizada (título, subtítulo, autor, imagen de portada), 4 temas visuales (`Cristal Nocturno`, `Novela Sakura`, `Crónica RPG`, `Cyber Neón`), disposición de diálogo, opacidad y velocidad de texto, además de menú de **Opciones** integrado en el player (volúmenes BGM/SFX, velocidad, pantalla completa y volver al título).

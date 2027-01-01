@@ -69,9 +69,11 @@ export interface QuestEventCallbacks {
   onVariablesChanged: (vars: Record<string, GameVariableValue>) => void;
   onQuestsChanged: (quests: QuestDefinition[]) => void;
   onInventoryChanged?: (inventory: Record<string, number>) => void;
+  onEquippedChanged?: (equipped: string[]) => void;
   onNearbyTriggerChanged?: (nearby: NearbyTriggerInfo | null) => void;
   onNotify: (message: string, kind: "info" | "quest" | "event" | "item") => void;
   onStartDialogue: (dialogueId: string, startNodeId?: string) => void;
+  onStartBattle?: (encounterId: string) => void;
   onPlayCinematic: (cinematicId: string) => void;
   onSetLight: (preset: LightingPresetId) => void;
   onSetParticles: (preset: SceneParticlePreset) => void;
@@ -94,7 +96,7 @@ function cloneQuest(q: QuestDefinition): QuestDefinition {
 }
 
 /**
- * Runtime manager for variables, quests, RPG items/inventory, 3D scene triggers, and conditional event rules.
+ * Runtime manager for variables, quests, RPG items/inventory, equipment, level-up, 3D scene triggers, and event rules.
  */
 export class QuestEventSystem {
   private variables: Record<string, GameVariableValue> = {};
@@ -102,6 +104,7 @@ export class QuestEventSystem {
   private events: GameEventRule[] = [];
   private itemDefs: ItemDefinition[] = [];
   private inventory: Record<string, number> = {};
+  private equippedItems = new Set<string>();
   private firedOnceIds = new Set<string>();
   private proximityInside = new Set<string>();
   private triggerInside = new Set<string>();
@@ -123,6 +126,95 @@ export class QuestEventSystem {
 
   getInventory(): Record<string, number> {
     return { ...this.inventory };
+  }
+
+  getItemDefinitions(): ItemDefinition[] {
+    return this.itemDefs.map((item) => ({
+      ...item,
+      statEffects: item.statEffects ? item.statEffects.map((e) => ({ ...e })) : undefined
+    }));
+  }
+
+  getEquippedItems(): string[] {
+    return Array.from(this.equippedItems);
+  }
+
+  toggleEquipItem(itemId: string): boolean {
+    if ((this.inventory[itemId] ?? 0) <= 0) return false;
+    const def = this.itemDefs.find((i) => i.id === itemId);
+    if (!def || def.kind !== "equipment") return false;
+    if (this.equippedItems.has(itemId)) {
+      this.equippedItems.delete(itemId);
+      this.callbacks.onNotify(`Desequipado: ${def.name}`, "info");
+    } else {
+      this.equippedItems.add(itemId);
+      this.callbacks.onNotify(`Equipado: ${def.name}`, "info");
+    }
+    this.callbacks.onPlaySfx?.("select");
+    this.callbacks.onEquippedChanged?.(this.getEquippedItems());
+    return true;
+  }
+
+  getEquipmentBonuses(): { atkBonus: number; defBonus: number } {
+    let atkBonus = 0;
+    let defBonus = 0;
+    for (const id of this.equippedItems) {
+      if ((this.inventory[id] ?? 0) <= 0) continue;
+      const def = this.itemDefs.find((i) => i.id === id);
+      if (!def) continue;
+      atkBonus += Number(def.atkBonus ?? 0) || 0;
+      defBonus += Number(def.defBonus ?? 0) || 0;
+    }
+    return { atkBonus, defBonus };
+  }
+
+  awardExpAndCheckLevelUp(expAmount: number): { leveledUp: boolean; newLevel: number } {
+    let nivel = Math.max(1, Math.floor(Number(this.variables.nivel ?? 1)) || 1);
+    let exp =
+      Math.max(0, Number(this.variables.exp ?? 0) || 0) +
+      Math.max(0, Math.floor(expAmount));
+    let maxHp = Math.max(1, Number(this.variables.maxHp ?? 100) || 100);
+    let hp = Number(this.variables.hp ?? maxHp);
+    let mp = Number(this.variables.mp ?? 40);
+    let atk = Number(this.variables.atk ?? 10 + (nivel - 1) * 3);
+    let def = Number(this.variables.def ?? 4 + (nivel - 1) * 1);
+    let leveledUp = false;
+
+    while (exp >= nivel * 100) {
+      exp -= nivel * 100;
+      nivel += 1;
+      maxHp += 15;
+      hp = maxHp;
+      mp += 10;
+      atk += 3;
+      def += 1;
+      leveledUp = true;
+    }
+
+    this.variables = {
+      ...this.variables,
+      exp,
+      nivel,
+      maxHp,
+      hp,
+      mp,
+      atk,
+      def
+    };
+    this.callbacks.onVariablesChanged(this.getVariables());
+    this.evaluateBoundObjectives();
+    if (leveledUp) {
+      this.callbacks.onPlaySfx?.("quest_complete");
+      this.callbacks.onNotify(
+        `¡Subiste al Nivel ${nivel}! (+15 MaxHP, +10 MP, +3 ATK)`,
+        "quest"
+      );
+    }
+    return { leveledUp, newLevel: nivel };
+  }
+
+  runActions(actions: GameAction[]): void {
+    this.executeActions(actions);
   }
 
   getItemCount(itemId: string): number {
@@ -147,11 +239,13 @@ export class QuestEventSystem {
     variables: Record<string, GameVariableValue>;
     quests: QuestDefinition[];
     inventory: Record<string, number>;
+    equippedItems: string[];
   } {
     return {
       variables: this.getVariables(),
       quests: this.getQuests(),
-      inventory: this.getInventory()
+      inventory: this.getInventory(),
+      equippedItems: this.getEquippedItems()
     };
   }
 
@@ -159,6 +253,7 @@ export class QuestEventSystem {
     variables: Record<string, GameVariableValue>;
     quests: QuestDefinition[];
     inventory?: Record<string, number>;
+    equippedItems?: string[];
   }): void {
     this.initialized = true;
     this.variables = { ...(state.variables ?? {}) };
@@ -169,9 +264,13 @@ export class QuestEventSystem {
         this.inventory[id] = Math.floor(qty);
       }
     }
+    this.equippedItems = new Set(
+      (state.equippedItems ?? []).filter((id) => (this.inventory[id] ?? 0) > 0)
+    );
     this.callbacks.onVariablesChanged(this.getVariables());
     this.callbacks.onQuestsChanged(this.getQuests());
     this.callbacks.onInventoryChanged?.(this.getInventory());
+    this.callbacks.onEquippedChanged?.(this.getEquippedItems());
   }
 
   syncDefinitions(project: VRMStageProject, forceReset = false): void {
@@ -221,6 +320,7 @@ export class QuestEventSystem {
     this.callbacks.onVariablesChanged(this.getVariables());
     this.callbacks.onQuestsChanged(this.getQuests());
     this.callbacks.onInventoryChanged?.(this.getInventory());
+    this.callbacks.onEquippedChanged?.(this.getEquippedItems());
   }
 
   resetRuntime(project: VRMStageProject): void {
@@ -238,6 +338,13 @@ export class QuestEventSystem {
     for (const [id, qty] of Object.entries(project.startingInventory ?? {})) {
       if (Number.isFinite(qty) && qty > 0) {
         this.inventory[id] = Math.floor(qty);
+      }
+    }
+    this.equippedItems.clear();
+    for (const id of project.startingEquippedItems ?? []) {
+      const def = this.itemDefs.find((i) => i.id === id);
+      if (def?.kind === "equipment" && (this.inventory[id] ?? 0) > 0) {
+        this.equippedItems.add(id);
       }
     }
     this.quests = (project.quests ?? []).map((q) => {
@@ -258,6 +365,7 @@ export class QuestEventSystem {
     this.callbacks.onVariablesChanged(this.getVariables());
     this.callbacks.onQuestsChanged(this.getQuests());
     this.callbacks.onInventoryChanged?.(this.getInventory());
+    this.callbacks.onEquippedChanged?.(this.getEquippedItems());
     this.callbacks.onNearbyTriggerChanged?.(null);
 
     for (const rule of this.events) {
@@ -307,12 +415,19 @@ export class QuestEventSystem {
     const current = this.inventory[itemId] ?? 0;
     if (current < qty) return false;
     const next = current - qty;
+    let unequipped = false;
     if (next <= 0) {
       delete this.inventory[itemId];
+      if (this.equippedItems.delete(itemId)) {
+        unequipped = true;
+      }
     } else {
       this.inventory[itemId] = next;
     }
     this.callbacks.onInventoryChanged?.(this.getInventory());
+    if (unequipped) {
+      this.callbacks.onEquippedChanged?.(this.getEquippedItems());
+    }
     if (notify) {
       const def = this.itemDefs.find((i) => i.id === itemId);
       this.callbacks.onNotify(`-${qty} ${def?.name ?? itemId}`, "item");
@@ -647,6 +762,9 @@ export class QuestEventSystem {
           break;
         case "start_dialogue":
           this.callbacks.onStartDialogue(action.dialogueId, action.startNodeId);
+          break;
+        case "start_battle":
+          this.callbacks.onStartBattle?.(action.encounterId);
           break;
         case "play_cinematic":
           this.callbacks.onPlayCinematic(action.cinematicId);

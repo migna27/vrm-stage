@@ -1,5 +1,7 @@
 import {
   DEFAULT_GAME_UI_CONFIG,
+  type BattleEncounterDefinition,
+  type BattleSkillDefinition,
   type BuiltinScenePropId,
   type FsmPresetId,
   type GameTextSpeed,
@@ -740,3 +742,42 @@ export function createTriggerForProp(
       };
   }
 }
+
+export const DEFAULT_PLAYER_SKILLS: BattleSkillDefinition[] = [
+  {
+    id: "skill_golpe_estelar",
+    name: "Golpe Estelar",
+    mpCost: 10,
+    power: 24,
+    kind: "damage",
+    description: "Ataque potente imbuido de energía."
+  },
+  {
+    id: "skill_luz_sanadora",
+    name: "Luz Sanadora",
+    mpCost: 8,
+    power: 35,
+    kind: "heal",
+    description: "Restaura HP usando energía mágica."
+  }
+];
+
+export function createDefaultBattleEncounter(
+  partial?: Partial<BattleEncounterDefinition>
+): BattleEncounterDefinition {
+  const id = `battle_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  return {
+    id,
+    name: "Nuevo Encuentro",
+    enemyName: "Guardián",
+    enemyMaxHp: 75,
+    enemyAtk: 12,
+    enemyDef: 3,
+    canFlee: true,
+    rewardExp: 60,
+    rewardGold: 35,
+    skills: DEFAULT_PLAYER_SKILLS.map((s) => ({ ...s })),
+    ...partial
+  };
+}
+

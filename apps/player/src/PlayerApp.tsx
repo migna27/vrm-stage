@@ -18,6 +18,7 @@ import {
 import {
   VRMStageEngine,
   type BacklogEntry,
+  type BattleStateSnapshot,
   type DialogueDisplayState,
   type GameNotification,
   type NearbyTriggerInfo,
@@ -100,6 +101,9 @@ export const PlayerApp: React.FC = () => {
   const [variables, setVariables] = useState<Record<string, GameVariableValue>>({});
   const [items, setItems] = useState<ItemDefinition[]>([]);
   const [inventory, setInventory] = useState<Record<string, number>>({});
+  const [equippedItems, setEquippedItems] = useState<string[]>([]);
+  const [battleState, setBattleState] = useState<BattleStateSnapshot | null>(null);
+  const [battleMenu, setBattleMenu] = useState<"main" | "skills" | "items">("main");
   const [nearbyTrigger, setNearbyTrigger] = useState<NearbyTriggerInfo | null>(null);
   const [notifications, setNotifications] = useState<GameNotification[]>([]);
   const [saveSlots, setSaveSlots] = useState<SaveSlotEntry[]>([]);
@@ -199,6 +203,8 @@ export const PlayerApp: React.FC = () => {
       engine.events.on("questsChanged", (nextQuests) => setQuests(nextQuests)),
       engine.events.on("variablesChanged", (nextVars) => setVariables(nextVars)),
       engine.events.on("inventoryChanged", (nextInv) => setInventory(nextInv)),
+      engine.events.on("equippedItemsChanged", (nextEq) => setEquippedItems(nextEq)),
+      engine.events.on("battleState", (nextBattle) => setBattleState(nextBattle)),
       engine.events.on("nearbyTriggerChanged", (nextNearby) => setNearbyTrigger(nextNearby)),
       engine.events.on("gameNotification", (notif) => {
         setNotifications((prev) => [...prev.slice(-3), notif]);
@@ -404,8 +410,19 @@ export const PlayerApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (!battleState?.active || battleState.phase !== "player_turn") {
+      setBattleMenu("main");
+    }
+  }, [battleState?.active, battleState?.phase, battleState?.turn]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (battleState?.active && battleMenu !== "main") {
+          e.preventDefault();
+          setBattleMenu("main");
+          return;
+        }
         if (showBacklog) {
           e.preventDefault();
           setShowBacklog(false);
@@ -419,13 +436,34 @@ export const PlayerApp: React.FC = () => {
         return;
       }
 
-      if (!started || !dialogue.active || showBacklog || savesModalOpen || showInventory || optionsOpen) {
-        return;
-      }
-
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+
+      if (started && battleState?.active) {
+        if (battleState.phase === "player_turn") {
+          if (e.key === "1") {
+            e.preventDefault();
+            engineRef.current?.battleAttack();
+          } else if (e.key === "2") {
+            e.preventDefault();
+            engineRef.current?.battleDefend();
+          }
+        } else if (
+          (battleState.phase === "victory" ||
+            battleState.phase === "defeat" ||
+            battleState.phase === "fled") &&
+          (e.key === "Enter" || e.key === " ")
+        ) {
+          e.preventDefault();
+          engineRef.current?.closeBattle();
+        }
+        return;
+      }
+
+      if (!started || !dialogue.active || showBacklog || savesModalOpen || showInventory || optionsOpen) {
         return;
       }
 
@@ -449,7 +487,7 @@ export const PlayerApp: React.FC = () => {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [dialogue, handleAdvance, handleChoose, optionsOpen, savesModalOpen, showBacklog, showInventory, started]);
+  }, [battleMenu, battleState, dialogue, handleAdvance, handleChoose, optionsOpen, savesModalOpen, showBacklog, showInventory, started]);
 
   const hasAnySave = saveSlots.some((s) => s.data !== null);
   const trackedQuests = quests.filter((q) => q.status === "active" || q.status === "completed");
@@ -695,7 +733,7 @@ export const PlayerApp: React.FC = () => {
         </div>
       )}
 
-      {started && nearbyTrigger && !dialogue.active && (
+      {started && nearbyTrigger && !dialogue.active && !battleState?.active && (
         nearbyTrigger.screenPos?.visible ? (
           <div
             className="pointer-events-auto absolute z-20"
@@ -760,7 +798,7 @@ export const PlayerApp: React.FC = () => {
         )
       )}
 
-      {started && mode === "third_person" && touchControlsVisible && (
+      {started && mode === "third_person" && touchControlsVisible && !battleState?.active && (
         <div className="pointer-events-none absolute inset-x-4 bottom-5 z-20 flex items-end justify-between select-none">
           {/* Virtual D-Pad */}
           <div className="pointer-events-auto grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-700/60 bg-slate-950/60 p-2 backdrop-blur-sm">
@@ -1154,6 +1192,8 @@ export const PlayerApp: React.FC = () => {
                 <div className="py-6 text-center text-slate-400">Tu mochila está vacía.</div>
               ) : (
                 ownedItems.map(({ id, qty, def }) => {
+                  const isEquipped = equippedItems.includes(id);
+                  const isEquipment = def?.kind === "equipment";
                   const canUse = Boolean(
                     def && (def.kind === "consumable" || (def.statEffects?.length ?? 0) > 0)
                   );
@@ -1173,7 +1213,7 @@ export const PlayerApp: React.FC = () => {
                       className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-semibold text-slate-100">
                             {def?.name ?? id}
                           </span>
@@ -1181,11 +1221,34 @@ export const PlayerApp: React.FC = () => {
                             {kindLabel}
                           </span>
                           <span className="font-mono text-[10px] text-amber-300">×{qty}</span>
+                          {def?.atkBonus ? (
+                            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-200">
+                              ATK +{def.atkBonus}
+                            </span>
+                          ) : null}
+                          {def?.defBonus ? (
+                            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200">
+                              DEF +{def.defBonus}
+                            </span>
+                          ) : null}
                         </div>
                         {def?.description && (
                           <p className="mt-0.5 text-[10.5px] text-slate-400">{def.description}</p>
                         )}
                       </div>
+                      {isEquipment && (
+                        <button
+                          type="button"
+                          onClick={() => engineRef.current?.toggleEquipItem(id)}
+                          className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            isEquipped
+                              ? "bg-sky-500/30 text-sky-100 ring-1 ring-sky-400/60 hover:bg-sky-500/40"
+                              : "bg-slate-800 text-slate-100 hover:bg-slate-700"
+                          }`}
+                        >
+                          {isEquipped ? "Equipado ✓" : "Equipar"}
+                        </button>
+                      )}
                       {canUse && (
                         <button
                           type="button"
@@ -1203,6 +1266,197 @@ export const PlayerApp: React.FC = () => {
           </div>
         </div>
       )}
+
+      {started && battleState?.active && (() => {
+        const enemyPct = Math.max(0, Math.min(100, (battleState.enemyHp / Math.max(1, battleState.enemyMaxHp)) * 100));
+        const playerPct = Math.max(0, Math.min(100, (battleState.playerHp / Math.max(1, battleState.playerMaxHp)) * 100));
+        const isFinished =
+          battleState.phase === "victory" ||
+          battleState.phase === "defeat" ||
+          battleState.phase === "fled";
+        const battleConsumables = ownedItems.filter(
+          ({ def }) => def && (def.kind === "consumable" || (def.statEffects?.length ?? 0) > 0)
+        );
+        return (
+          <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4">
+            <div
+              className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl border p-3 shadow-2xl backdrop-blur-md"
+              style={{
+                backgroundColor: `rgba(${theme.panelBgRgb}, 0.9)`,
+                borderColor: "rgba(244, 63, 94, 0.55)",
+                color: theme.textColor
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className="text-rose-200">⚔ {battleState.enemyName}</span>
+                <span className="font-mono text-[10.5px] text-rose-300">
+                  Turno {battleState.turn} · HP {battleState.enemyHp}/{battleState.enemyMaxHp}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-white/10">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-300"
+                  style={{ width: `${enemyPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className="pointer-events-auto mx-auto w-full max-w-2xl space-y-2.5 rounded-2xl border p-4 shadow-2xl backdrop-blur-md"
+              style={{
+                backgroundColor: `rgba(${theme.panelBgRgb}, ${Math.max(0.88, gameUi.dialogueOpacity)})`,
+                borderColor: theme.borderColor,
+                color: theme.textColor
+              }}
+            >
+              <div className="space-y-0.5 rounded-lg bg-slate-950/65 px-3 py-2 text-[11px] leading-snug text-slate-200">
+                {battleState.log.slice(-4).map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 font-semibold">
+                  <span style={{ color: gameUi.accentColor }}>Nv {battleState.playerLevel}</span>
+                  <span>HP {battleState.playerHp}/{battleState.playerMaxHp}</span>
+                  <span className="text-sky-300">MP {battleState.playerMp}</span>
+                  <span className="font-mono text-[10px] text-rose-300">ATK {battleState.playerAtk}</span>
+                  <span className="font-mono text-[10px] text-sky-200">DEF {battleState.playerDef}</span>
+                </div>
+                <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-900/90">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-300"
+                    style={{ width: `${playerPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {isFinished ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2.5">
+                  <div className="text-xs font-semibold">
+                    {battleState.phase === "victory" && (
+                      <span className="text-emerald-300">
+                        ¡Victoria! +{battleState.lastOutcome?.expGained ?? 0} EXP · +
+                        {battleState.lastOutcome?.goldGained ?? 0} Oro
+                        {battleState.lastOutcome?.itemName
+                          ? ` · +${battleState.lastOutcome.itemQty ?? 1} ${battleState.lastOutcome.itemName}`
+                          : ""}
+                        {battleState.lastOutcome?.leveledUp
+                          ? ` · ¡Subiste a Nivel ${battleState.lastOutcome.newLevel}!`
+                          : ""}
+                      </span>
+                    )}
+                    {battleState.phase === "defeat" && (
+                      <span className="text-rose-300">
+                        Derrota — regresarás con la mitad de tu HP.
+                      </span>
+                    )}
+                    {battleState.phase === "fled" && (
+                      <span className="text-amber-200">Escapaste del combate.</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.closeBattle()}
+                    style={{ backgroundColor: gameUi.accentColor }}
+                    className="cursor-pointer rounded-lg px-4 py-1.5 text-xs font-bold text-[#0b1120] transition hover:brightness-110"
+                  >
+                    Continuar (Enter)
+                  </button>
+                </div>
+              ) : battleMenu === "skills" ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {battleState.skills.map((sk) => {
+                    const canAfford = battleState.playerMp >= sk.mpCost;
+                    return (
+                      <button
+                        key={sk.id}
+                        type="button"
+                        disabled={!canAfford}
+                        onClick={() => engineRef.current?.battleUseSkill(sk.id)}
+                        className="cursor-pointer rounded-lg border border-fuchsia-400/45 bg-fuchsia-950/55 px-3 py-1.5 text-[11px] font-semibold text-fuchsia-100 transition hover:bg-fuchsia-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        ✦ {sk.name} <span className="font-mono text-[9.5px] text-sky-300">{sk.mpCost} MP</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("main")}
+                    className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
+                  >
+                    Volver (Esc)
+                  </button>
+                </div>
+              ) : battleMenu === "items" ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {battleConsumables.length === 0 ? (
+                    <span className="py-1 text-[11px] text-slate-400">Sin consumibles disponibles.</span>
+                  ) : (
+                    battleConsumables.map(({ id, qty, def }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => engineRef.current?.battleUseItem(id)}
+                        className="cursor-pointer rounded-lg border border-amber-400/45 bg-amber-950/55 px-3 py-1.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-900/70"
+                      >
+                        ◆ {def?.name ?? id} <span className="font-mono text-[9.5px] text-amber-300">×{qty}</span>
+                      </button>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("main")}
+                    className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
+                  >
+                    Volver (Esc)
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.battleAttack()}
+                    className="cursor-pointer rounded-lg bg-rose-500 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:bg-rose-400"
+                  >
+                    ⚔ Atacar (1)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("skills")}
+                    className="cursor-pointer rounded-lg border border-fuchsia-400/50 bg-fuchsia-950/60 px-3 py-2 text-xs font-semibold text-fuchsia-100 transition hover:bg-fuchsia-900/75"
+                  >
+                    ✦ Habilidades
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.battleDefend()}
+                    className="cursor-pointer rounded-lg border border-sky-400/50 bg-sky-950/60 px-3 py-2 text-xs font-semibold text-sky-100 transition hover:bg-sky-900/75"
+                  >
+                    🛡 Defender (2)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("items")}
+                    className="cursor-pointer rounded-lg border border-amber-400/50 bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-900/75"
+                  >
+                    ◆ Mochila
+                  </button>
+                  {battleState.canFlee && (
+                    <button
+                      type="button"
+                      onClick={() => engineRef.current?.battleFlee()}
+                      className="cursor-pointer rounded-lg border border-slate-600 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+                    >
+                      Huir
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Native Options Modal */}
       <dialog

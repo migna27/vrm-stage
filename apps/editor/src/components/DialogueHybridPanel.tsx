@@ -72,6 +72,8 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
       return "sky";
     case "scene":
       return "emerald";
+    case "battle":
+      return "rose";
     case "jump":
       return "rose";
     default:
@@ -158,6 +160,9 @@ export const DialogueHybridPanel: React.FC = () => {
       } else if (node.type === "scene") {
         title = "Escena";
         subtitle = `→ ${node.sceneId}`;
+      } else if (node.type === "battle") {
+        title = "Combate";
+        subtitle = `→ ${node.encounterId}`;
       } else if (node.type === "jump") {
         title = "Salto";
         subtitle = `→ ${node.targetNodeId}`;
@@ -258,6 +263,7 @@ export const DialogueHybridPanel: React.FC = () => {
       | "prop_state"
       | "audio"
       | "scene"
+      | "battle"
       | "jump"
   ) => {
     const id = `${kind}_${Date.now().toString(36)}`;
@@ -349,6 +355,12 @@ export const DialogueHybridPanel: React.FC = () => {
         type: "scene",
         sceneId: target?.id ?? "scene_1",
         fade: "fade_black"
+      };
+    } else if (kind === "battle") {
+      node = {
+        id,
+        type: "battle",
+        encounterId: project.battles?.[0]?.id ?? "battle_guardian"
       };
     } else if (kind === "jump") {
       node = {
@@ -616,6 +628,11 @@ export const DialogueHybridPanel: React.FC = () => {
                   {selectedGraphNode.fade ? ` · ${selectedGraphNode.fade}` : ""}
                 </div>
               )}
+              {selectedGraphNode.type === "battle" && (
+                <div className="text-slate-300">
+                  Encuentro RPG: <strong className="text-rose-300">{selectedGraphNode.encounterId}</strong>
+                </div>
+              )}
             </StudioCard>
           )}
         </div>
@@ -657,6 +674,9 @@ export const DialogueHybridPanel: React.FC = () => {
             </button>
             <button className="studio-btn text-[10px]" onClick={() => addNode("scene")}>
               + Escena
+            </button>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("battle")}>
+              + Combate
             </button>
             <button className="studio-btn text-[10px]" onClick={() => addNode("jump")}>
               + Salto
@@ -1810,6 +1830,31 @@ export const DialogueHybridPanel: React.FC = () => {
                     </label>
                   </div>
                 )}
+                {node.type === "battle" && (
+                  <label className="block text-[10px] text-slate-400">
+                    Encuentro RPG 3D
+                    <select
+                      className="studio-input mt-0.5"
+                      value={node.encounterId}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "battle"
+                              ? { ...n, encounterId: e.target.value }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="">(Elegir encuentro)</option>
+                      {(project.battles ?? []).map((enc) => (
+                        <option key={enc.id} value={enc.id}>
+                          {enc.name} ({enc.id})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
             ))}
           </div>
@@ -1821,7 +1866,8 @@ export const DialogueHybridPanel: React.FC = () => {
         <div className="flex flex-1 flex-col gap-2">
           <div className="text-[10px] text-slate-400">
             Sintaxis: <code>Hana [happy] (wave): &quot;Tienes {"{oro}"} oro&quot; cam=closeup voice=id</code>,{" "}
-            <code>@prop prop_portal activated</code>, <code>@camera preset=closeup</code>,{" "}
+            <code>@prop prop_portal activated</code>, <code>@battle battle_guardian</code>,{" "}
+            <code>@camera preset=closeup</code>,{" "}
             <code>@light preset=neon_night</code>, <code>@bgm anime_chill</code>, <code>@sfx chime</code>,{" "}
             <code>@scene scene_2 fade=fade_black</code>, <code>@set var = true</code>,{" "}
             <code>@if item:llave_antigua &gt;= 1 goto id</code>, <code>@quest objective id obj</code>

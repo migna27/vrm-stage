@@ -9,7 +9,11 @@ import {
   type StagePresetId,
   type VRMStageProject
 } from "./types.js";
-import { createDefaultNeuralBehavior, createFsmFromPreset } from "./presets.js";
+import {
+  createDefaultNeuralBehavior,
+  createFsmFromPreset,
+  DEFAULT_PLAYER_SKILLS
+} from "./presets.js";
 import { createSampleProject, LIGHTING_PRESETS } from "./sampleProject.js";
 
 export type ProjectTemplateId =
@@ -348,6 +352,8 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
       hp: 100,
       maxHp: 100,
       mp: 40,
+      atk: 14,
+      def: 5,
       oro: 50,
       nivel: 1,
       exp: 0
@@ -369,11 +375,39 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
         kind: "key",
         stackable: true,
         maxStack: 10
+      },
+      {
+        id: "espada_novato",
+        name: "Espada de Aprendiz",
+        description: "Hoja ligera que aumenta tu ataque (+6 ATK).",
+        kind: "equipment",
+        stackable: false,
+        maxStack: 1,
+        atkBonus: 6
       }
     ];
     baseProject.startingInventory = {
-      pocion_vida: 2
+      pocion_vida: 2,
+      espada_novato: 1
     };
+    baseProject.startingEquippedItems = ["espada_novato"];
+    baseProject.battles = [
+      {
+        id: "battle_guardian",
+        name: "Combate de Práctica",
+        enemyCharacterId: "npc_guia",
+        enemyName: "Guía (Práctica)",
+        enemyMaxHp: 75,
+        enemyAtk: 12,
+        enemyDef: 3,
+        canFlee: true,
+        rewardExp: 65,
+        rewardGold: 40,
+        rewardItemId: "pocion_vida",
+        rewardItemQty: 1,
+        skills: DEFAULT_PLAYER_SKILLS.map((s) => ({ ...s }))
+      }
+    ];
     baseProject.scenes[0].triggers = [
       {
         id: "trig_guia",
@@ -502,6 +536,38 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
             animation: "talk",
             cameraPreset: "closeup",
             text: "Abre el Cofre del Tesoro para conseguir la Llave Antigua y desbloquear el Portal Sellado."
+          },
+          {
+            id: "choice_guia",
+            type: "choice",
+            prompt: "¿Quieres practicar combate 3D ahora?",
+            choices: [
+              {
+                id: "choice_guia_battle",
+                label: "Entrenar en Combate 3D",
+                targetNodeId: "node_batalla_practica"
+              },
+              {
+                id: "choice_guia_explore",
+                label: "Seguir explorando",
+                switchMode: "third_person"
+              }
+            ]
+          },
+          {
+            id: "node_batalla_practica",
+            type: "battle",
+            encounterId: "battle_guardian"
+          },
+          {
+            id: "npc_post_batalla",
+            type: "say",
+            speakerId: "npc_guia",
+            speakerName: "Guía",
+            expression: "happy",
+            animation: "wave",
+            cameraPreset: "medium",
+            text: "¡Buen combate! Ahora tienes {oro} de oro y nivel {nivel}. Explora el cofre y el portal."
           }
         ]
       },

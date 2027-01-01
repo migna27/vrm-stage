@@ -368,6 +368,17 @@ export function parseStoryDSL(
             state: stateRaw as PropStateMode
           });
         }
+      } else if (cmd === "battle") {
+        const encounterId = kv.id ?? kv.encounter ?? rest.split(/\s+/)[0];
+        if (!encounterId) {
+          errors.push({ line: lineNum, message: "Sintaxis esperada: @battle <encounterId>" });
+        } else {
+          nodes.push({
+            id: nextId("battle"),
+            type: "battle",
+            encounterId
+          });
+        }
       } else if (cmd === "scene") {
         const tokens = rest.split(/\s+/).filter(Boolean);
         const firstIsKv = tokens[0]?.includes("=");
@@ -467,7 +478,7 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   for (const node of graph.nodes) {
     const isCustomLabel =
       referencedTargets.has(node.id) ||
-      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene|item|prop)_\d+$/.test(
+      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene|item|prop|battle)_\d+$/.test(
         node.id
       );
     if (isCustomLabel) {
@@ -563,6 +574,9 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
       }
       case "prop_state":
         out.push(`@prop ${node.propId} ${node.state}`);
+        break;
+      case "battle":
+        out.push(`@battle ${node.encounterId}`);
         break;
       case "scene": {
         const fadePart = node.fade ? ` fade=${node.fade}` : "";

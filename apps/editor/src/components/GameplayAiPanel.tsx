@@ -12,12 +12,15 @@ import {
   Plus,
   RotateCcw,
   ScrollText,
+  Shield,
   Sparkles,
+  Swords,
   Trash2,
   Upload,
   Zap
 } from "lucide-react";
 import {
+  createDefaultBattleEncounter,
   createDefaultNeuralBehavior,
   createFsmFromPreset,
   FSM_PRESET_META,
@@ -74,12 +77,15 @@ export const GameplayAiPanel: React.FC = () => {
     runtimeVars,
     runtimeQuests,
     runtimeInventory,
+    runtimeEquipped,
     fsmStates,
     neuralTelemetry,
     toggleAiSimulation,
     resetGameplayState,
     triggerEvent,
     useInventoryItem,
+    toggleEquipItem,
+    startBattle,
     focusSelected,
     forceFsmState
   } = useEngine();
@@ -106,6 +112,10 @@ export const GameplayAiPanel: React.FC = () => {
     updateItem,
     removeItem,
     setStartingInventoryItem,
+    toggleStartingEquippedItem,
+    addBattleEncounter,
+    updateBattleEncounter,
+    removeBattleEncounter,
     upsertStateMachine,
     upsertNeuralBehavior,
     addAsset,
@@ -128,6 +138,8 @@ export const GameplayAiPanel: React.FC = () => {
   const sceneProps = activeScene?.props ?? [];
   const items = project.items ?? [];
   const startingInventory = project.startingInventory ?? {};
+  const startingEquipped = project.startingEquippedItems ?? [];
+  const battles = project.battles ?? [];
   const targetCharId =
     characters.find((c) => c.id === selectedCharacterId)?.id ?? characters[0]?.id ?? "sora";
 
@@ -751,6 +763,11 @@ export const GameplayAiPanel: React.FC = () => {
                                 type,
                                 slotId: "slot_1"
                               };
+                            } else if (type === "start_battle") {
+                              nextAction = {
+                                type,
+                                encounterId: battles[0]?.id ?? ""
+                              };
                             } else if (type === "change_scene") {
                               nextAction = {
                                 type,
@@ -786,6 +803,7 @@ export const GameplayAiPanel: React.FC = () => {
                           }}
                         >
                           <option value="start_dialogue">Iniciar Diálogo</option>
+                          <option value="start_battle">Iniciar Combate RPG</option>
                           <option value="set_prop_state">Cambiar Estado de Prop 3D</option>
                           <option value="quick_save">Guardado Rápido (Ranura)</option>
                           <option value="give_item">Dar Ítem RPG</option>
@@ -876,6 +894,28 @@ export const GameplayAiPanel: React.FC = () => {
                             {project.dialogues.map((d) => (
                               <option key={d.id} value={d.id}>
                                 {d.name} ({d.id})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {firstAct?.type === "start_battle" && (
+                          <select
+                            className="studio-input text-[10px]"
+                            value={firstAct.encounterId}
+                            onChange={(e) =>
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                actions: [
+                                  { type: "start_battle", encounterId: e.target.value },
+                                  ...prev.actions.slice(1)
+                                ]
+                              }))
+                            }
+                          >
+                            <option value="">(Elegir encuentro)</option>
+                            {battles.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name} ({b.id})
                               </option>
                             ))}
                           </select>
@@ -1018,13 +1058,15 @@ export const GameplayAiPanel: React.FC = () => {
                                       ? `SFX: ${act.sfx}`
                                       : act.type === "set_prop_state"
                                         ? `Prop → ${act.state}`
-                                        : act.type === "quick_save"
-                                          ? `Guardar ${act.slotId ?? "slot_1"}`
-                                          : act.type === "complete_objective"
-                                            ? `Objetivo`
-                                            : act.type === "notify"
-                                              ? `Aviso`
-                                              : act.type;
+                                        : act.type === "start_battle"
+                                          ? `⚔ ${act.encounterId}`
+                                          : act.type === "quick_save"
+                                            ? `Guardar ${act.slotId ?? "slot_1"}`
+                                            : act.type === "complete_objective"
+                                              ? `Objetivo`
+                                              : act.type === "notify"
+                                                ? `Aviso`
+                                                : act.type;
                             return (
                               <span
                                 key={`${act.type}_${idx}`}
@@ -1060,6 +1102,11 @@ export const GameplayAiPanel: React.FC = () => {
                                   propId: tr.linkedPropId ?? sceneProps[0]?.id ?? "",
                                   state: "open"
                                 };
+                              } else if (kind === "start_battle") {
+                                extra = {
+                                  type: "start_battle",
+                                  encounterId: battles[0]?.id ?? ""
+                                };
                               } else if (kind === "give_item") {
                                 extra = {
                                   type: "give_item",
@@ -1081,6 +1128,7 @@ export const GameplayAiPanel: React.FC = () => {
                             className="cursor-pointer rounded border border-dashed border-slate-700 bg-slate-950/80 px-1 py-0.5 text-[9px] text-slate-400 outline-none hover:border-emerald-400/50 hover:text-emerald-200"
                           >
                             <option value="">+ Acción</option>
+                            <option value="start_battle">Combate RPG</option>
                             <option value="set_prop_state">Estado Prop</option>
                             <option value="give_item">Dar Ítem</option>
                             <option value="play_sfx">SFX</option>
@@ -1107,6 +1155,8 @@ export const GameplayAiPanel: React.FC = () => {
               {items.map((item) => {
                 const liveQty = runtimeInventory[item.id] ?? 0;
                 const startQty = startingInventory[item.id] ?? 0;
+                const isStartEquipped = startingEquipped.includes(item.id);
+                const isLiveEquipped = runtimeEquipped.includes(item.id);
                 const eff = item.statEffects?.[0];
                 return (
                   <div
@@ -1127,6 +1177,19 @@ export const GameplayAiPanel: React.FC = () => {
                       >
                         ×{liveQty}
                       </span>
+                      {liveQty > 0 && item.kind === "equipment" && (
+                        <button
+                          type="button"
+                          onClick={() => toggleEquipItem(item.id)}
+                          className={`cursor-pointer rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+                            isLiveEquipped
+                              ? "bg-sky-500/30 text-sky-200 ring-1 ring-sky-400/50"
+                              : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                          }`}
+                        >
+                          {isLiveEquipped ? "Equipado" : "Equipar"}
+                        </button>
+                      )}
                       {liveQty > 0 && (item.kind === "consumable" || (item.statEffects?.length ?? 0) > 0) && (
                         <button
                           type="button"
@@ -1184,6 +1247,52 @@ export const GameplayAiPanel: React.FC = () => {
                         updateItem(item.id, (prev) => ({ ...prev, description: e.target.value }))
                       }
                     />
+
+                    {item.kind === "equipment" && (
+                      <div className="space-y-1">
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                          <label className="flex items-center gap-1 rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-[9.5px] text-rose-300">
+                            <Swords className="h-3 w-3 shrink-0" />
+                            <span>ATK +</span>
+                            <input
+                              type="number"
+                              className="w-full bg-transparent text-right font-mono text-slate-100 outline-none"
+                              value={item.atkBonus ?? 0}
+                              onChange={(e) =>
+                                updateItem(item.id, (prev) => ({
+                                  ...prev,
+                                  atkBonus: Number(e.target.value) || 0
+                                }))
+                              }
+                            />
+                          </label>
+                          <label className="flex items-center gap-1 rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 text-[9.5px] text-sky-300">
+                            <Shield className="h-3 w-3 shrink-0" />
+                            <span>DEF +</span>
+                            <input
+                              type="number"
+                              className="w-full bg-transparent text-right font-mono text-slate-100 outline-none"
+                              value={item.defBonus ?? 0}
+                              onChange={(e) =>
+                                updateItem(item.id, (prev) => ({
+                                  ...prev,
+                                  defBonus: Number(e.target.value) || 0
+                                }))
+                              }
+                            />
+                          </label>
+                        </div>
+                        <label className="flex cursor-pointer items-center gap-1.5 text-[9.5px] text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={isStartEquipped}
+                            onChange={() => toggleStartingEquippedItem(item.id)}
+                            className="accent-sky-400"
+                          />
+                          Equipado al iniciar
+                        </label>
+                      </div>
+                    )}
 
                     {item.kind === "consumable" && (
                       <div className="grid grid-cols-[1fr_54px_56px] gap-1 text-[10px]">
@@ -1286,8 +1395,10 @@ export const GameplayAiPanel: React.FC = () => {
                     name,
                     description: "",
                     kind: newItemKind,
-                    stackable: true,
-                    maxStack: 99,
+                    stackable: newItemKind !== "equipment",
+                    maxStack: newItemKind === "equipment" ? 1 : 99,
+                    atkBonus: newItemKind === "equipment" ? 5 : undefined,
+                    defBonus: newItemKind === "equipment" ? 0 : undefined,
                     statEffects:
                       newItemKind === "consumable"
                         ? [{ variable: "hp", op: "add", value: 25 }]
@@ -1299,6 +1410,225 @@ export const GameplayAiPanel: React.FC = () => {
                 <Plus className="h-3.5 w-3.5" />
               </button>
             </div>
+          </StudioCard>
+
+          {/* 3D Turn-Based Battle Encounters */}
+          <StudioCard>
+            <div className="flex items-center justify-between gap-2">
+              <StudioSectionTitle
+                icon={<Swords className="h-3.5 w-3.5" />}
+                title={`Combate 3D (${battles.length})`}
+                accent="fuchsia"
+              />
+              <button
+                type="button"
+                className="studio-btn-primary shrink-0 py-1 px-2 text-[10px]"
+                onClick={() => {
+                  const enemyChar = characters.find((c) => c.controllerMode !== "third_person") ?? characters[0];
+                  addBattleEncounter(
+                    createDefaultBattleEncounter({
+                      enemyCharacterId: enemyChar?.id,
+                      enemyName: enemyChar?.name ?? "Rival"
+                    })
+                  );
+                }}
+              >
+                <Plus className="h-3 w-3" /> Encuentro
+              </button>
+            </div>
+
+            {battles.length === 0 ? (
+              <p className="text-[10px] text-slate-400">
+                Crea encuentros por turnos y lánzalos desde triggers 3D, eventos o con{" "}
+                <code className="font-mono text-rose-300">@battle id</code>.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {battles.map((enc) => (
+                  <div
+                    key={enc.id}
+                    className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        className="min-w-0 flex-1 bg-transparent text-[11px] font-semibold text-slate-100 outline-none"
+                        value={enc.name}
+                        onChange={(e) =>
+                          updateBattleEncounter(enc.id, (prev) => ({
+                            ...prev,
+                            name: e.target.value
+                          }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        title="Probar este encuentro ahora"
+                        onClick={() => startBattle(enc.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-rose-200 hover:bg-rose-500/35"
+                      >
+                        <Play className="h-2.5 w-2.5 fill-current" />
+                        Probar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeBattleEncounter(enc.id)}
+                        className="cursor-pointer text-slate-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <input
+                        className="studio-input"
+                        placeholder="Nombre enemigo"
+                        value={enc.enemyName}
+                        onChange={(e) =>
+                          updateBattleEncounter(enc.id, (prev) => ({
+                            ...prev,
+                            enemyName: e.target.value
+                          }))
+                        }
+                      />
+                      <select
+                        className="studio-input"
+                        value={enc.enemyCharacterId ?? ""}
+                        onChange={(e) =>
+                          updateBattleEncounter(enc.id, (prev) => ({
+                            ...prev,
+                            enemyCharacterId: e.target.value || undefined
+                          }))
+                        }
+                      >
+                        <option value="">(Sin VRM 3D)</option>
+                        {characters.map((ch) => (
+                          <option key={ch.id} value={ch.id}>
+                            {ch.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-5 gap-1 text-[9.5px]">
+                      <label className="space-y-0.5 text-slate-400">
+                        <span>HP</span>
+                        <input
+                          type="number"
+                          min={1}
+                          className="studio-input font-mono text-[10px]"
+                          value={enc.enemyMaxHp}
+                          onChange={(e) =>
+                            updateBattleEncounter(enc.id, (prev) => ({
+                              ...prev,
+                              enemyMaxHp: Math.max(1, Number(e.target.value) || 1)
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="space-y-0.5 text-slate-400">
+                        <span>ATK</span>
+                        <input
+                          type="number"
+                          min={1}
+                          className="studio-input font-mono text-[10px]"
+                          value={enc.enemyAtk}
+                          onChange={(e) =>
+                            updateBattleEncounter(enc.id, (prev) => ({
+                              ...prev,
+                              enemyAtk: Math.max(1, Number(e.target.value) || 1)
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="space-y-0.5 text-slate-400">
+                        <span>DEF</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className="studio-input font-mono text-[10px]"
+                          value={enc.enemyDef}
+                          onChange={(e) =>
+                            updateBattleEncounter(enc.id, (prev) => ({
+                              ...prev,
+                              enemyDef: Math.max(0, Number(e.target.value) || 0)
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="space-y-0.5 text-slate-400">
+                        <span>EXP</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className="studio-input font-mono text-[10px]"
+                          value={enc.rewardExp}
+                          onChange={(e) =>
+                            updateBattleEncounter(enc.id, (prev) => ({
+                              ...prev,
+                              rewardExp: Math.max(0, Number(e.target.value) || 0)
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="space-y-0.5 text-slate-400">
+                        <span>Oro</span>
+                        <input
+                          type="number"
+                          min={0}
+                          className="studio-input font-mono text-[10px]"
+                          value={enc.rewardGold}
+                          onChange={(e) =>
+                            updateBattleEncounter(enc.id, (prev) => ({
+                              ...prev,
+                              rewardGold: Math.max(0, Number(e.target.value) || 0)
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10px]">
+                      <select
+                        className="studio-input flex-1 text-[10px]"
+                        value={enc.rewardItemId ?? ""}
+                        onChange={(e) =>
+                          updateBattleEncounter(enc.id, (prev) => ({
+                            ...prev,
+                            rewardItemId: e.target.value || undefined,
+                            rewardItemQty: e.target.value ? prev.rewardItemQty ?? 1 : undefined
+                          }))
+                        }
+                      >
+                        <option value="">(Sin ítem de recompensa)</option>
+                        {items.map((it) => (
+                          <option key={it.id} value={it.id}>
+                            + {it.name}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[9.5px] text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={enc.canFlee ?? true}
+                          onChange={(e) =>
+                            updateBattleEncounter(enc.id, (prev) => ({
+                              ...prev,
+                              canFlee: e.target.checked
+                            }))
+                          }
+                          className="accent-rose-400"
+                        />
+                        Huir
+                      </label>
+                    </div>
+
+                    <div className="font-mono text-[8.5px] text-slate-500">
+                      ID: {enc.id} · DSL: @battle {enc.id}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </StudioCard>
         </div>
       )}
@@ -1504,6 +1834,8 @@ export const GameplayAiPanel: React.FC = () => {
                         nextAction = { type, itemId: items[0]?.id ?? "pocion_vida", quantity: 1 };
                       } else if (type === "start_dialogue") {
                         nextAction = { type, dialogueId: project.dialogues[0]?.id ?? "main_story" };
+                      } else if (type === "start_battle") {
+                        nextAction = { type, encounterId: battles[0]?.id ?? "" };
                       } else if (type === "change_scene") {
                         nextAction = { type, sceneId: project.scenes[0]?.id ?? "scene_main", fade: "fade_black" };
                       } else {
@@ -1517,6 +1849,7 @@ export const GameplayAiPanel: React.FC = () => {
                   >
                     <option value="notify">Mostrar Notificación</option>
                     <option value="start_dialogue">Iniciar Diálogo</option>
+                    <option value="start_battle">Iniciar Combate RPG</option>
                     <option value="give_item">Dar Ítem RPG</option>
                     <option value="remove_item">Quitar Ítem RPG</option>
                     <option value="change_scene">Cambiar Escena</option>
@@ -1538,6 +1871,28 @@ export const GameplayAiPanel: React.FC = () => {
                         }))
                       }
                     />
+                  )}
+                  {firstAction?.type === "start_battle" && (
+                    <select
+                      className="studio-input text-[10px]"
+                      value={firstAction.encounterId}
+                      onChange={(e) =>
+                        updateEventRule(rule.id, (r) => ({
+                          ...r,
+                          actions: [
+                            { type: "start_battle", encounterId: e.target.value },
+                            ...r.actions.slice(1)
+                          ]
+                        }))
+                      }
+                    >
+                      <option value="">(Elegir encuentro)</option>
+                      {battles.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} ({b.id})
+                        </option>
+                      ))}
+                    </select>
                   )}
                   {(firstAction?.type === "give_item" || firstAction?.type === "remove_item") && (
                     <div className="grid grid-cols-[1fr_60px] gap-1">

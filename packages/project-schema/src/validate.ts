@@ -39,6 +39,7 @@ export function validateProject(project: unknown): ValidationIssue[] {
   const cinematicIds = new Set((p.cinematics ?? []).map((c) => c.id));
   const questIds = new Set((p.quests ?? []).map((q) => q.id));
   const itemIds = new Set((p.items ?? []).map((i) => i.id));
+  const battleIds = new Set((p.battles ?? []).map((b) => b.id));
   const allPropIds = new Set(
     (p.scenes ?? []).flatMap((s) => (s.props ?? []).map((pr) => pr.id))
   );
@@ -57,6 +58,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
           path: basePath,
           severity: "error",
           message: `La acción start_dialogue apunta al diálogo inexistente '${action.dialogueId}'.`
+        });
+      }
+      if (action.type === "start_battle" && !battleIds.has(action.encounterId)) {
+        issues.push({
+          path: basePath,
+          severity: "error",
+          message: `La acción start_battle apunta al encuentro inexistente '${action.encounterId}'.`
         });
       }
       if (action.type === "play_cinematic" && !cinematicIds.has(action.cinematicId)) {
@@ -297,6 +305,13 @@ export function validateProject(project: unknown): ValidationIssue[] {
           message: `El nodo prop_state referencia un objeto 3D inexistente: '${node.propId}'.`
         });
       }
+      if (node.type === "battle" && !battleIds.has(node.encounterId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.encounterId`,
+          severity: "error",
+          message: `El nodo battle apunta al encuentro inexistente '${node.encounterId}'.`
+        });
+      }
       if (node.type === "audio" && node.audioAssetId && !assetIds.has(node.audioAssetId)) {
         issues.push({
           path: `$.dialogues.${dlg.id}.${node.id}.audioAssetId`,
@@ -363,6 +378,25 @@ export function validateProject(project: unknown): ValidationIssue[] {
 
   for (const ev of p.events ?? []) {
     validateActions(ev.actions, `$.events.${ev.id}.actions`);
+  }
+
+  for (const b of p.battles ?? []) {
+    if (!Number.isFinite(b.enemyMaxHp) || b.enemyMaxHp <= 0) {
+      issues.push({
+        path: `$.battles.${b.id}.enemyMaxHp`,
+        severity: "warning",
+        message: `El encuentro '${b.name}' debe tener enemyMaxHp > 0.`
+      });
+    }
+    if (b.rewardItemId && !itemIds.has(b.rewardItemId)) {
+      issues.push({
+        path: `$.battles.${b.id}.rewardItemId`,
+        severity: "warning",
+        message: `El encuentro '${b.name}' referencia una recompensa inexistente: '${b.rewardItemId}'.`
+      });
+    }
+    validateActions(b.onVictoryActions, `$.battles.${b.id}.onVictoryActions`);
+    validateActions(b.onDefeatActions, `$.battles.${b.id}.onDefeatActions`);
   }
 
   for (const fsm of p.stateMachines ?? []) {

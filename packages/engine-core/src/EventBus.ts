@@ -1,4 +1,5 @@
 import type {
+  BattleSkillDefinition,
   ControllerMode,
   DialogueChoice,
   ExpressionPresetName,
@@ -7,6 +8,41 @@ import type {
   ScreenFadeMode
 } from "@vrmstage/project-schema";
 import type { GizmoTarget, GizmoTransformCommit } from "./camera/TransformGizmo.js";
+
+export type BattlePhase = "player_turn" | "enemy_turn" | "victory" | "defeat" | "fled";
+
+export interface BattleStateSnapshot {
+  active: boolean;
+  encounterId: string;
+  encounterName: string;
+  phase: BattlePhase;
+  turn: number;
+  enemyName: string;
+  enemyCharacterId?: string;
+  enemyHp: number;
+  enemyMaxHp: number;
+  enemyAtk: number;
+  enemyDef: number;
+  playerHp: number;
+  playerMaxHp: number;
+  playerMp: number;
+  playerAtk: number;
+  playerDef: number;
+  playerLevel: number;
+  defending: boolean;
+  canFlee: boolean;
+  skills: BattleSkillDefinition[];
+  log: string[];
+  lastOutcome?: {
+    result: "victory" | "defeat" | "fled";
+    expGained: number;
+    goldGained: number;
+    leveledUp: boolean;
+    newLevel?: number;
+    itemName?: string;
+    itemQty?: number;
+  };
+}
 
 export interface DialogueDisplayState {
   active: boolean;
@@ -91,6 +127,8 @@ export interface EngineEventMap {
   variablesChanged: Record<string, GameVariableValue>;
   questsChanged: QuestDefinition[];
   inventoryChanged: Record<string, number>;
+  equippedItemsChanged: string[];
+  battleState: BattleStateSnapshot | null;
   nearbyTriggerChanged: NearbyTriggerInfo | null;
   gameNotification: GameNotification;
   fsmStateChanged: FsmStateChangeEvent;

@@ -11,6 +11,7 @@ import {
   LIGHTING_PRESETS,
   resolveGameUiConfig,
   type AssetEntry,
+  type BattleEncounterDefinition,
   type BoneAttachment,
   type BuiltinScenePropId,
   type CameraBookmark,
@@ -291,6 +292,13 @@ export interface EditorStore {
   updateItem: (itemId: string, updater: (item: ItemDefinition) => ItemDefinition) => void;
   removeItem: (itemId: string) => void;
   setStartingInventoryItem: (itemId: string, quantity: number) => void;
+  toggleStartingEquippedItem: (itemId: string) => void;
+  addBattleEncounter: (encounter: BattleEncounterDefinition) => void;
+  updateBattleEncounter: (
+    encounterId: string,
+    updater: (enc: BattleEncounterDefinition) => BattleEncounterDefinition
+  ) => void;
+  removeBattleEncounter: (encounterId: string) => void;
   upsertStateMachine: (fsm: StateMachineDefinition) => void;
   removeStateMachine: (fsmId: string) => void;
   upsertNeuralBehavior: (nn: NeuralBehaviorConfig) => void;
@@ -1535,10 +1543,14 @@ export const useProjectStore = create<EditorStore>((set) => ({
     set((state) => {
       const nextStarting = { ...(state.project.startingInventory ?? {}) };
       delete nextStarting[itemId];
+      const nextEquipped = (state.project.startingEquippedItems ?? []).filter(
+        (id) => id !== itemId
+      );
       return commitProjectChange(state, "Eliminar ítem RPG", {
         ...state.project,
         items: (state.project.items ?? []).filter((i) => i.id !== itemId),
-        startingInventory: nextStarting
+        startingInventory: nextStarting,
+        startingEquippedItems: nextEquipped
       });
     }),
 
@@ -1556,6 +1568,45 @@ export const useProjectStore = create<EditorStore>((set) => ({
         startingInventory: nextStarting
       });
     }),
+
+  toggleStartingEquippedItem: (itemId) =>
+    set((state) => {
+      const current = state.project.startingEquippedItems ?? [];
+      const exists = current.includes(itemId);
+      const nextEquipped = exists
+        ? current.filter((id) => id !== itemId)
+        : [...current, itemId];
+      return commitProjectChange(state, "Editar equipo inicial", {
+        ...state.project,
+        startingEquippedItems: nextEquipped
+      });
+    }),
+
+  addBattleEncounter: (encounter) =>
+    set((state) =>
+      commitProjectChange(state, "Añadir encuentro RPG", {
+        ...state.project,
+        battles: [...(state.project.battles ?? []), encounter]
+      })
+    ),
+
+  updateBattleEncounter: (encounterId, updater) =>
+    set((state) =>
+      commitProjectChange(state, "Editar encuentro RPG", {
+        ...state.project,
+        battles: (state.project.battles ?? []).map((b) =>
+          b.id === encounterId ? updater(b) : b
+        )
+      })
+    ),
+
+  removeBattleEncounter: (encounterId) =>
+    set((state) =>
+      commitProjectChange(state, "Eliminar encuentro RPG", {
+        ...state.project,
+        battles: (state.project.battles ?? []).filter((b) => b.id !== encounterId)
+      })
+    ),
 
   upsertStateMachine: (fsm) =>
     set((state) => {

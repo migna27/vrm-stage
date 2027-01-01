@@ -7,6 +7,9 @@ import {
   Lock,
   Save,
   ScrollText,
+  Shield,
+  Sparkles,
+  Swords,
   Trash2,
   X
 } from "lucide-react";
@@ -25,6 +28,7 @@ import {
 } from "@vrmstage/project-schema";
 import type {
   BacklogEntry,
+  BattleStateSnapshot,
   DialogueDisplayState,
   GameNotification,
   NearbyTriggerInfo,
@@ -43,6 +47,8 @@ interface Props {
   variables?: Record<string, GameVariableValue>;
   items?: ItemDefinition[];
   inventory?: Record<string, number>;
+  equippedItems?: string[];
+  battleState?: BattleStateSnapshot | null;
   nearbyTrigger?: NearbyTriggerInfo | null;
   notifications?: GameNotification[];
   showHud?: boolean;
@@ -52,6 +58,13 @@ interface Props {
   onReturnToStage?: () => void;
   onInteractTrigger?: () => void;
   onUseItem?: (itemId: string) => void;
+  onToggleEquip?: (itemId: string) => void;
+  onBattleAttack?: () => void;
+  onBattleUseSkill?: (skillId: string) => void;
+  onBattleDefend?: () => void;
+  onBattleUseItem?: (itemId: string) => void;
+  onBattleFlee?: () => void;
+  onBattleClose?: () => void;
   onVoiceBlip?: (speakerName?: string) => void;
   onChoiceSfx?: () => void;
   saveSlots?: SaveSlotEntry[];
@@ -73,6 +86,8 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   variables = {},
   items = [],
   inventory = {},
+  equippedItems = [],
+  battleState = null,
   nearbyTrigger = null,
   notifications = [],
   showHud = false,
@@ -82,6 +97,13 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   onReturnToStage,
   onInteractTrigger,
   onUseItem,
+  onToggleEquip,
+  onBattleAttack,
+  onBattleUseSkill,
+  onBattleDefend,
+  onBattleUseItem,
+  onBattleFlee,
+  onBattleClose,
   onVoiceBlip,
   onChoiceSfx,
   saveSlots = [],
@@ -96,11 +118,18 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   const [showBacklog, setShowBacklog] = useState(false);
   const [showSaves, setShowSaves] = useState(false);
   const [showInventory, setShowInventory] = useState(false);
+  const [battleMenu, setBattleMenu] = useState<"main" | "skills" | "items">("main");
 
   const ui = resolveGameUiConfig(gameUi, genre);
   const theme = GAME_UI_THEME_STYLES[ui.themePreset];
   const speed = getTextSpeedTiming(ui.textSpeed);
   const isTyping = dialogue.active && visibleChars < dialogue.text.length;
+
+  useEffect(() => {
+    if (!battleState?.active || battleState.phase !== "player_turn") {
+      setBattleMenu("main");
+    }
+  }, [battleState?.active, battleState?.phase, battleState?.turn]);
 
   useEffect(() => {
     setVisibleChars(
@@ -187,6 +216,11 @@ export const VisualNovelOverlay: React.FC<Props> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (battleState?.active && battleMenu !== "main") {
+          e.preventDefault();
+          setBattleMenu("main");
+          return;
+        }
         if (showBacklog) {
           e.preventDefault();
           setShowBacklog(false);
@@ -200,13 +234,34 @@ export const VisualNovelOverlay: React.FC<Props> = ({
         return;
       }
 
-      if (!dialogue.active || showBacklog || showSaves || showInventory) {
-        return;
-      }
-
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+
+      if (battleState?.active) {
+        if (battleState.phase === "player_turn") {
+          if (e.key === "1") {
+            e.preventDefault();
+            onBattleAttack?.();
+          } else if (e.key === "2") {
+            e.preventDefault();
+            onBattleDefend?.();
+          }
+        } else if (
+          (battleState.phase === "victory" ||
+            battleState.phase === "defeat" ||
+            battleState.phase === "fled") &&
+          (e.key === "Enter" || e.key === " ")
+        ) {
+          e.preventDefault();
+          onBattleClose?.();
+        }
+        return;
+      }
+
+      if (!dialogue.active || showBacklog || showSaves || showInventory) {
         return;
       }
 
@@ -240,11 +295,16 @@ export const VisualNovelOverlay: React.FC<Props> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    battleMenu,
+    battleState,
     dialogue.active,
     dialogue.choices,
     dialogue.isCinematicLine,
     dialogue.text.length,
     onAdvance,
+    onBattleAttack,
+    onBattleClose,
+    onBattleDefend,
     onChoiceSfx,
     onChoose,
     showBacklog,
@@ -470,7 +530,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
       <div className="flex-1" />
 
       {/* Interactive 3D Trigger Prompt (floating world-anchored or bottom fallback) */}
-      {nearbyTrigger && !dialogue.active && (
+      {nearbyTrigger && !dialogue.active && !battleState?.active && (
         nearbyTrigger.screenPos?.visible ? (
           <div
             className="pointer-events-auto absolute z-20"
@@ -776,6 +836,8 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                 <div className="py-6 text-center text-slate-400">Tu mochila está vacía.</div>
               ) : (
                 ownedItems.map(({ id, qty, def }) => {
+                  const isEquipped = equippedItems.includes(id);
+                  const isEquipment = def?.kind === "equipment";
                   const canUse =
                     Boolean(onUseItem) &&
                     Boolean(
@@ -798,7 +860,7 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                       className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="truncate font-semibold text-slate-100">
                             {def?.name ?? id}
                           </span>
@@ -806,11 +868,34 @@ export const VisualNovelOverlay: React.FC<Props> = ({
                             {kindLabel}
                           </span>
                           <span className="font-mono text-[10px] text-amber-300">×{qty}</span>
+                          {def?.atkBonus ? (
+                            <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-200">
+                              ATK +{def.atkBonus}
+                            </span>
+                          ) : null}
+                          {def?.defBonus ? (
+                            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-sky-200">
+                              DEF +{def.defBonus}
+                            </span>
+                          ) : null}
                         </div>
                         {def?.description && (
                           <p className="mt-0.5 text-[10.5px] text-slate-400">{def.description}</p>
                         )}
                       </div>
+                      {isEquipment && onToggleEquip && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleEquip(id)}
+                          className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            isEquipped
+                              ? "bg-sky-500/30 text-sky-100 ring-1 ring-sky-400/60 hover:bg-sky-500/40"
+                              : "bg-slate-800 text-slate-100 hover:bg-slate-700"
+                          }`}
+                        >
+                          {isEquipped ? "Equipado ✓" : "Equipar"}
+                        </button>
+                      )}
                       {canUse && (
                         <button
                           type="button"
@@ -828,6 +913,211 @@ export const VisualNovelOverlay: React.FC<Props> = ({
           </div>
         </div>
       )}
+
+      {/* 3D Turn-Based RPG Battle HUD */}
+      {battleState?.active && (() => {
+        const enemyPct = Math.max(0, Math.min(100, (battleState.enemyHp / Math.max(1, battleState.enemyMaxHp)) * 100));
+        const playerPct = Math.max(0, Math.min(100, (battleState.playerHp / Math.max(1, battleState.playerMaxHp)) * 100));
+        const isFinished =
+          battleState.phase === "victory" ||
+          battleState.phase === "defeat" ||
+          battleState.phase === "fled";
+        const battleConsumables = ownedItems.filter(
+          ({ def }) => def && (def.kind === "consumable" || (def.statEffects?.length ?? 0) > 0)
+        );
+        return (
+          <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between p-4">
+            {/* Upper Enemy Card */}
+            <div className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl border p-3 shadow-2xl backdrop-blur-md"
+              style={{
+                backgroundColor: `rgba(${theme.panelBgRgb}, 0.9)`,
+                borderColor: "rgba(244, 63, 94, 0.55)",
+                color: theme.textColor
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className="flex items-center gap-1.5 text-rose-200">
+                  <Swords className="h-3.5 w-3.5 text-rose-400" />
+                  {battleState.enemyName}
+                </span>
+                <span className="font-mono text-[10.5px] text-rose-300">
+                  Turno {battleState.turn} · HP {battleState.enemyHp}/{battleState.enemyMaxHp}
+                </span>
+              </div>
+              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-white/10">
+                <div
+                  className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-300"
+                  style={{ width: `${enemyPct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Lower Player Battle Panel */}
+            <div
+              className="pointer-events-auto mx-auto w-full max-w-2xl space-y-2.5 rounded-2xl border p-4 shadow-2xl backdrop-blur-md"
+              style={{
+                backgroundColor: `rgba(${theme.panelBgRgb}, ${Math.max(0.88, ui.dialogueOpacity)})`,
+                borderColor: theme.borderColor,
+                color: theme.textColor
+              }}
+            >
+              {/* Battle Log (last 4 entries) */}
+              <div className="space-y-0.5 rounded-lg bg-slate-950/65 px-3 py-2 text-[11px] leading-snug text-slate-200">
+                {battleState.log.slice(-4).map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
+              </div>
+
+              {/* Player Stats Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center gap-2 font-semibold">
+                  <span style={{ color: ui.accentColor }}>Nv {battleState.playerLevel}</span>
+                  <span>HP {battleState.playerHp}/{battleState.playerMaxHp}</span>
+                  <span className="text-sky-300">MP {battleState.playerMp}</span>
+                  <span className="font-mono text-[10px] text-rose-300">ATK {battleState.playerAtk}</span>
+                  <span className="font-mono text-[10px] text-sky-200">DEF {battleState.playerDef}</span>
+                </div>
+                <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-900/90">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-300"
+                    style={{ width: `${playerPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Battle Commands or Outcome */}
+              {isFinished ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2.5">
+                  <div className="text-xs font-semibold">
+                    {battleState.phase === "victory" && (
+                      <span className="text-emerald-300">
+                        ¡Victoria! +{battleState.lastOutcome?.expGained ?? 0} EXP · +
+                        {battleState.lastOutcome?.goldGained ?? 0} Oro
+                        {battleState.lastOutcome?.itemName
+                          ? ` · +${battleState.lastOutcome.itemQty ?? 1} ${battleState.lastOutcome.itemName}`
+                          : ""}
+                        {battleState.lastOutcome?.leveledUp
+                          ? ` · ¡Subiste a Nivel ${battleState.lastOutcome.newLevel}!`
+                          : ""}
+                      </span>
+                    )}
+                    {battleState.phase === "defeat" && (
+                      <span className="text-rose-300">
+                        Derrota — regresarás con la mitad de tu HP.
+                      </span>
+                    )}
+                    {battleState.phase === "fled" && (
+                      <span className="text-amber-200">Escapaste del combate.</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onBattleClose?.()}
+                    style={{ backgroundColor: ui.accentColor }}
+                    className="cursor-pointer rounded-lg px-4 py-1.5 text-xs font-bold text-[#0b1120] transition hover:brightness-110"
+                  >
+                    Continuar (Enter)
+                  </button>
+                </div>
+              ) : battleMenu === "skills" ? (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {battleState.skills.map((sk) => {
+                      const canAfford = battleState.playerMp >= sk.mpCost;
+                      return (
+                        <button
+                          key={sk.id}
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => onBattleUseSkill?.(sk.id)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-fuchsia-400/45 bg-fuchsia-950/55 px-3 py-1.5 text-[11px] font-semibold text-fuchsia-100 transition hover:bg-fuchsia-900/70 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Sparkles className="h-3 w-3 text-fuchsia-300" />
+                          <span>{sk.name}</span>
+                          <span className="font-mono text-[9.5px] text-sky-300">{sk.mpCost} MP</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setBattleMenu("main")}
+                      className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
+                    >
+                      Volver (Esc)
+                    </button>
+                  </div>
+                </div>
+              ) : battleMenu === "items" ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {battleConsumables.length === 0 ? (
+                    <span className="py-1 text-[11px] text-slate-400">Sin consumibles disponibles.</span>
+                  ) : (
+                    battleConsumables.map(({ id, qty, def }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onBattleUseItem?.(id)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-950/55 px-3 py-1.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-900/70"
+                      >
+                        <Backpack className="h-3 w-3 text-amber-300" />
+                        <span>{def?.name ?? id}</span>
+                        <span className="font-mono text-[9.5px] text-amber-300">×{qty}</span>
+                      </button>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("main")}
+                    className="cursor-pointer rounded-lg border border-slate-700 bg-slate-900/80 px-3 py-1.5 text-[11px] text-slate-200 hover:bg-slate-800"
+                  >
+                    Volver (Esc)
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onBattleAttack?.()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-500 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:bg-rose-400"
+                  >
+                    <Swords className="h-3.5 w-3.5" /> Atacar (1)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("skills")}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-fuchsia-400/50 bg-fuchsia-950/60 px-3 py-2 text-xs font-semibold text-fuchsia-100 transition hover:bg-fuchsia-900/75"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-fuchsia-300" /> Habilidades
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onBattleDefend?.()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-400/50 bg-sky-950/60 px-3 py-2 text-xs font-semibold text-sky-100 transition hover:bg-sky-900/75"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-sky-300" /> Defender (2)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBattleMenu("items")}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-950/60 px-3 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-900/75"
+                  >
+                    <Backpack className="h-3.5 w-3.5 text-amber-300" /> Mochila
+                  </button>
+                  {battleState.canFlee && (
+                    <button
+                      type="button"
+                      onClick={() => onBattleFlee?.()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+                    >
+                      Huir
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

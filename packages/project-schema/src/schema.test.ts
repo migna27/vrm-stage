@@ -4,6 +4,7 @@ import { parseStoryDSL, serializeStoryDSL } from "./dsl.js";
 import { validateProject } from "./validate.js";
 import {
   BUILTIN_SCENE_PROP_LIST,
+  createDefaultBattleEncounter,
   createFsmFromPreset,
   createTriggerForProp,
   getDefaultInteractionPresetForProp,
@@ -353,8 +354,12 @@ Hana [happy]: "¡Escucha la música!"
     expect(rpg.variables?.hp).toBe(100);
     expect(rpg.quests?.length).toBe(1);
     expect(rpg.stateMachines?.length).toBe(1);
-    expect(rpg.items?.length).toBe(2);
+    expect(rpg.items?.length).toBe(3);
     expect(rpg.startingInventory?.pocion_vida).toBe(2);
+    expect(rpg.startingEquippedItems).toContain("espada_novato");
+    expect(rpg.battles?.length).toBe(1);
+    expect(rpg.battles?.[0].id).toBe("battle_guardian");
+    expect(rpg.dialogues[0].nodes.some((n) => n.type === "battle")).toBe(true);
     expect(rpg.quests?.[0].objectives).toHaveLength(3);
     expect(rpg.scenes[0].triggers?.length).toBe(4);
     expect(rpg.scenes[0].triggers?.[0].kind).toBe("interact");
@@ -708,6 +713,90 @@ Hana [happy]: "Hola" cam=invalida
           i.severity === "warning" &&
           i.path === "$.dialogues.main_story.prop_bad_node.propId"
       )
+    ).toBe(true);
+  });
+
+  it("creates default battle encounters, round-trips @battle DSL, and validates battle references", () => {
+    const encounter = createDefaultBattleEncounter({ name: "Prueba", enemyName: "Slime" });
+    expect(encounter.enemyMaxHp).toBeGreaterThan(0);
+    expect(encounter.enemyAtk).toBeGreaterThan(0);
+    expect(encounter.skills?.length).toBeGreaterThanOrEqual(2);
+    expect(encounter.canFlee).toBe(true);
+
+    const parsed = parseStoryDSL(
+      `Guía [happy]: "En guardia."\n@battle battle_guardian\nGuía [relaxed]: "Bien hecho."`,
+      "dlg_battle",
+      "Batalla"
+    );
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.graph.nodes[1]).toMatchObject({
+      type: "battle",
+      encounterId: "battle_guardian"
+    });
+
+    const serialized = serializeStoryDSL(parsed.graph);
+    expect(serialized).toContain("@battle battle_guardian");
+    const reparsed = parseStoryDSL(serialized, "dlg_battle", "Batalla");
+    expect(reparsed.errors).toHaveLength(0);
+    expect(reparsed.graph.nodes[1]).toMatchObject({
+      type: "battle",
+      encounterId: "battle_guardian"
+    });
+
+    const badDsl = parseStoryDSL(`Guía [neutral]: "Hola"\n@battle`);
+    expect(badDsl.errors).toHaveLength(1);
+    expect(badDsl.errors[0].line).toBe(2);
+
+    const proj = createNewProject({ title: "Battle Validation", genre: "rpg_3d" });
+    proj.battles?.push({
+      id: "battle_bad",
+      name: "Batalla Rota",
+      enemyName: "Bug",
+      enemyMaxHp: 0,
+      enemyAtk: 10,
+      enemyDef: 1,
+      rewardExp: 10,
+      rewardGold: 5,
+      rewardItemId: "missing_reward_item"
+    });
+    proj.scenes[0].triggers?.push({
+      id: "trig_bad_battle",
+      name: "Trigger Roto",
+      enabled: true,
+      kind: "interact",
+      position: [0, 0, 0],
+      radius: 1.5,
+      actions: [{ type: "start_battle", encounterId: "missing_battle_trig" }]
+    });
+    proj.events?.push({
+      id: "ev_bad_battle",
+      name: "Evento Roto",
+      enabled: true,
+      trigger: { type: "manual" },
+      conditions: [],
+      actions: [{ type: "start_battle", encounterId: "missing_battle_ev" }]
+    });
+    proj.dialogues[0].nodes.push({
+      id: "dlg_bad_battle",
+      type: "battle",
+      encounterId: "missing_battle_dlg"
+    });
+
+    const issues = validateProject(proj);
+    expect(
+      issues.some((i) => i.severity === "error" && i.message.includes("missing_battle_trig"))
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.severity === "error" && i.message.includes("missing_battle_ev"))
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.severity === "error" && i.message.includes("missing_battle_dlg"))
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path.includes("battle_bad.enemyMaxHp"))
+    ).toBe(true);
+    expect(
+      issues.some((i) => i.severity === "warning" && i.path.includes("battle_bad.rewardItemId"))
     ).toBe(true);
   });
 });

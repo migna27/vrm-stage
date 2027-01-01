@@ -23,6 +23,7 @@ export interface DialogueActionHandler {
   onFormatText?: (text: string) => string;
   onPropState?: (node: Extract<DialogueNode, { type: "prop_state" }>) => void;
   onPlayVoice?: (assetId: string | undefined, speakerId?: string) => boolean;
+  onStartBattle?: (encounterId: string, onDone: () => void) => void;
   onEnd?: (dialogueId?: string) => void;
 }
 
@@ -40,6 +41,7 @@ export class DialogueRunner {
   private active = false;
   private waitingForChoice = false;
   private waitingForCinematic = false;
+  private waitingForBattle = false;
   private backlog: BacklogEntry[] = [];
   private handler: DialogueActionHandler;
 
@@ -71,6 +73,7 @@ export class DialogueRunner {
     this.active = true;
     this.waitingForChoice = false;
     this.waitingForCinematic = false;
+    this.waitingForBattle = false;
     this.backlog = [];
     const clamped = Math.max(0, Math.min(Math.max(0, graph.nodes.length - 1), nodeIndex));
     this.index = clamped - 1;
@@ -82,6 +85,7 @@ export class DialogueRunner {
     this.active = true;
     this.waitingForChoice = false;
     this.waitingForCinematic = false;
+    this.waitingForBattle = false;
     this.backlog = [];
 
     if (startNodeId) {
@@ -97,6 +101,7 @@ export class DialogueRunner {
     this.active = false;
     this.waitingForChoice = false;
     this.waitingForCinematic = false;
+    this.waitingForBattle = false;
     this.handler.onPlayVoice?.(undefined);
     this.handler.onDisplay({
       active: false,
@@ -107,7 +112,13 @@ export class DialogueRunner {
   }
 
   next(): void {
-    if (!this.active || !this.graph || this.waitingForChoice || this.waitingForCinematic) {
+    if (
+      !this.active ||
+      !this.graph ||
+      this.waitingForChoice ||
+      this.waitingForCinematic ||
+      this.waitingForBattle
+    ) {
       return;
     }
 
@@ -232,9 +243,23 @@ export class DialogueRunner {
           this.active = false;
           this.waitingForChoice = false;
           this.waitingForCinematic = false;
+          this.waitingForBattle = false;
           this.handler.onPlayVoice?.(undefined);
           this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
           this.handler.onChangeScene?.(node);
+          return;
+
+        case "battle":
+          if (!this.handler.onStartBattle) {
+            break;
+          }
+          this.waitingForBattle = true;
+          this.handler.onPlayVoice?.(undefined);
+          this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
+          this.handler.onStartBattle(node.encounterId, () => {
+            this.waitingForBattle = false;
+            if (this.active) this.next();
+          });
           return;
 
         case "switch_mode":
@@ -269,7 +294,15 @@ export class DialogueRunner {
   }
 
   choose(choice: DialogueChoice): void {
-    if (!this.active || !this.graph || !this.waitingForChoice) return;
+    if (
+      !this.active ||
+      !this.graph ||
+      !this.waitingForChoice ||
+      this.waitingForCinematic ||
+      this.waitingForBattle
+    ) {
+      return;
+    }
     this.waitingForChoice = false;
 
     if (choice.setVars) {

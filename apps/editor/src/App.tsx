@@ -148,6 +148,8 @@ const StudioShell: React.FC<StudioShellProps> = ({
     runtimeVars,
     runtimeQuests,
     runtimeInventory,
+    runtimeEquipped,
+    battleState,
     nearbyTrigger,
     notifications,
     renderStats,
@@ -173,6 +175,13 @@ const StudioShell: React.FC<StudioShellProps> = ({
     getDialogueBacklog,
     interactWithNearbyTrigger,
     useInventoryItem,
+    toggleEquipItem,
+    battleAttack,
+    battleUseSkill,
+    battleDefend,
+    battleUseItem,
+    battleFlee,
+    closeBattle,
     syncResetCamera,
     toggleAudioMute,
     setShowColliderHelpers,
@@ -816,6 +825,8 @@ const StudioShell: React.FC<StudioShellProps> = ({
               variables={runtimeVars}
               items={project.items}
               inventory={runtimeInventory}
+              equippedItems={runtimeEquipped}
+              battleState={battleState}
               nearbyTrigger={nearbyTrigger}
               notifications={notifications}
               showHud={isPlaying}
@@ -825,6 +836,13 @@ const StudioShell: React.FC<StudioShellProps> = ({
               onReturnToStage={toggleThirdPerson}
               onInteractTrigger={interactWithNearbyTrigger}
               onUseItem={useInventoryItem}
+              onToggleEquip={toggleEquipItem}
+              onBattleAttack={battleAttack}
+              onBattleUseSkill={battleUseSkill}
+              onBattleDefend={battleDefend}
+              onBattleUseItem={battleUseItem}
+              onBattleFlee={battleFlee}
+              onBattleClose={closeBattle}
               onVoiceBlip={playVoiceBlip}
               onChoiceSfx={() => playSfx("select")}
               saveSlots={saveSlots}

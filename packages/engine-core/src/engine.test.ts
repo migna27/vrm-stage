@@ -3,6 +3,7 @@ import * as THREE from "three";
 import {
   createDefaultNeuralBehavior,
   createFsmFromPreset,
+  createNewProject,
   createSampleProject,
   TINY_MLP_PRESETS
 } from "@vrmstage/project-schema";
@@ -11,6 +12,7 @@ import { AudioManager } from "./audio/AudioManager.js";
 import { CinematicPlayer, computeCinematicTimeline } from "./cinematics/CinematicPlayer.js";
 import { AccessorySpringSolver, SimplePhysicsWorld } from "./physics/PhysicsWorld.js";
 import { QuestEventSystem } from "./gameplay/QuestEventSystem.js";
+import { BattleSystem } from "./gameplay/BattleSystem.js";
 import { SaveGameManager } from "./gameplay/SaveGameManager.js";
 import {
   buildSensoryInputVector,
@@ -1562,5 +1564,254 @@ describe("@vrmstage/engine-core", () => {
 
     mgr.dispose();
     shaderRegistry.dispose();
+  });
+
+  it("manages RPG equipment bonuses, auto-unequip on removal, multi-level-up, and save state", () => {
+    const equippedEvents: string[][] = [];
+    const sfxEvents: string[] = [];
+    const qe = new QuestEventSystem({
+      onVariablesChanged: vi.fn(),
+      onQuestsChanged: vi.fn(),
+      onInventoryChanged: vi.fn(),
+      onEquippedChanged: (eq) => equippedEvents.push(eq),
+      onNotify: vi.fn(),
+      onStartDialogue: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSetLight: vi.fn(),
+      onSetParticles: vi.fn(),
+      onSetAnim: vi.fn(),
+      onSetFsmState: vi.fn(),
+      onPlaySfx: (sfx) => sfxEvents.push(sfx)
+    });
+
+    const proj = createNewProject({ title: "RPG Equip", genre: "rpg_3d" });
+    qe.resetRuntime(proj);
+
+    expect(qe.getEquippedItems()).toEqual(["espada_novato"]);
+    expect(qe.getEquipmentBonuses()).toEqual({ atkBonus: 6, defBonus: 0 });
+    expect(qe.toggleEquipItem("pocion_vida")).toBe(false);
+
+    expect(qe.toggleEquipItem("espada_novato")).toBe(true);
+    expect(qe.getEquippedItems()).toEqual([]);
+    expect(qe.getEquipmentBonuses()).toEqual({ atkBonus: 0, defBonus: 0 });
+
+    expect(qe.toggleEquipItem("espada_novato")).toBe(true);
+    expect(qe.getEquippedItems()).toEqual(["espada_novato"]);
+    expect(qe.getEquipmentBonuses()).toEqual({ atkBonus: 6, defBonus: 0 });
+
+    // Multi-level-up: level 1->2 costs 100, 2->3 costs 200 (320 exp -> level 3, exp 20)
+    const baseVars = qe.getVariables();
+    const baseMaxHp = Number(baseVars.maxHp ?? 100);
+    const baseMp = Number(baseVars.mp ?? 40);
+    const baseAtk = Number(baseVars.atk ?? 14);
+    const baseDef = Number(baseVars.def ?? 5);
+    qe.mutateVariable({ variable: "hp", op: "set", value: 25 });
+    const lvlRes = qe.awardExpAndCheckLevelUp(320);
+    expect(lvlRes).toEqual({ leveledUp: true, newLevel: 3 });
+    expect(qe.getVariables()).toMatchObject({
+      nivel: 3,
+      exp: 20,
+      maxHp: baseMaxHp + 30,
+      hp: baseMaxHp + 30,
+      mp: baseMp + 20,
+      atk: baseAtk + 6,
+      def: baseDef + 2
+    });
+    expect(sfxEvents).toContain("quest_complete");
+
+    // Export/import preserves equippedItems and drops items missing from inventory
+    const saved = qe.exportState();
+    expect(saved.equippedItems).toEqual(["espada_novato"]);
+    qe.importState({
+      ...saved,
+      equippedItems: ["espada_novato", "fantasma_no_existe"]
+    });
+    expect(qe.getEquippedItems()).toEqual(["espada_novato"]);
+
+    // Removing the equipped item auto-unequips it and emits onEquippedChanged
+    equippedEvents.length = 0;
+    expect(qe.removeItem("espada_novato", 1)).toBe(true);
+    expect(qe.getEquippedItems()).toEqual([]);
+    expect(qe.getEquipmentBonuses()).toEqual({ atkBonus: 0, defBonus: 0 });
+    expect(equippedEvents[equippedEvents.length - 1]).toEqual([]);
+  });
+
+  it("runs deterministic BattleSystem flows: attack, skills, defend, item, victory, flee, and defeat", () => {
+    const victoryActionsRun: string[] = [];
+    const finishedResults: string[] = [];
+    const makeQe = () => {
+      const qe = new QuestEventSystem({
+        onVariablesChanged: vi.fn(),
+        onQuestsChanged: vi.fn(),
+        onInventoryChanged: vi.fn(),
+        onNotify: vi.fn(),
+        onStartDialogue: vi.fn(),
+        onPlayCinematic: vi.fn(),
+        onSetLight: vi.fn(),
+        onSetParticles: vi.fn(),
+        onSetAnim: vi.fn(),
+        onSetFsmState: vi.fn()
+      });
+      const proj = createNewProject({ title: "RPG Battle", genre: "rpg_3d" });
+      qe.resetRuntime(proj);
+      return { qe, proj };
+    };
+
+    const battle = new BattleSystem(
+      {
+        onStateChanged: vi.fn(),
+        onRunActions: (actions) => {
+          actions.forEach((a) => {
+            if (a.type === "notify") victoryActionsRun.push(a.message);
+          });
+        },
+        onBattleFinished: (res) => finishedResults.push(res)
+      },
+      () => 0.5 // deterministic rollJitter() === 0
+    );
+
+    // 1. Victory flow with equipment bonus, skill, defend, insufficient MP, item, and level-up
+    const { qe, proj } = makeQe();
+    const guardian = proj.battles![0];
+    const startSnap = battle.start(
+      {
+        ...guardian,
+        enemyMaxHp: 56,
+        enemyAtk: 18,
+        enemyDef: 4,
+        rewardExp: 110,
+        rewardGold: 40,
+        onVictoryActions: [{ type: "notify", message: "victoria_ok" }]
+      },
+      qe,
+      "jugador"
+    );
+    // Player base atk 14 + espada_novato (+6) = 20; base def 5
+    expect(startSnap.playerAtk).toBe(20);
+    expect(startSnap.playerDef).toBe(5);
+    expect(startSnap.enemyHp).toBe(56);
+
+    // Attack: 20 - 4*0.5 = 18 dmg -> enemy 38; enemy hits 18 - 5*0.45 = 15.75 -> 16 dmg -> player 84
+    const afterAtk = battle.playerAttack()!;
+    expect(afterAtk.enemyHp).toBe(38);
+    expect(afterAtk.playerHp).toBe(84);
+
+    // Insufficient MP keeps player_turn
+    qe.mutateVariable({ variable: "mp", op: "set", value: 5 });
+    const afterLowMp = battle.playerUseSkill("skill_golpe_estelar")!;
+    expect(afterLowMp.phase).toBe("player_turn");
+    expect(afterLowMp.log[afterLowMp.log.length - 1]).toContain("MP insuficiente");
+
+    // Defend adds +6 MP (5 -> 11) and halves enemy damage (floor(16 * 0.5) = 8 -> player 76)
+    const afterDef = battle.playerDefend()!;
+    expect(afterDef.playerMp).toBe(11);
+    expect(afterDef.playerHp).toBe(76);
+
+    // Heal skill costs 8 MP (11 -> 3), heals +35 capped at 100, enemy hits 16 -> player 84
+    const afterHeal = battle.playerUseSkill("skill_luz_sanadora")!;
+    expect(afterHeal.playerMp).toBe(3);
+    expect(afterHeal.playerHp).toBe(84);
+
+    // Consumable item heals (pocion_vida +40 -> capped 100, enemy hits 16 -> 84) and consumes item
+    const potionsBefore = qe.getItemCount("pocion_vida");
+    const afterItem = battle.playerUseItem("pocion_vida")!;
+    expect(qe.getItemCount("pocion_vida")).toBe(potionsBefore - 1);
+    expect(afterItem.playerHp).toBe(84);
+
+    // Skill damage finishes enemy: 20*0.8 + 24 - 4*0.4 = 16 + 24 - 1.6 = 38.4 -> 38 dmg -> enemy 0
+    qe.mutateVariable({ variable: "mp", op: "set", value: 20 });
+    const goldBefore = Number(qe.getVariables().oro ?? 0);
+    const victorySnap = battle.playerUseSkill("skill_golpe_estelar")!;
+    expect(victorySnap.phase).toBe("victory");
+    expect(victorySnap.enemyHp).toBe(0);
+    expect(victorySnap.lastOutcome?.leveledUp).toBe(true);
+    expect(victorySnap.lastOutcome?.newLevel).toBe(2);
+    expect(qe.getVariables().oro).toBe(goldBefore + 40);
+    expect(qe.getItemCount("pocion_vida")).toBe(potionsBefore);
+
+    battle.closeBattle();
+    expect(battle.isActive()).toBe(false);
+    expect(victoryActionsRun).toEqual(["victoria_ok"]);
+    expect(finishedResults).toEqual(["victory"]);
+
+    // 2. Flee disallowed vs allowed
+    const fleeCase = makeQe();
+    battle.start({ ...guardian, canFlee: false }, fleeCase.qe);
+    expect(battle.playerFlee()!.phase).toBe("player_turn");
+    battle.forceStop();
+
+    battle.start({ ...guardian, canFlee: true }, fleeCase.qe);
+    expect(battle.playerFlee()!.phase).toBe("fled");
+    battle.closeBattle();
+    expect(finishedResults).toEqual(["victory", "fled"]);
+
+    // 3. Defeat keeps 0 HP on defeat screen and restores 50% HP on closeBattle
+    const loseCase = makeQe();
+    loseCase.qe.mutateVariable({ variable: "maxHp", op: "set", value: 100 });
+    loseCase.qe.mutateVariable({ variable: "hp", op: "set", value: 10 });
+    battle.start(
+      {
+        ...guardian,
+        enemyAtk: 50,
+        enemyMaxHp: 200,
+        onDefeatActions: [{ type: "notify", message: "derrota_ok" }]
+      },
+      loseCase.qe
+    );
+    const defeatSnap = battle.playerAttack()!;
+    expect(defeatSnap.phase).toBe("defeat");
+    expect(defeatSnap.playerHp).toBe(0);
+    expect(loseCase.qe.getVariables().hp).toBe(0);
+
+    battle.closeBattle();
+    expect(loseCase.qe.getVariables().hp).toBe(50);
+    expect(victoryActionsRun).toContain("derrota_ok");
+    expect(finishedResults).toEqual(["victory", "fled", "defeat"]);
+  });
+
+  it("pauses DialogueRunner on battle node until battle completion callback runs", () => {
+    const displays: Array<{ active: boolean; text: string }> = [];
+    let resumeBattle: (() => void) | null = null;
+    const startedEncounters: string[] = [];
+
+    const runner = new DialogueRunner({
+      onDisplay: (state) => displays.push({ active: state.active, text: state.text }),
+      onCamera: vi.fn(),
+      onAnim: vi.fn(),
+      onEffect: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSwitchMode: vi.fn(),
+      onStartBattle: (encounterId, onDone) => {
+        startedEncounters.push(encounterId);
+        resumeBattle = onDone;
+      }
+    });
+
+    runner.start({
+      id: "dlg_b",
+      name: "Batalla",
+      nodes: [
+        { id: "n1", type: "say", speakerName: "Guía", text: "Antes" },
+        { id: "n2", type: "battle", encounterId: "battle_guardian" },
+        { id: "n3", type: "say", speakerName: "Guía", text: "Después" }
+      ]
+    });
+
+    expect(displays[displays.length - 1]).toEqual({ active: true, text: "Antes" });
+
+    // Advance into battle node
+    runner.next();
+    expect(startedEncounters).toEqual(["battle_guardian"]);
+    expect(displays[displays.length - 1]).toEqual({ active: false, text: "" });
+    expect(resumeBattle).not.toBeNull();
+
+    // Calling next() while waiting for battle must be ignored
+    const countWhileWaiting = displays.length;
+    runner.next();
+    expect(displays.length).toBe(countWhileWaiting);
+
+    // Resuming advances to the post-battle dialogue line
+    resumeBattle!();
+    expect(displays[displays.length - 1]).toEqual({ active: true, text: "Después" });
   });
 });

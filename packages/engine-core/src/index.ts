@@ -15,6 +15,7 @@ export * from "./camera/TransformGizmo.js";
 export * from "./cinematics/CinematicPlayer.js";
 export * from "./dialogue/DialogueRunner.js";
 export * from "./gameplay/QuestEventSystem.js";
+export * from "./gameplay/BattleSystem.js";
 export * from "./gameplay/SaveGameManager.js";
 export * from "./behavior/NeuralBehaviorRuntime.js";
 export * from "./behavior/FsmRuntime.js";
