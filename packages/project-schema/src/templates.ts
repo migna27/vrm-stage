@@ -231,7 +231,36 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
             speakerName: "Protagonista",
             expression: "neutral",
             animation: "idle",
-            text: "Escena inicial de tu novela visual. Edita este diálogo en el panel Diálogos."
+            cameraPreset: "medium",
+            text: "Escena inicial de tu novela visual. Edita este guion o añade nuevas ramas en Diálogos."
+          },
+          {
+            id: "choice_inicio",
+            type: "choice",
+            prompt: "¿Cómo quieres saludar?",
+            choices: [
+              {
+                id: "choice_inicio_opt_1",
+                label: "Saludar con entusiasmo",
+                setVars: [{ variable: "afinidad", op: "add", value: 1 }],
+                targetNodeId: "node_respuesta"
+              },
+              {
+                id: "choice_inicio_opt_2",
+                label: "Observar en silencio",
+                targetNodeId: "node_respuesta"
+              }
+            ]
+          },
+          {
+            id: "node_respuesta",
+            type: "say",
+            speakerId: "protagonista",
+            speakerName: "Protagonista",
+            expression: "happy",
+            animation: "wave",
+            cameraPreset: "closeup",
+            text: "¡Qué bien! Tu afinidad actual es {afinidad}. Puedes añadir más guiones, voces y ramas en el panel Diálogos."
           }
         ]
       }
@@ -400,6 +429,27 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
           { type: "quick_save", slotId: "slot_1" },
           { type: "notify", message: "HP/MP restaurados y partida guardada (Ranura 1)." }
         ]
+      },
+      {
+        id: "trig_portal",
+        name: "Activar Portal Sellado",
+        enabled: true,
+        once: true,
+        kind: "interact",
+        position: [-2.6, 0, -2.8],
+        radius: 2.0,
+        promptLabel: "Activar Portal Sellado",
+        color: "#a855f7",
+        linkedPropId: "prop_portal",
+        conditions: [{ variable: "item:llave_antigua", op: ">=", value: 1 }],
+        lockedMessage: "Portal sellado. Necesitas la Llave Antigua del cofre ({item:llave_antigua}/1).",
+        actions: [
+          { type: "set_prop_state", propId: "prop_portal", state: "activated" },
+          { type: "remove_item", itemId: "llave_antigua", quantity: 1 },
+          { type: "play_sfx", sfx: "magic_sparkle" },
+          { type: "complete_objective", questId: "quest_inicio", objectiveId: "obj_activar_portal" },
+          { type: "start_dialogue", dialogueId: "dlg_portal" }
+        ]
       }
     ];
     baseProject.quests = [
@@ -419,6 +469,11 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
             id: "obj_abrir_cofre",
             label: "Abrir el Cofre del Tesoro",
             completed: false
+          },
+          {
+            id: "obj_activar_portal",
+            label: "Desbloquear el Portal Sellado",
+            completed: false
           }
         ]
       }
@@ -435,7 +490,34 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
             speakerName: "Guía",
             expression: "happy",
             animation: "wave",
-            text: "Todo listo para tu RPG 3D. Edita esta misión y los eventos en Lógica/IA."
+            cameraPreset: "medium",
+            text: "Veo que empiezas tu viaje con {oro} de oro. Todo está listo para tu RPG 3D."
+          },
+          {
+            id: "npc_2",
+            type: "say",
+            speakerId: "npc_guia",
+            speakerName: "Guía",
+            expression: "relaxed",
+            animation: "talk",
+            cameraPreset: "closeup",
+            text: "Abre el Cofre del Tesoro para conseguir la Llave Antigua y desbloquear el Portal Sellado."
+          }
+        ]
+      },
+      {
+        id: "dlg_portal",
+        name: "Portal Activado",
+        nodes: [
+          {
+            id: "portal_1",
+            type: "say",
+            speakerId: "npc_guia",
+            speakerName: "Guía",
+            expression: "surprised",
+            animation: "happy_jump",
+            cameraPreset: "closeup",
+            text: "¡El Portal Sellado ha despertado! Llevas {oro} de oro listo para la siguiente zona."
           }
         ]
       }
@@ -482,6 +564,18 @@ export function createNewProject(options: NewProjectOptions): VRMStageProject {
         rotationDeg: [0, 0, 0],
         scale: [1, 1, 1],
         color: "#38bdf8",
+        solid: true
+      },
+      {
+        id: "prop_portal",
+        name: "Portal Sellado",
+        kind: "builtin_prop",
+        builtinProp: "portal",
+        visible: true,
+        position: [-2.6, 0, -2.8],
+        rotationDeg: [0, 30, 0],
+        scale: [1, 1, 1],
+        color: "#a855f7",
         solid: true
       }
     ];

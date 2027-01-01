@@ -88,6 +88,7 @@ export class VRMStageEngine {
   private windScratch = new THREE.Vector3();
   private projScratch = new THREE.Vector3();
   private lastProjectedNearby: { triggerId: string; x: number; y: number; visible: boolean } | null = null;
+  private activeVoiceSpeakerId: string | undefined = undefined;
   private disposed = false;
   private onCinematicCompleteCallback: (() => void) | null = null;
   private notifCounter = 1;
@@ -469,6 +470,27 @@ export class VRMStageEngine {
           startDialogueId: node.startDialogueId
         });
       },
+      onFormatText: (text) => this.questEvents.formatText(text),
+      onPropState: (node) => {
+        if (this.props.setPropState(node.propId, node.state)) {
+          this.refreshPhysicsColliders();
+        }
+      },
+      onPlayVoice: (assetId, speakerId) => {
+        this.audio.stopVoiceClip();
+        if (!assetId || !this.project) {
+          this.activeVoiceSpeakerId = undefined;
+          return false;
+        }
+        const asset = this.project.assets.find((a) => a.id === assetId && a.kind === "audio");
+        if (!asset) {
+          this.activeVoiceSpeakerId = undefined;
+          return false;
+        }
+        this.activeVoiceSpeakerId = speakerId;
+        this.audio.playAudioClip(asset.url);
+        return true;
+      },
       onEnd: (dialogueId) => this.questEvents.onDialogueEnd(dialogueId)
     });
 
@@ -823,6 +845,8 @@ export class VRMStageEngine {
 
   resetGameplayState(): void {
     if (!this.project) return;
+    this.audio.stopVoiceClip();
+    this.activeVoiceSpeakerId = undefined;
     this.characters.resetCharactersToConfig();
     this.controller.resetBodies();
     this.props.resetStates();
@@ -916,6 +940,8 @@ export class VRMStageEngine {
   stopPlayback(): void {
     this.dialogueRunner.stop();
     this.cinematicPlayer.stop();
+    this.audio.stopVoiceClip();
+    this.activeVoiceSpeakerId = undefined;
     this.setTalking(undefined, false);
     this.events.emit("screenFade", "none");
   }
@@ -1154,12 +1180,16 @@ export class VRMStageEngine {
 
     this.cinematicPlayer.update(dt);
     this.shaderRegistry.update(dt);
+    if (this.activeVoiceSpeakerId && !this.audio.isVoiceClipPlaying()) {
+      this.activeVoiceSpeakerId = undefined;
+    }
     this.characters.update(
       dt,
       this.elapsedSec,
       wind,
       this.cameraDirector.camera,
-      this.audio.getVoiceAmplitude()
+      this.audio.getVoiceAmplitude(),
+      this.activeVoiceSpeakerId
     );
     this.lightingAndEffects.update(dt, wind);
     this.props.update(this.elapsedSec, dt);

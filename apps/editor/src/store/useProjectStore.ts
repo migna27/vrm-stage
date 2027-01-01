@@ -136,6 +136,7 @@ export interface EditorStore {
   selectedColliderId: string | null;
   selectedTriggerId: string | null;
   selectedPropId: string | null;
+  selectedDialogueId: string;
   selectedCinematicId: string;
   selectedCinematicStepId: string | null;
   isPlaying: boolean;
@@ -170,6 +171,7 @@ export interface EditorStore {
   setSelectedColliderId: (id: string | null) => void;
   setSelectedTriggerId: (id: string | null) => void;
   setSelectedPropId: (id: string | null) => void;
+  setSelectedDialogueId: (dialogueId: string) => void;
   setSelectedCinematicId: (id: string) => void;
   setSelectedCinematicStepId: (id: string | null) => void;
   setPlaying: (playing: boolean) => void;
@@ -269,6 +271,11 @@ export interface EditorStore {
   addCinematicStep: (cinematicId: string, step: CinematicStep) => void;
 
   // Dialogue
+  addDialogueGraph: (name?: string) => string;
+  duplicateDialogueGraph: (dialogueId: string) => string | null;
+  renameDialogueGraph: (dialogueId: string, name: string) => void;
+  removeDialogueGraph: (dialogueId: string) => void;
+  setSceneActiveDialogue: (dialogueId: string) => void;
   updateDialogueGraph: (graph: DialogueGraph) => void;
 
   // Phase 2: Variables, Quests, Events, Items, FSMs & Neural Behaviors
@@ -316,6 +323,8 @@ export const useProjectStore = create<EditorStore>((set) => ({
   selectedColliderId: null,
   selectedTriggerId: null,
   selectedPropId: null,
+  selectedDialogueId:
+    initialProject.scenes[0]?.activeDialogueId ?? initialProject.dialogues[0]?.id ?? "",
   selectedCinematicId: initialProject.cinematics[0]?.id ?? "",
   selectedCinematicStepId: null,
   isPlaying: false,
@@ -363,6 +372,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
   setSelectedColliderId: (selectedColliderId) => set({ selectedColliderId }),
   setSelectedTriggerId: (selectedTriggerId) => set({ selectedTriggerId }),
   setSelectedPropId: (selectedPropId) => set({ selectedPropId }),
+  setSelectedDialogueId: (selectedDialogueId) => set({ selectedDialogueId }),
   setSelectedCinematicId: (selectedCinematicId) =>
     set({ selectedCinematicId, selectedCinematicStepId: null }),
   setSelectedCinematicStepId: (selectedCinematicStepId) => set({ selectedCinematicStepId }),
@@ -406,6 +416,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
       selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
       selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
       selectedPropId: scene?.props?.[0]?.id ?? null,
+      selectedDialogueId: scene?.activeDialogueId ?? project.dialogues[0]?.id ?? "",
       selectedCinematicId: project.cinematics[0]?.id ?? "",
       selectedCinematicStepId: null,
       gizmoTargetKind: "character",
@@ -440,9 +451,16 @@ export const useProjectStore = create<EditorStore>((set) => ({
         state.selectedCharacterId,
         state.selectedAttachmentId
       );
+      const activeSc =
+        res.snapshot.scenes.find((s) => s.id === res.snapshot.activeSceneId) ??
+        res.snapshot.scenes[0];
+      const validDlg = res.snapshot.dialogues.some((d) => d.id === state.selectedDialogueId)
+        ? state.selectedDialogueId
+        : activeSc?.activeDialogueId ?? res.snapshot.dialogues[0]?.id ?? "";
       return {
         project: res.snapshot,
         ...sel,
+        selectedDialogueId: validDlg,
         ...getHistoryMeta(),
         statusMessage: `Deshacer: ${res.label}`
       };
@@ -457,9 +475,16 @@ export const useProjectStore = create<EditorStore>((set) => ({
         state.selectedCharacterId,
         state.selectedAttachmentId
       );
+      const activeSc =
+        res.snapshot.scenes.find((s) => s.id === res.snapshot.activeSceneId) ??
+        res.snapshot.scenes[0];
+      const validDlg = res.snapshot.dialogues.some((d) => d.id === state.selectedDialogueId)
+        ? state.selectedDialogueId
+        : activeSc?.activeDialogueId ?? res.snapshot.dialogues[0]?.id ?? "";
       return {
         project: res.snapshot,
         ...sel,
+        selectedDialogueId: validDlg,
         ...getHistoryMeta(),
         statusMessage: `Rehacer: ${res.label}`
       };
@@ -513,6 +538,7 @@ export const useProjectStore = create<EditorStore>((set) => ({
         selectedColliderId: scene?.physics.colliders[0]?.id ?? null,
         selectedTriggerId: scene?.triggers?.[0]?.id ?? null,
         selectedPropId: scene?.props?.[0]?.id ?? null,
+        selectedDialogueId: scene?.activeDialogueId ?? nextProject.dialogues[0]?.id ?? "",
         selectedCinematicId: nextProject.cinematics[0]?.id ?? "",
         selectedCinematicStepId: null,
         gizmoTargetKind: "character",
@@ -762,10 +788,18 @@ export const useProjectStore = create<EditorStore>((set) => ({
       };
       const sel = resolveValidSelection(nextProject, state.selectedCharacterId, state.selectedAttachmentId);
       const nextScene = nextProject.scenes.find((s) => s.id === sceneId);
+      const nextDlgId =
+        nextScene?.activeDialogueId &&
+        nextProject.dialogues.some((d) => d.id === nextScene.activeDialogueId)
+          ? nextScene.activeDialogueId
+          : nextProject.dialogues.some((d) => d.id === state.selectedDialogueId)
+            ? state.selectedDialogueId
+            : nextProject.dialogues[0]?.id ?? "";
       const extra = {
         ...sel,
         selectedTriggerId: nextScene?.triggers?.[0]?.id ?? null,
-        selectedPropId: nextScene?.props?.[0]?.id ?? null
+        selectedPropId: nextScene?.props?.[0]?.id ?? null,
+        selectedDialogueId: nextDlgId
       };
       if (recordHistory) {
         return commitProjectChange(state, "Cambiar escena", nextProject, extra);
@@ -1288,6 +1322,124 @@ export const useProjectStore = create<EditorStore>((set) => ({
         )
       })
     ),
+
+  addDialogueGraph: (name) => {
+    const id = `dlg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+    set((state) => {
+      const activeScene =
+        state.project.scenes.find((s) => s.id === state.project.activeSceneId) ??
+        state.project.scenes[0];
+      const firstChar = activeScene?.characters[0];
+      const nextIndex = state.project.dialogues.length + 1;
+      const graph: DialogueGraph = {
+        id,
+        name: name?.trim() || `Diálogo ${nextIndex}`,
+        nodes: [
+          {
+            id: `say_${Date.now().toString(36)}`,
+            type: "say",
+            speakerId: firstChar?.id ?? "narrador",
+            speakerName: firstChar?.name ?? "Narrador",
+            expression: "neutral",
+            animation: "talk",
+            text: "Nueva línea de diálogo..."
+          }
+        ]
+      };
+      return commitProjectChange(
+        state,
+        "Crear diálogo",
+        {
+          ...state.project,
+          dialogues: [...state.project.dialogues, graph]
+        },
+        {
+          selectedDialogueId: id,
+          statusMessage: `Guion creado: ${graph.name}`
+        }
+      );
+    });
+    return id;
+  },
+
+  duplicateDialogueGraph: (dialogueId) => {
+    let createdId: string | null = null;
+    set((state) => {
+      const src = state.project.dialogues.find((d) => d.id === dialogueId);
+      if (!src) return state;
+      const newId = `dlg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      createdId = newId;
+      const cloned: DialogueGraph = {
+        ...createSnapshotClone(src),
+        id: newId,
+        name: `${src.name} (Copia)`
+      };
+      return commitProjectChange(
+        state,
+        "Duplicar diálogo",
+        {
+          ...state.project,
+          dialogues: [...state.project.dialogues, cloned]
+        },
+        {
+          selectedDialogueId: newId,
+          statusMessage: `Guion duplicado: ${cloned.name}`
+        }
+      );
+    });
+    return createdId;
+  },
+
+  renameDialogueGraph: (dialogueId, name) =>
+    set((state) =>
+      commitProjectChange(state, "Renombrar diálogo", {
+        ...state.project,
+        dialogues: state.project.dialogues.map((d) =>
+          d.id === dialogueId ? { ...d, name } : d
+        )
+      })
+    ),
+
+  removeDialogueGraph: (dialogueId) =>
+    set((state) => {
+      if (state.project.dialogues.length <= 1) return state;
+      const remaining = state.project.dialogues.filter((d) => d.id !== dialogueId);
+      if (remaining.length === state.project.dialogues.length) return state;
+      const fallbackId = remaining[0].id;
+      const nextScenes = state.project.scenes.map((s) =>
+        s.activeDialogueId === dialogueId ? { ...s, activeDialogueId: fallbackId } : s
+      );
+      return commitProjectChange(
+        state,
+        "Eliminar diálogo",
+        {
+          ...state.project,
+          dialogues: remaining,
+          scenes: nextScenes
+        },
+        {
+          selectedDialogueId:
+            state.selectedDialogueId === dialogueId ? fallbackId : state.selectedDialogueId,
+          statusMessage: "Guion eliminado"
+        }
+      );
+    }),
+
+  setSceneActiveDialogue: (dialogueId) =>
+    set((state) => {
+      if (!state.project.dialogues.some((d) => d.id === dialogueId)) return state;
+      return commitProjectChange(
+        state,
+        "Establecer diálogo inicial",
+        updateSceneHelper(state.project, (s) => ({
+          ...s,
+          activeDialogueId: dialogueId
+        })),
+        {
+          statusMessage: "Diálogo inicial de la escena actualizado."
+        }
+      );
+    }),
 
   updateDialogueGraph: (graph) =>
     set((state) =>

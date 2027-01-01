@@ -1,12 +1,31 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Code2, FileJson, GitBranch, LayoutList, Play, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Code2,
+  Copy,
+  FileJson,
+  GitBranch,
+  LayoutList,
+  Play,
+  Plus,
+  Star,
+  Trash2
+} from "lucide-react";
 import {
   parseStoryDSL,
   serializeStoryDSL,
   validateProject,
   type BgmPresetId,
+  type CameraPresetName,
+  type ConditionOp,
   type DialogueNode,
   type ExpressionPresetName,
+  type GameVariableValue,
+  type LightingPresetId,
+  type PropStateMode,
+  type SceneParticlePreset,
   type ScreenFadeMode,
   type SfxPresetId,
   type VRMStageProject
@@ -21,6 +40,13 @@ import {
   type VisualGraphEdge,
   type VisualGraphNode
 } from "./VisualNodeGraph";
+
+function parseScalar(raw: string): GameVariableValue {
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  if (/^-?\d+(\.\d+)?$/.test(raw.trim())) return Number(raw.trim());
+  return raw;
+}
 
 function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
   switch (type) {
@@ -40,6 +66,8 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
       return "amber";
     case "item":
       return "amber";
+    case "prop_state":
+      return "emerald";
     case "audio":
       return "sky";
     case "scene":
@@ -52,13 +80,30 @@ function getDialogueNodeAccent(type: DialogueNode["type"]): GraphNodeAccent {
 }
 
 export const DialogueHybridPanel: React.FC = () => {
-  const { project, updateDialogueGraph, loadProject, setStatusMessage } = useProjectStore();
+  const {
+    project,
+    selectedDialogueId,
+    setSelectedDialogueId,
+    addDialogueGraph,
+    duplicateDialogueGraph,
+    renameDialogueGraph,
+    removeDialogueGraph,
+    setSceneActiveDialogue,
+    updateDialogueGraph,
+    loadProject,
+    setStatusMessage
+  } = useProjectStore();
   const { playFromDialogueNode } = useEngine();
   const [mode, setMode] = useState<"visual" | "graph" | "dsl" | "json">("visual");
   const [selectedGraphNodeId, setSelectedGraphNodeId] = useState<string | null>(null);
   const activeScene = project.scenes.find((s) => s.id === project.activeSceneId) ?? project.scenes[0];
   const graph =
-    project.dialogues.find((d) => d.id === activeScene?.activeDialogueId) ?? project.dialogues[0];
+    project.dialogues.find((d) => d.id === selectedDialogueId) ??
+    project.dialogues.find((d) => d.id === activeScene?.activeDialogueId) ??
+    project.dialogues[0];
+  const sceneProps = activeScene?.props ?? [];
+  const audioAssets = project.assets.filter((a) => a.kind === "audio");
+  const isInitialForScene = Boolean(graph && activeScene?.activeDialogueId === graph.id);
 
   const [dslText, setDslText] = useState(() => (graph ? serializeStoryDSL(graph) : ""));
   const [dslErrors, setDslErrors] = useState<{ line: number; message: string }[]>([]);
@@ -104,6 +149,9 @@ export const DialogueHybridPanel: React.FC = () => {
       } else if (node.type === "item") {
         title = node.action === "give" ? "Dar Ítem" : "Quitar Ítem";
         subtitle = `${node.itemId} ×${node.quantity ?? 1}`;
+      } else if (node.type === "prop_state") {
+        title = "Prop 3D";
+        subtitle = `${node.propId} → ${node.state}`;
       } else if (node.type === "audio") {
         title = "Audio";
         subtitle = node.bgm ? `BGM: ${node.bgm}` : node.sfx ? `SFX: ${node.sfx}` : "Audio";
@@ -198,10 +246,23 @@ export const DialogueHybridPanel: React.FC = () => {
   };
 
   const addNode = (
-    kind: "say" | "choice" | "camera" | "effect" | "set_var" | "quest" | "item" | "audio" | "scene"
+    kind:
+      | "say"
+      | "choice"
+      | "branch"
+      | "camera"
+      | "effect"
+      | "set_var"
+      | "quest"
+      | "item"
+      | "prop_state"
+      | "audio"
+      | "scene"
+      | "jump"
   ) => {
     const id = `${kind}_${Date.now().toString(36)}`;
     const defaultChar = activeScene?.characters[0];
+    const firstNodeId = graph.nodes[0]?.id ?? id;
     let node: DialogueNode;
     if (kind === "say") {
       node = {
@@ -217,10 +278,22 @@ export const DialogueHybridPanel: React.FC = () => {
       node = {
         id,
         type: "choice",
+        prompt: "Elige una opción:",
         choices: [
-          { id: `${id}_a`, label: "Opción A", targetNodeId: graph.nodes[0]?.id },
+          { id: `${id}_a`, label: "Opción A", targetNodeId: firstNodeId },
           { id: `${id}_b`, label: "Explorar 3ª persona", switchMode: "third_person" }
         ]
+      };
+    } else if (kind === "branch") {
+      node = {
+        id,
+        type: "branch",
+        condition: {
+          variable: Object.keys(project.variables ?? {})[0] ?? "afinidad",
+          op: ">=",
+          value: 1
+        },
+        trueNodeId: firstNodeId
       };
     } else if (kind === "camera") {
       node = {
@@ -255,6 +328,13 @@ export const DialogueHybridPanel: React.FC = () => {
         itemId: project.items?.[0]?.id ?? "pocion_vida",
         quantity: 1
       };
+    } else if (kind === "prop_state") {
+      node = {
+        id,
+        type: "prop_state",
+        propId: sceneProps[0]?.id ?? "",
+        state: "open"
+      };
     } else if (kind === "audio") {
       node = {
         id,
@@ -269,6 +349,12 @@ export const DialogueHybridPanel: React.FC = () => {
         type: "scene",
         sceneId: target?.id ?? "scene_1",
         fade: "fade_black"
+      };
+    } else if (kind === "jump") {
+      node = {
+        id,
+        type: "jump",
+        targetNodeId: firstNodeId
       };
     } else {
       node = {
@@ -317,6 +403,93 @@ export const DialogueHybridPanel: React.FC = () => {
 
   return (
     <div className="flex h-full flex-col gap-3 p-3">
+      {/* Multi-Dialogue Graph Manager */}
+      <StudioCard className="space-y-2 p-2.5 text-[11px]">
+        <div className="flex items-center gap-1.5">
+          <select
+            aria-label="Seleccionar guion de diálogo"
+            className="studio-input min-w-0 flex-1 text-[11px] font-medium"
+            value={graph.id}
+            onChange={(e) => {
+              setSelectedDialogueId(e.target.value);
+              setSelectedGraphNodeId(null);
+            }}
+          >
+            {project.dialogues.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} ({d.nodes.length})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            title="Nuevo guion"
+            onClick={() => {
+              addDialogueGraph();
+              setSelectedGraphNodeId(null);
+            }}
+            className="studio-btn shrink-0 px-2 py-1 text-[10px]"
+          >
+            <Plus className="h-3 w-3 text-sky-400" /> Nuevo
+          </button>
+          <button
+            type="button"
+            title="Duplicar guion"
+            onClick={() => {
+              duplicateDialogueGraph(graph.id);
+              setSelectedGraphNodeId(null);
+            }}
+            className="studio-btn shrink-0 px-1.5 py-1 text-[10px]"
+          >
+            <Copy className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title="Eliminar guion"
+            disabled={project.dialogues.length <= 1}
+            onClick={() => {
+              removeDialogueGraph(graph.id);
+              setSelectedGraphNodeId(null);
+            }}
+            className="studio-btn shrink-0 px-1.5 py-1 text-[10px] disabled:opacity-40"
+          >
+            <Trash2 className="h-3 w-3 text-rose-400" />
+          </button>
+          <button
+            type="button"
+            title="Probar este guion"
+            onClick={() => playFromDialogueNode(graph.id, graph.nodes[0]?.id ?? "")}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded bg-emerald-500/20 px-2 py-1 text-[10px] font-medium text-emerald-200 ring-1 ring-emerald-400/40 hover:bg-emerald-500/35"
+          >
+            <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+            Probar
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            aria-label="Nombre del guion"
+            className="studio-input min-w-0 flex-1 py-1 text-[10.5px]"
+            value={graph.name}
+            onChange={(e) => renameDialogueGraph(graph.id, e.target.value)}
+            placeholder="Nombre del guion"
+          />
+          {isInitialForScene ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-200">
+              <Star className="h-2.5 w-2.5 fill-current" /> Inicial de escena
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSceneActiveDialogue(graph.id)}
+              className="studio-btn shrink-0 px-2 py-1 text-[9.5px] text-amber-200"
+            >
+              Usar como inicial
+            </button>
+          )}
+        </div>
+      </StudioCard>
+
       {/* Hybrid Mode Switcher */}
       <StudioSegmentedControl
         size="sm"
@@ -409,6 +582,12 @@ export const DialogueHybridPanel: React.FC = () => {
                   {selectedGraphNode.quantity ?? 1})
                 </div>
               )}
+              {selectedGraphNode.type === "prop_state" && (
+                <div className="text-slate-300">
+                  Prop 3D: <strong>{selectedGraphNode.propId}</strong> →{" "}
+                  <strong className="text-emerald-300">{selectedGraphNode.state}</strong>
+                </div>
+              )}
               {selectedGraphNode.type === "set_var" && (
                 <div className="text-slate-300">
                   {selectedGraphNode.variable} {selectedGraphNode.op} {String(selectedGraphNode.value)}
@@ -445,33 +624,42 @@ export const DialogueHybridPanel: React.FC = () => {
       {/* VISUAL BLOCK EDITOR */}
       {mode === "visual" && (
         <>
-          <div className="grid grid-cols-3 gap-1.5">
-            <button className="studio-btn-primary" onClick={() => addNode("say")}>
+          <div className="grid grid-cols-4 gap-1.5">
+            <button className="studio-btn-primary text-[10px]" onClick={() => addNode("say")}>
               + Diálogo
             </button>
-            <button className="studio-btn" onClick={() => addNode("choice")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("choice")}>
               + Decisión
             </button>
-            <button className="studio-btn" onClick={() => addNode("camera")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("branch")}>
+              + Rama Si
+            </button>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("camera")}>
               + Cámara
             </button>
-            <button className="studio-btn" onClick={() => addNode("effect")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("effect")}>
               + Luz / FX
             </button>
-            <button className="studio-btn" onClick={() => addNode("set_var")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("set_var")}>
               + Variable
             </button>
-            <button className="studio-btn" onClick={() => addNode("quest")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("quest")}>
               + Misión
             </button>
-            <button className="studio-btn" onClick={() => addNode("item")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("item")}>
               + Ítem
             </button>
-            <button className="studio-btn" onClick={() => addNode("audio")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("prop_state")}>
+              + Prop 3D
+            </button>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("audio")}>
               + Audio
             </button>
-            <button className="studio-btn" onClick={() => addNode("scene")}>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("scene")}>
               + Escena
+            </button>
+            <button className="studio-btn text-[10px]" onClick={() => addNode("jump")}>
+              + Salto
             </button>
           </div>
 
@@ -511,9 +699,39 @@ export const DialogueHybridPanel: React.FC = () => {
 
                 {node.type === "say" && (
                   <div className="space-y-1.5">
-                    <div className="grid grid-cols-3 gap-1">
+                    <div className="grid grid-cols-2 gap-1">
+                      <select
+                        className="studio-input text-[10px]"
+                        value={
+                          activeScene?.characters.some((c) => c.id === node.speakerId)
+                            ? node.speakerId
+                            : ""
+                        }
+                        onChange={(e) => {
+                          const cid = e.target.value;
+                          const ch = activeScene?.characters.find((c) => c.id === cid);
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "say"
+                                ? {
+                                    ...n,
+                                    speakerId: ch ? ch.id : undefined,
+                                    speakerName: ch ? ch.name : n.speakerName
+                                  }
+                                : n
+                            )
+                          );
+                        }}
+                      >
+                        <option value="">(Hablante libre)</option>
+                        {(activeScene?.characters ?? []).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
                       <input
-                        className="studio-input"
+                        className="studio-input text-[10px]"
                         value={node.speakerName}
                         onChange={(e) =>
                           updateNodes(
@@ -526,8 +744,10 @@ export const DialogueHybridPanel: React.FC = () => {
                         }
                         placeholder="Hablante"
                       />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
                       <select
-                        className="studio-input"
+                        className="studio-input text-[10px]"
                         value={node.expression ?? "neutral"}
                         onChange={(e) =>
                           updateNodes(
@@ -547,7 +767,7 @@ export const DialogueHybridPanel: React.FC = () => {
                         <option value="angry">Enojado</option>
                       </select>
                       <select
-                        className="studio-input"
+                        className="studio-input text-[10px]"
                         value={node.animation ?? "talk"}
                         onChange={(e) =>
                           updateNodes(
@@ -566,9 +786,62 @@ export const DialogueHybridPanel: React.FC = () => {
                         ))}
                       </select>
                     </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <label className="text-[9.5px] text-slate-400">
+                        Auto-cámara
+                        <select
+                          className="studio-input mt-0.5 text-[10px]"
+                          value={node.cameraPreset ?? ""}
+                          onChange={(e) =>
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "say"
+                                  ? {
+                                      ...n,
+                                      cameraPreset: (e.target.value || undefined) as
+                                        | CameraPresetName
+                                        | undefined
+                                    }
+                                  : n
+                              )
+                            )
+                          }
+                        >
+                          <option value="">(sin cambio)</option>
+                          <option value="closeup">closeup</option>
+                          <option value="medium">medium</option>
+                          <option value="wide">wide</option>
+                          <option value="over_shoulder">over_shoulder</option>
+                        </select>
+                      </label>
+                      <label className="text-[9.5px] text-slate-400">
+                        Voz / Lip-Sync
+                        <select
+                          className="studio-input mt-0.5 text-[10px]"
+                          value={node.voiceAssetId ?? ""}
+                          onChange={(e) =>
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "say"
+                                  ? { ...n, voiceAssetId: e.target.value || undefined }
+                                  : n
+                              )
+                            )
+                          }
+                        >
+                          <option value="">(blip automático)</option>
+                          {audioAssets.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
                     <textarea
                       rows={2}
-                      className="studio-input"
+                      className="studio-input text-[10.5px]"
+                      placeholder="Texto... (soporta {variable} e {item:id})"
                       value={node.text}
                       onChange={(e) =>
                         updateNodes(
@@ -585,79 +858,795 @@ export const DialogueHybridPanel: React.FC = () => {
 
                 {node.type === "choice" && (
                   <div className="space-y-1.5">
-                    {node.choices.map((ch) => (
-                      <div key={ch.id} className="flex items-center gap-1.5 rounded bg-slate-950/70 p-1.5">
-                        <input
-                          className="studio-input flex-1"
-                          value={ch.label}
+                    <input
+                      className="studio-input text-[10px]"
+                      placeholder="Pregunta / encabezado (opcional, usa {var})"
+                      value={node.prompt ?? ""}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "choice"
+                              ? { ...n, prompt: e.target.value || undefined }
+                              : n
+                          )
+                        )
+                      }
+                    />
+                    {node.choices.map((ch) => {
+                      const destValue = ch.switchMode
+                        ? `mode:${ch.switchMode}`
+                        : ch.targetCinematicId
+                          ? `cine:${ch.targetCinematicId}`
+                          : ch.targetNodeId
+                            ? `node:${ch.targetNodeId}`
+                            : "";
+                      return (
+                        <div key={ch.id} className="space-y-1 rounded bg-slate-950/70 p-1.5">
+                          <div className="flex items-center gap-1">
+                            <input
+                              className="studio-input min-w-0 flex-1 text-[10px]"
+                              value={ch.label}
+                              onChange={(e) =>
+                                updateNodes(
+                                  graph.nodes.map((n) =>
+                                    n.id === node.id && n.type === "choice"
+                                      ? {
+                                          ...n,
+                                          choices: n.choices.map((c) =>
+                                            c.id === ch.id ? { ...c, label: e.target.value } : c
+                                          )
+                                        }
+                                      : n
+                                  )
+                                )
+                              }
+                            />
+                            <button
+                              type="button"
+                              title="Condición de opción"
+                              onClick={() =>
+                                updateNodes(
+                                  graph.nodes.map((n) =>
+                                    n.id === node.id && n.type === "choice"
+                                      ? {
+                                          ...n,
+                                          choices: n.choices.map((c) =>
+                                            c.id === ch.id
+                                              ? {
+                                                  ...c,
+                                                  condition: c.condition
+                                                    ? undefined
+                                                    : {
+                                                        variable:
+                                                          Object.keys(project.variables ?? {})[0] ??
+                                                          "afinidad",
+                                                        op: ">=",
+                                                        value: 1
+                                                      }
+                                                }
+                                              : c
+                                          )
+                                        }
+                                      : n
+                                  )
+                                )
+                              }
+                              className={`cursor-pointer rounded border px-1.5 py-0.5 text-[9px] ${
+                                ch.condition
+                                  ? "border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200"
+                                  : "border-slate-700 text-slate-400"
+                              }`}
+                            >
+                              Si
+                            </button>
+                            <button
+                              type="button"
+                              title="Eliminar opción"
+                              onClick={() =>
+                                updateNodes(
+                                  graph.nodes.map((n) =>
+                                    n.id === node.id && n.type === "choice"
+                                      ? { ...n, choices: n.choices.filter((c) => c.id !== ch.id) }
+                                      : n
+                                  )
+                                )
+                              }
+                              className="cursor-pointer px-1 text-slate-500 hover:text-rose-400"
+                            >
+                              ×
+                            </button>
+                          </div>
+                          <select
+                            className="studio-input text-[9.5px]"
+                            value={destValue}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              updateNodes(
+                                graph.nodes.map((n) =>
+                                  n.id === node.id && n.type === "choice"
+                                    ? {
+                                        ...n,
+                                        choices: n.choices.map((c) => {
+                                          if (c.id !== ch.id) return c;
+                                          const base: typeof c = {
+                                            ...c,
+                                            targetNodeId: undefined,
+                                            targetCinematicId: undefined,
+                                            switchMode: undefined
+                                          };
+                                          if (raw.startsWith("mode:")) {
+                                            base.switchMode = raw.slice(5) as
+                                              | "vn_stage"
+                                              | "third_person";
+                                          } else if (raw.startsWith("cine:")) {
+                                            base.targetCinematicId = raw.slice(5);
+                                          } else if (raw.startsWith("node:")) {
+                                            base.targetNodeId = raw.slice(5);
+                                          }
+                                          return base;
+                                        })
+                                      }
+                                    : n
+                                )
+                              );
+                            }}
+                          >
+                            <option value="">→ Siguiente nodo</option>
+                            <optgroup label="Ir a nodo">
+                              {graph.nodes.map((tgt) => (
+                                <option key={tgt.id} value={`node:${tgt.id}`}>
+                                  Nodo: {tgt.id} ({tgt.type})
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Modo de control">
+                              <option value="mode:third_person">Modo 3ª persona</option>
+                              <option value="mode:vn_stage">Modo Novela Visual</option>
+                            </optgroup>
+                            {project.cinematics.length > 0 && (
+                              <optgroup label="Cinemáticas">
+                                {project.cinematics.map((c) => (
+                                  <option key={c.id} value={`cine:${c.id}`}>
+                                    Cinemática: {c.name}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                          </select>
+                          {ch.condition && (
+                            <div className="grid grid-cols-[1fr_46px_54px] gap-1">
+                              <input
+                                className="studio-input font-mono text-[9.5px]"
+                                list={`dlg-vars-${node.id}`}
+                                value={ch.condition.variable}
+                                onChange={(e) =>
+                                  updateNodes(
+                                    graph.nodes.map((n) =>
+                                      n.id === node.id && n.type === "choice"
+                                        ? {
+                                            ...n,
+                                            choices: n.choices.map((c) =>
+                                              c.id === ch.id && c.condition
+                                                ? {
+                                                    ...c,
+                                                    condition: {
+                                                      ...c.condition,
+                                                      variable: e.target.value
+                                                    }
+                                                  }
+                                                : c
+                                            )
+                                          }
+                                        : n
+                                    )
+                                  )
+                                }
+                              />
+                              <select
+                                className="studio-input font-mono text-[9.5px]"
+                                value={ch.condition.op}
+                                onChange={(e) =>
+                                  updateNodes(
+                                    graph.nodes.map((n) =>
+                                      n.id === node.id && n.type === "choice"
+                                        ? {
+                                            ...n,
+                                            choices: n.choices.map((c) =>
+                                              c.id === ch.id && c.condition
+                                                ? {
+                                                    ...c,
+                                                    condition: {
+                                                      ...c.condition,
+                                                      op: e.target.value as ConditionOp
+                                                    }
+                                                  }
+                                                : c
+                                            )
+                                          }
+                                        : n
+                                    )
+                                  )
+                                }
+                              >
+                                <option value=">=">&gt;=</option>
+                                <option value="==">==</option>
+                                <option value="!=">!=</option>
+                                <option value=">">&gt;</option>
+                                <option value="<=">&lt;=</option>
+                                <option value="<">&lt;</option>
+                              </select>
+                              <input
+                                className="studio-input font-mono text-[9.5px]"
+                                value={String(ch.condition.value)}
+                                onChange={(e) =>
+                                  updateNodes(
+                                    graph.nodes.map((n) =>
+                                      n.id === node.id && n.type === "choice"
+                                        ? {
+                                            ...n,
+                                            choices: n.choices.map((c) =>
+                                              c.id === ch.id && c.condition
+                                                ? {
+                                                    ...c,
+                                                    condition: {
+                                                      ...c.condition,
+                                                      value: parseScalar(e.target.value)
+                                                    }
+                                                  }
+                                                : c
+                                            )
+                                          }
+                                        : n
+                                    )
+                                  )
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <datalist id={`dlg-vars-${node.id}`}>
+                      {Object.keys(project.variables ?? {}).map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                      {(project.items ?? []).map((it) => (
+                        <option key={`item:${it.id}`} value={`item:${it.id}`}>
+                          {it.name}
+                        </option>
+                      ))}
+                    </datalist>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "choice"
+                              ? {
+                                  ...n,
+                                  choices: [
+                                    ...n.choices,
+                                    {
+                                      id: `${node.id}_opt_${Date.now().toString(36)}`,
+                                      label: `Opción ${n.choices.length + 1}`,
+                                      targetNodeId: graph.nodes[0]?.id
+                                    }
+                                  ]
+                                }
+                              : n
+                          )
+                        )
+                      }
+                      className="studio-btn w-full justify-center py-1 text-[10px]"
+                    >
+                      + Opción
+                    </button>
+                  </div>
+                )}
+
+                {node.type === "camera" && (
+                  <div className="grid grid-cols-[1fr_1fr_64px] gap-1.5">
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.shot.preset}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "camera"
+                              ? {
+                                  ...n,
+                                  shot: {
+                                    ...n.shot,
+                                    preset: e.target.value as CameraPresetName
+                                  }
+                                }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="closeup">closeup</option>
+                      <option value="medium">medium</option>
+                      <option value="wide">wide</option>
+                      <option value="over_shoulder">over_shoulder</option>
+                      <option value="custom">custom</option>
+                    </select>
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.shot.targetCharacterId ?? ""}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "camera"
+                              ? {
+                                  ...n,
+                                  shot: {
+                                    ...n.shot,
+                                    targetCharacterId: e.target.value || undefined
+                                  }
+                                }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="">(1º personaje)</option>
+                      {(activeScene?.characters ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      className="studio-input font-mono text-[10px]"
+                      title="Duración (s)"
+                      value={node.durationSec}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "camera"
+                              ? { ...n, durationSec: Math.max(0, Number(e.target.value) || 0) }
+                              : n
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                )}
+
+                {node.type === "effect" && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.lightPreset ?? ""}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "effect"
+                              ? {
+                                  ...n,
+                                  lightPreset: (e.target.value || undefined) as
+                                    | LightingPresetId
+                                    | undefined
+                                }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="">(sin luz)</option>
+                      <option value="sunny_day">Día soleado</option>
+                      <option value="anime_sunset">Atardecer</option>
+                      <option value="neon_night">Noche neón</option>
+                      <option value="studio">Estudio</option>
+                      <option value="dramatic">Dramático</option>
+                    </select>
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.sceneParticles ?? ""}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "effect"
+                              ? {
+                                  ...n,
+                                  sceneParticles: (e.target.value || undefined) as
+                                    | SceneParticlePreset
+                                    | undefined
+                                }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="">(sin partículas)</option>
+                      <option value="none">Ninguna</option>
+                      <option value="sakura">Sakura</option>
+                      <option value="dust">Polvo</option>
+                      <option value="rain">Lluvia</option>
+                      <option value="snow">Nieve</option>
+                    </select>
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.screenFade ?? ""}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "effect"
+                              ? {
+                                  ...n,
+                                  screenFade: (e.target.value || undefined) as
+                                    | ScreenFadeMode
+                                    | undefined
+                                }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="">(sin fade)</option>
+                      <option value="none">Limpiar</option>
+                      <option value="fade_black">Fundido negro</option>
+                      <option value="fade_white">Fundido blanco</option>
+                      <option value="fade_in">Aparición</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      max={2}
+                      step={0.1}
+                      className="studio-input font-mono text-[10px]"
+                      placeholder="Shake"
+                      title="Sacudida de cámara"
+                      value={node.cameraShake ?? 0}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "effect"
+                              ? {
+                                  ...n,
+                                  cameraShake: Math.max(0, Number(e.target.value) || 0) || undefined
+                                }
+                              : n
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                )}
+
+                {node.type === "jump" && (
+                  <select
+                    className="studio-input text-[10px]"
+                    value={node.targetNodeId}
+                    onChange={(e) =>
+                      updateNodes(
+                        graph.nodes.map((n) =>
+                          n.id === node.id && n.type === "jump"
+                            ? { ...n, targetNodeId: e.target.value }
+                            : n
+                        )
+                      )
+                    }
+                  >
+                    {graph.nodes.map((tgt) => (
+                      <option key={tgt.id} value={tgt.id}>
+                        → {tgt.id} ({tgt.type})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {node.type === "set_var" && (
+                  <div className="grid grid-cols-[1fr_64px_68px] gap-1.5">
+                    <input
+                      className="studio-input font-mono text-[10px]"
+                      list={`setvar-dl-${node.id}`}
+                      value={node.variable}
+                      placeholder="variable"
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "set_var"
+                              ? { ...n, variable: e.target.value }
+                              : n
+                          )
+                        )
+                      }
+                    />
+                    <datalist id={`setvar-dl-${node.id}`}>
+                      {Object.keys(project.variables ?? {}).map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                    </datalist>
+                    <select
+                      className="studio-input font-mono text-[10px]"
+                      value={node.op}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "set_var"
+                              ? { ...n, op: e.target.value as "set" | "add" | "toggle" }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="set">=</option>
+                      <option value="add">+=</option>
+                      <option value="toggle">!</option>
+                    </select>
+                    <input
+                      className="studio-input font-mono text-[10px]"
+                      value={String(node.value)}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "set_var"
+                              ? { ...n, value: parseScalar(e.target.value) }
+                              : n
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                )}
+
+                {node.type === "branch" && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-[1fr_52px_62px] gap-1">
+                      <input
+                        className="studio-input font-mono text-[10px]"
+                        list={`branch-vars-${node.id}`}
+                        value={node.condition.variable}
+                        placeholder="var o item:id"
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "branch"
+                                ? {
+                                    ...n,
+                                    condition: { ...n.condition, variable: e.target.value }
+                                  }
+                                : n
+                            )
+                          )
+                        }
+                      />
+                      <select
+                        className="studio-input font-mono text-[10px]"
+                        value={node.condition.op}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "branch"
+                                ? {
+                                    ...n,
+                                    condition: {
+                                      ...n.condition,
+                                      op: e.target.value as ConditionOp
+                                    }
+                                  }
+                                : n
+                            )
+                          )
+                        }
+                      >
+                        <option value=">=">&gt;=</option>
+                        <option value="==">==</option>
+                        <option value="!=">!=</option>
+                        <option value=">">&gt;</option>
+                        <option value="<=">&lt;=</option>
+                        <option value="<">&lt;</option>
+                      </select>
+                      <input
+                        className="studio-input font-mono text-[10px]"
+                        value={String(node.condition.value)}
+                        onChange={(e) =>
+                          updateNodes(
+                            graph.nodes.map((n) =>
+                              n.id === node.id && n.type === "branch"
+                                ? {
+                                    ...n,
+                                    condition: {
+                                      ...n.condition,
+                                      value: parseScalar(e.target.value)
+                                    }
+                                  }
+                                : n
+                            )
+                          )
+                        }
+                      />
+                    </div>
+                    <datalist id={`branch-vars-${node.id}`}>
+                      {Object.keys(project.variables ?? {}).map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                      {(project.items ?? []).map((it) => (
+                        <option key={`item:${it.id}`} value={`item:${it.id}`}>
+                          {it.name}
+                        </option>
+                      ))}
+                    </datalist>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="text-[9.5px] text-emerald-300">
+                        Si verdadero
+                        <select
+                          className="studio-input mt-0.5 text-[10px] text-slate-100"
+                          value={node.trueNodeId}
                           onChange={(e) =>
                             updateNodes(
                               graph.nodes.map((n) =>
-                                n.id === node.id && n.type === "choice"
+                                n.id === node.id && n.type === "branch"
+                                  ? { ...n, trueNodeId: e.target.value }
+                                  : n
+                              )
+                            )
+                          }
+                        >
+                          {graph.nodes.map((tgt) => (
+                            <option key={tgt.id} value={tgt.id}>
+                              {tgt.id} ({tgt.type})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-[9.5px] text-amber-300">
+                        Si falso
+                        <select
+                          className="studio-input mt-0.5 text-[10px] text-slate-100"
+                          value={node.falseNodeId ?? ""}
+                          onChange={(e) =>
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "branch"
+                                  ? { ...n, falseNodeId: e.target.value || undefined }
+                                  : n
+                              )
+                            )
+                          }
+                        >
+                          <option value="">(continuar)</option>
+                          {graph.nodes.map((tgt) => (
+                            <option key={tgt.id} value={tgt.id}>
+                              {tgt.id} ({tgt.type})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {node.type === "quest" && (() => {
+                  const selectedQuest = (project.quests ?? []).find((q) => q.id === node.questId);
+                  return (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          className="studio-input text-[10px]"
+                          value={node.action}
+                          onChange={(e) =>
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "quest"
                                   ? {
                                       ...n,
-                                      choices: n.choices.map((c) =>
-                                        c.id === ch.id ? { ...c, label: e.target.value } : c
-                                      )
+                                      action: e.target.value as
+                                        | "start"
+                                        | "complete_objective"
+                                        | "complete"
                                     }
                                   : n
                               )
                             )
                           }
-                        />
-                        <span className="text-[10px] text-sky-400">
-                          → {ch.targetCinematicId ?? ch.switchMode ?? ch.targetNodeId ?? "siguiente"}
-                        </span>
+                        >
+                          <option value="start">Iniciar</option>
+                          <option value="complete_objective">Completar obj.</option>
+                          <option value="complete">Completar misión</option>
+                        </select>
+                        <select
+                          className="studio-input text-[10px]"
+                          value={node.questId}
+                          onChange={(e) => {
+                            const q = (project.quests ?? []).find((it) => it.id === e.target.value);
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "quest"
+                                  ? {
+                                      ...n,
+                                      questId: e.target.value,
+                                      objectiveId: q?.objectives[0]?.id
+                                    }
+                                  : n
+                              )
+                            );
+                          }}
+                        >
+                          {(project.quests ?? []).length === 0 && (
+                            <option value={node.questId}>{node.questId}</option>
+                          )}
+                          {(project.quests ?? []).map((q) => (
+                            <option key={q.id} value={q.id}>
+                              {q.title}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                    ))}
+                      {node.action === "complete_objective" && (
+                        <select
+                          className="studio-input text-[10px]"
+                          value={node.objectiveId ?? ""}
+                          onChange={(e) =>
+                            updateNodes(
+                              graph.nodes.map((n) =>
+                                n.id === node.id && n.type === "quest"
+                                  ? { ...n, objectiveId: e.target.value || undefined }
+                                  : n
+                              )
+                            )
+                          }
+                        >
+                          <option value="">(Elegir objetivo)</option>
+                          {(selectedQuest?.objectives ?? []).map((obj) => (
+                            <option key={obj.id} value={obj.id}>
+                              {obj.label} ({obj.id})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {node.type === "prop_state" && (
+                  <div className="grid grid-cols-[1fr_100px] gap-1.5">
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.propId}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "prop_state"
+                              ? { ...n, propId: e.target.value }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="">(Elegir prop 3D)</option>
+                      {sceneProps.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.id})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="studio-input text-[10px]"
+                      value={node.state}
+                      onChange={(e) =>
+                        updateNodes(
+                          graph.nodes.map((n) =>
+                            n.id === node.id && n.type === "prop_state"
+                              ? { ...n, state: e.target.value as PropStateMode }
+                              : n
+                          )
+                        )
+                      }
+                    >
+                      <option value="default">Normal</option>
+                      <option value="open">Abierto</option>
+                      <option value="activated">Activado</option>
+                      <option value="hidden">Oculto</option>
+                    </select>
                   </div>
                 )}
 
-                {node.type === "camera" && (
-                  <div className="text-slate-300">
-                    Plano: <strong className="text-sky-300">{node.shot.preset}</strong> ({node.durationSec}s)
-                  </div>
-                )}
-                {node.type === "effect" && (
-                  <div className="text-slate-300">
-                    Luz: <strong className="text-amber-300">{node.lightPreset ?? "—"}</strong> · Partículas:{" "}
-                    <strong className="text-purple-300">{node.sceneParticles ?? "—"}</strong>
-                  </div>
-                )}
-                {node.type === "jump" && (
-                  <div className="text-slate-300">
-                    Saltar a etiqueta: <strong className="text-emerald-300">{node.targetNodeId}</strong>
-                  </div>
-                )}
-                {node.type === "set_var" && (
-                  <div className="text-slate-300">
-                    Variable: <strong className="font-mono text-sky-300">{node.variable}</strong>{" "}
-                    <span>{node.op === "add" ? "+=" : node.op === "toggle" ? "toggle" : "="}</span>{" "}
-                    <strong className="font-mono text-emerald-300">{String(node.value)}</strong>
-                  </div>
-                )}
-                {node.type === "branch" && (
-                  <div className="text-slate-300">
-                    Si <strong className="font-mono text-sky-300">{node.condition.variable}</strong>{" "}
-                    {node.condition.op} {String(node.condition.value)} →{" "}
-                    <strong className="text-emerald-300">{node.trueNodeId}</strong>
-                    {node.falseNodeId && (
-                      <>
-                        {" "}
-                        / sino <strong className="text-amber-300">{node.falseNodeId}</strong>
-                      </>
-                    )}
-                  </div>
-                )}
-                {node.type === "quest" && (
-                  <div className="text-slate-300">
-                    Misión ({node.action}):{" "}
-                    <strong className="font-mono text-amber-300">{node.questId}</strong>
-                    {node.objectiveId && (
-                      <span className="font-mono text-emerald-300"> · {node.objectiveId}</span>
-                    )}
-                  </div>
-                )}
                 {node.type === "item" && (
                   <div className="grid grid-cols-[100px_1fr_56px] gap-1.5">
                     <select
@@ -831,10 +1820,11 @@ export const DialogueHybridPanel: React.FC = () => {
       {mode === "dsl" && (
         <div className="flex flex-1 flex-col gap-2">
           <div className="text-[10px] text-slate-400">
-            Sintaxis: <code>Hana [happy] (wave): &quot;Texto&quot;</code>, <code>@camera preset=closeup</code>,{" "}
+            Sintaxis: <code>Hana [happy] (wave): &quot;Tienes {"{oro}"} oro&quot; cam=closeup voice=id</code>,{" "}
+            <code>@prop prop_portal activated</code>, <code>@camera preset=closeup</code>,{" "}
             <code>@light preset=neon_night</code>, <code>@bgm anime_chill</code>, <code>@sfx chime</code>,{" "}
             <code>@scene scene_2 fade=fade_black</code>, <code>@set var = true</code>,{" "}
-            <code>@if var == true goto id</code>, <code>@quest objective id obj</code>
+            <code>@if item:llave_antigua &gt;= 1 goto id</code>, <code>@quest objective id obj</code>
           </div>
           <textarea
             className="studio-input flex-1 resize-none font-mono text-[11px] leading-relaxed"

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Cpu,
   Crosshair,
+  Lock,
   MapPin,
   Play,
   Plus,
@@ -557,6 +558,128 @@ export const GameplayAiPanel: React.FC = () => {
                           }
                           className="h-4 w-7 cursor-pointer rounded border border-slate-700 bg-transparent"
                         />
+                      </div>
+
+                      {/* Conditional Lock / Requirements */}
+                      <div className="space-y-1 border-t border-slate-800/80 pt-1.5">
+                        <div className="flex items-center justify-between text-[9.5px] text-slate-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Lock className="h-2.5 w-2.5 text-rose-300" />
+                            Condiciones (Candado)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const keyItem = items.find((it) => it.kind === "key");
+                              const defaultVar = keyItem
+                                ? `item:${keyItem.id}`
+                                : Object.keys(variables)[0] ?? "nivel";
+                              updateSceneTrigger(tr.id, (prev) => ({
+                                ...prev,
+                                conditions: [
+                                  ...(prev.conditions ?? []),
+                                  { variable: defaultVar, op: ">=", value: 1 }
+                                ]
+                              }));
+                            }}
+                            className="cursor-pointer rounded border border-dashed border-slate-700 px-1.5 py-0.5 text-[9px] text-slate-300 hover:border-rose-400/50 hover:text-rose-200"
+                          >
+                            + Condición
+                          </button>
+                        </div>
+
+                        {(tr.conditions ?? []).length > 0 && (
+                          <div className="space-y-1">
+                            {(tr.conditions ?? []).map((cond, cIdx) => (
+                              <div
+                                key={`${tr.id}_cond_${cIdx}`}
+                                className="grid grid-cols-[1fr_46px_52px_18px] items-center gap-1"
+                              >
+                                <input
+                                  className="studio-input font-mono text-[9.5px]"
+                                  list={`trig-vars-${tr.id}`}
+                                  value={cond.variable}
+                                  placeholder="var o item:id"
+                                  onChange={(e) =>
+                                    updateSceneTrigger(tr.id, (prev) => ({
+                                      ...prev,
+                                      conditions: (prev.conditions ?? []).map((c, i) =>
+                                        i === cIdx ? { ...c, variable: e.target.value } : c
+                                      )
+                                    }))
+                                  }
+                                />
+                                <select
+                                  className="studio-input font-mono text-[9.5px]"
+                                  value={cond.op}
+                                  onChange={(e) =>
+                                    updateSceneTrigger(tr.id, (prev) => ({
+                                      ...prev,
+                                      conditions: (prev.conditions ?? []).map((c, i) =>
+                                        i === cIdx ? { ...c, op: e.target.value as ConditionOp } : c
+                                      )
+                                    }))
+                                  }
+                                >
+                                  <option value=">=">&gt;=</option>
+                                  <option value="==">==</option>
+                                  <option value="!=">!=</option>
+                                  <option value=">">&gt;</option>
+                                  <option value="<=">&lt;=</option>
+                                  <option value="<">&lt;</option>
+                                </select>
+                                <input
+                                  className="studio-input font-mono text-[9.5px]"
+                                  value={String(cond.value)}
+                                  onChange={(e) =>
+                                    updateSceneTrigger(tr.id, (prev) => ({
+                                      ...prev,
+                                      conditions: (prev.conditions ?? []).map((c, i) =>
+                                        i === cIdx
+                                          ? { ...c, value: parseInputScalar(e.target.value) }
+                                          : c
+                                      )
+                                    }))
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  title="Quitar condición"
+                                  onClick={() =>
+                                    updateSceneTrigger(tr.id, (prev) => ({
+                                      ...prev,
+                                      conditions: (prev.conditions ?? []).filter((_, i) => i !== cIdx)
+                                    }))
+                                  }
+                                  className="cursor-pointer text-center text-slate-500 hover:text-rose-400"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                            <datalist id={`trig-vars-${tr.id}`}>
+                              {Object.keys(variables).map((v) => (
+                                <option key={v} value={v} />
+                              ))}
+                              {items.map((it) => (
+                                <option key={`item:${it.id}`} value={`item:${it.id}`}>
+                                  {it.name}
+                                </option>
+                              ))}
+                            </datalist>
+                            <input
+                              className="studio-input text-[9.5px]"
+                              placeholder="Mensaje si está bloqueado (usa {var} o {item:id})"
+                              value={tr.lockedMessage ?? ""}
+                              onChange={(e) =>
+                                updateSceneTrigger(tr.id, (prev) => ({
+                                  ...prev,
+                                  lockedMessage: e.target.value
+                                }))
+                              }
+                            />
+                          </div>
+                        )}
                       </div>
 
                       <div className="space-y-1 border-t border-slate-800/80 pt-1.5">

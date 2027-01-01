@@ -15,6 +15,7 @@ export interface DialogueDisplayState {
   text: string;
   choices: DialogueChoice[];
   isCinematicLine?: boolean;
+  hasVoiceClip?: boolean;
 }
 
 export interface EnvironmentStats {
@@ -56,6 +57,8 @@ export interface NearbyTriggerInfo {
   linkedPropId?: string;
   position?: [number, number, number];
   screenPos?: { x: number; y: number; visible: boolean };
+  locked?: boolean;
+  lockedMessage?: string;
 }
 
 export interface RenderStats {

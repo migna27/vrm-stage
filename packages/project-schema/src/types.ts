@@ -448,6 +448,8 @@ export interface SceneTrigger {
   promptLabel?: string;
   color?: string;
   linkedPropId?: string;
+  conditions?: ConditionExpr[];
+  lockedMessage?: string;
   actions: GameAction[];
 }
 
@@ -581,6 +583,8 @@ export type DialogueNode =
       speakerName: string;
       expression?: ExpressionPresetName;
       animation?: string;
+      voiceAssetId?: string;
+      cameraPreset?: CameraPresetName;
       text: string;
     }
   | {
@@ -661,6 +665,12 @@ export type DialogueNode =
       bgm?: BgmPresetId;
       sfx?: SfxPresetId;
       audioAssetId?: string;
+    }
+  | {
+      id: string;
+      type: "prop_state";
+      propId: string;
+      state: PropStateMode;
     }
   | {
       id: string;

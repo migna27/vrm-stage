@@ -1,20 +1,21 @@
-import type {
-  BgmPresetId,
-  ConditionExpr,
-  ExpressionPresetName,
-  GameAction,
-  GameEventRule,
-  GameVariableValue,
-  ItemDefinition,
-  LightingPresetId,
-  PropStateMode,
-  QuestDefinition,
-  SceneParticlePreset,
-  SceneTrigger,
-  ScreenFadeMode,
-  SfxPresetId,
-  VariableMutation,
-  VRMStageProject
+import {
+  interpolateGameText,
+  type BgmPresetId,
+  type ConditionExpr,
+  type ExpressionPresetName,
+  type GameAction,
+  type GameEventRule,
+  type GameVariableValue,
+  type ItemDefinition,
+  type LightingPresetId,
+  type PropStateMode,
+  type QuestDefinition,
+  type SceneParticlePreset,
+  type SceneTrigger,
+  type ScreenFadeMode,
+  type SfxPresetId,
+  type VariableMutation,
+  type VRMStageProject
 } from "@vrmstage/project-schema";
 import type { NearbyTriggerInfo } from "../EventBus.js";
 import type { LoadedCharacterRuntime } from "../vrm/VrmCharacterManager.js";
@@ -130,6 +131,16 @@ export class QuestEventSystem {
 
   getActiveNearbyTrigger(): NearbyTriggerInfo | null {
     return this.activeNearbyTrigger ? { ...this.activeNearbyTrigger } : null;
+  }
+
+  formatText(template: string): string {
+    return interpolateGameText(template, this.variables, this.inventory);
+  }
+
+  private checkTriggerConditions(tr: SceneTrigger): boolean {
+    return (tr.conditions ?? []).every((c) =>
+      evaluateCondition(c, this.variables, this.inventory)
+    );
   }
 
   exportState(): {
@@ -467,8 +478,16 @@ export class QuestEventSystem {
         if (inside && !wasInside) {
           this.triggerInside.add(tr.id);
           if (!(tr.once && this.firedOnceIds.has(tr.id))) {
-            if (tr.once) this.firedOnceIds.add(tr.id);
-            this.executeActions(tr.actions);
+            if (!this.checkTriggerConditions(tr)) {
+              const lockedMsg = tr.lockedMessage?.trim();
+              if (lockedMsg) {
+                this.callbacks.onPlaySfx?.("select");
+                this.callbacks.onNotify(this.formatText(lockedMsg), "info");
+              }
+            } else {
+              if (tr.once) this.firedOnceIds.add(tr.id);
+              this.executeActions(tr.actions);
+            }
           }
         } else if (!inside && wasInside) {
           this.triggerInside.delete(tr.id);
@@ -480,13 +499,20 @@ export class QuestEventSystem {
           !(tr.once && this.firedOnceIds.has(tr.id)) &&
           (!closest || dist < closest.distance)
         ) {
+          const unlocked = this.checkTriggerConditions(tr);
           closest = {
             triggerId: tr.id,
             name: tr.name,
-            promptLabel: tr.promptLabel?.trim() || tr.name,
+            promptLabel: this.formatText(tr.promptLabel?.trim() || tr.name),
             distance: Number(dist.toFixed(2)),
             linkedPropId: tr.linkedPropId,
-            position: [tr.position[0], tr.position[1], tr.position[2]]
+            position: [tr.position[0], tr.position[1], tr.position[2]],
+            locked: !unlocked,
+            lockedMessage: !unlocked
+              ? this.formatText(
+                  tr.lockedMessage?.trim() || "Bloqueado: no cumples los requisitos."
+                )
+              : undefined
           };
         }
       }
@@ -497,7 +523,9 @@ export class QuestEventSystem {
       prev?.triggerId !== closest?.triggerId ||
       prev?.promptLabel !== closest?.promptLabel ||
       prev?.name !== closest?.name ||
-      prev?.linkedPropId !== closest?.linkedPropId;
+      prev?.linkedPropId !== closest?.linkedPropId ||
+      prev?.locked !== closest?.locked ||
+      prev?.lockedMessage !== closest?.lockedMessage;
     this.activeNearbyTrigger = closest;
     if (changed) {
       this.callbacks.onNearbyTriggerChanged?.(closest ? { ...closest } : null);
@@ -509,6 +537,15 @@ export class QuestEventSystem {
     const tr = triggers.find((item) => item.id === this.activeNearbyTrigger?.triggerId);
     if (!tr || !tr.enabled) return false;
     if (tr.once && this.firedOnceIds.has(tr.id)) return false;
+
+    if (!this.checkTriggerConditions(tr)) {
+      this.callbacks.onPlaySfx?.("select");
+      this.callbacks.onNotify(
+        this.formatText(tr.lockedMessage?.trim() || "Bloqueado: no cumples los requisitos."),
+        "info"
+      );
+      return true;
+    }
 
     if (tr.once) {
       this.firedOnceIds.add(tr.id);
@@ -642,7 +679,7 @@ export class QuestEventSystem {
           this.callbacks.onChangeScene?.(action.sceneId, action.fade, action.startDialogueId);
           break;
         case "notify":
-          this.callbacks.onNotify(action.message, "event");
+          this.callbacks.onNotify(this.formatText(action.message), "event");
           break;
       }
     }

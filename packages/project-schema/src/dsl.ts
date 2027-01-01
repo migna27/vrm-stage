@@ -8,10 +8,20 @@ import type {
   ExpressionPresetName,
   GameVariableValue,
   LightingPresetId,
+  PropStateMode,
   SceneParticlePreset,
   ScreenFadeMode,
   SfxPresetId
 } from "./types.js";
+
+const VALID_PROP_STATES = new Set<PropStateMode>(["default", "open", "activated", "hidden"]);
+const VALID_CAMERA_PRESETS = new Set<CameraPresetName>([
+  "closeup",
+  "medium",
+  "wide",
+  "over_shoulder",
+  "custom"
+]);
 
 function parseScalarValue(raw: string): GameVariableValue {
   const unquoted = raw.replace(/^"(.*)"$/, "$1");
@@ -338,6 +348,26 @@ export function parseStoryDSL(
             sfx
           });
         }
+      } else if (cmd === "prop") {
+        const tokens = rest.split(/\s+/).filter(Boolean);
+        const firstIsKv = tokens[0]?.includes("=");
+        const propId = kv.id ?? kv.prop ?? (firstIsKv ? undefined : tokens[0]);
+        const stateRaw =
+          kv.state ?? (!firstIsKv && tokens[1] && !tokens[1].includes("=") ? tokens[1] : undefined);
+        if (!propId || !stateRaw || !VALID_PROP_STATES.has(stateRaw as PropStateMode)) {
+          errors.push({
+            line: lineNum,
+            message:
+              "Sintaxis esperada: @prop <propId> <default|open|activated|hidden>"
+          });
+        } else {
+          nodes.push({
+            id: nextId("prop"),
+            type: "prop_state",
+            propId,
+            state: stateRaw as PropStateMode
+          });
+        }
       } else if (cmd === "scene") {
         const tokens = rest.split(/\s+/).filter(Boolean);
         const firstIsKv = tokens[0]?.includes("=");
@@ -362,9 +392,9 @@ export function parseStoryDSL(
       continue;
     }
 
-    // Dialogue line: `Hana [happy] (wave): "Hola mundo"` or `Hana: "Texto"`
+    // Dialogue line: `Hana [happy] (wave): "Hola mundo" cam=closeup voice=voice_1`
     const sayMatch =
-      /^([^:\[\(]+?)(?:\s*\[([a-zA-Z0-9_-]+)\])?(?:\s*\(([a-zA-Z0-9_:-]+)\))?\s*:\s*"(.*)"$/.exec(
+      /^([^:\[\(]+?)(?:\s*\[([a-zA-Z0-9_-]+)\])?(?:\s*\(([a-zA-Z0-9_:-]+)\))?\s*:\s*"([^"]*)"(?:\s+(.+))?$/.exec(
         trimmed
       );
     if (sayMatch) {
@@ -372,6 +402,19 @@ export function parseStoryDSL(
       const expression = sayMatch[2] as ExpressionPresetName | undefined;
       const animation = sayMatch[3];
       const dialogueText = sayMatch[4];
+      const attrKv = sayMatch[5] ? parseKeyValues(sayMatch[5]) : {};
+      const voiceAssetId = attrKv.voice || undefined;
+      let cameraPreset: CameraPresetName | undefined;
+      if (attrKv.cam) {
+        if (VALID_CAMERA_PRESETS.has(attrKv.cam as CameraPresetName)) {
+          cameraPreset = attrKv.cam as CameraPresetName;
+        } else {
+          errors.push({
+            line: lineNum,
+            message: `Cámara inválida '${attrKv.cam}'. Usa closeup, medium, wide, over_shoulder o custom.`
+          });
+        }
+      }
       nodes.push({
         id: nextId("say"),
         type: "say",
@@ -379,6 +422,8 @@ export function parseStoryDSL(
         speakerName,
         expression,
         animation,
+        ...(voiceAssetId ? { voiceAssetId } : {}),
+        ...(cameraPreset ? { cameraPreset } : {}),
         text: dialogueText
       });
       continue;
@@ -422,7 +467,9 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
   for (const node of graph.nodes) {
     const isCustomLabel =
       referencedTargets.has(node.id) ||
-      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene|item)_\d+$/.test(node.id);
+      !/^(say|cam|fx|anim|cine|mode|jump|choice|var|if|quest|audio|scene|item|prop)_\d+$/.test(
+        node.id
+      );
     if (isCustomLabel) {
       out.push("");
       out.push(`label ${node.id}:`);
@@ -433,7 +480,9 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
         const expr = node.expression ? ` [${node.expression}]` : "";
         const anim = node.animation ? ` (${node.animation})` : "";
         const escaped = node.text.replace(/"/g, "'");
-        out.push(`${node.speakerName}${expr}${anim}: "${escaped}"`);
+        const camPart = node.cameraPreset ? ` cam=${node.cameraPreset}` : "";
+        const voicePart = node.voiceAssetId ? ` voice=${node.voiceAssetId}` : "";
+        out.push(`${node.speakerName}${expr}${anim}: "${escaped}"${camPart}${voicePart}`);
         break;
       }
       case "camera": {
@@ -512,6 +561,9 @@ export function serializeStoryDSL(graph: DialogueGraph): string {
         if (node.sfx) out.push(`@sfx ${node.sfx}`);
         break;
       }
+      case "prop_state":
+        out.push(`@prop ${node.propId} ${node.state}`);
+        break;
       case "scene": {
         const fadePart = node.fade ? ` fade=${node.fade}` : "";
         const dlgPart = node.startDialogueId ? ` dialogue=${node.startDialogueId}` : "";

@@ -6,3 +6,4 @@ export * from "./validate.js";
 export * from "./freePresets.js";
 export * from "./templates.js";
 export * from "./poses.js";
+export * from "./interpolation.js";

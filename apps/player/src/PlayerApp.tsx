@@ -299,7 +299,9 @@ export const PlayerApp: React.FC = () => {
     }
     engineRef.current?.setTalking(dialogue.speakerId, true);
     const t = setTimeout(() => {
-      engineRef.current?.playVoiceBlip(dialogue.speakerName);
+      if (!dialogue.hasVoiceClip) {
+        engineRef.current?.playVoiceBlip(dialogue.speakerName);
+      }
       setVisibleChars((c) => Math.min(dialogue.text.length, c + speed.charsPerTick));
     }, speed.intervalMs);
     return () => clearTimeout(t);
@@ -706,17 +708,29 @@ export const PlayerApp: React.FC = () => {
             <div className="relative flex flex-col items-center">
               <button
                 type="button"
+                title={nearbyTrigger.locked ? nearbyTrigger.lockedMessage : undefined}
                 onClick={() => engineRef.current?.interactWithNearbyTrigger()}
-                className="flex cursor-pointer items-center gap-2 rounded-full border border-amber-400/75 bg-slate-950/90 px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-105 hover:border-amber-300 hover:bg-amber-950/80"
+                className={`flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap shadow-2xl backdrop-blur-md transition hover:scale-105 ${
+                  nearbyTrigger.locked
+                    ? "border-rose-400/75 bg-slate-950/92 text-rose-100 hover:border-rose-300 hover:bg-rose-950/80"
+                    : "border-amber-400/75 bg-slate-950/90 text-amber-100 hover:border-amber-300 hover:bg-amber-950/80"
+                }`}
               >
-                <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-slate-950 shadow">
+                <kbd
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10.5px] font-bold shadow ${
+                    nearbyTrigger.locked ? "bg-rose-500/85 text-white" : "bg-amber-400 text-slate-950"
+                  }`}
+                >
                   E
                 </kbd>
+                {nearbyTrigger.locked && <span aria-hidden="true">🔒</span>}
                 <span>{nearbyTrigger.promptLabel}</span>
               </button>
               <span
                 aria-hidden="true"
-                className="h-0 w-0 border-x-[6px] border-t-[6px] border-x-transparent border-t-amber-400/75"
+                className={`h-0 w-0 border-x-[6px] border-t-[6px] border-x-transparent ${
+                  nearbyTrigger.locked ? "border-t-rose-400/75" : "border-t-amber-400/75"
+                }`}
               />
             </div>
           </div>
@@ -724,12 +738,22 @@ export const PlayerApp: React.FC = () => {
           <div className="pointer-events-auto absolute inset-x-0 bottom-20 z-20 flex justify-center px-4 sm:bottom-8">
             <button
               type="button"
+              title={nearbyTrigger.locked ? nearbyTrigger.lockedMessage : undefined}
               onClick={() => engineRef.current?.interactWithNearbyTrigger()}
-              className="flex cursor-pointer items-center gap-2.5 rounded-full border border-amber-400/65 bg-slate-950/88 px-4 py-2 text-xs font-semibold text-amber-100 shadow-2xl backdrop-blur-md transition hover:scale-[1.03] hover:border-amber-300 hover:bg-amber-950/75"
+              className={`flex cursor-pointer items-center gap-2.5 rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-md transition hover:scale-[1.03] ${
+                nearbyTrigger.locked
+                  ? "border-rose-400/75 bg-slate-950/92 text-rose-100 hover:border-rose-300 hover:bg-rose-950/80"
+                  : "border-amber-400/65 bg-slate-950/88 text-amber-100 hover:border-amber-300 hover:bg-amber-950/75"
+              }`}
             >
-              <kbd className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-950 shadow">
+              <kbd
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold shadow ${
+                  nearbyTrigger.locked ? "bg-rose-500/85 text-white" : "bg-amber-400 text-slate-950"
+                }`}
+              >
                 E
               </kbd>
+              {nearbyTrigger.locked && <span aria-hidden="true">🔒</span>}
               <span>{nearbyTrigger.promptLabel}</span>
             </button>
           </div>

@@ -440,8 +440,19 @@ export class VrmCharacterManager {
     timeSec: number,
     wind: THREE.Vector3,
     camera: THREE.Camera,
-    audioAmplitude = 0
+    audioAmplitude = 0,
+    activeSpeakerId?: string
   ): void {
+    let hasTargetedSpeaker = Boolean(activeSpeakerId);
+    if (!hasTargetedSpeaker) {
+      for (const c of this.characters.values()) {
+        if (c.talkingIntensity > 0.01) {
+          hasTargetedSpeaker = true;
+          break;
+        }
+      }
+    }
+
     for (const rt of this.characters.values()) {
       // Reconcile runtime mutations (e.g. CharacterController or direct config edits)
       if (rt.config.animation.startsWith("vrma:")) {
@@ -476,19 +487,19 @@ export class VrmCharacterManager {
         }
       }
 
-      // Lip-sync driven by real audio/blip amplitude when available, with typewriter fallback
-      const rawMouth =
-        audioAmplitude > 0.02
-          ? Math.min(1, audioAmplitude * 1.15)
-          : rt.talkingIntensity > 0.01
-            ? 0.35 + 0.65 * Math.abs(Math.sin(timeSec * 18))
-            : 0;
-      const mouthOpen =
-        audioAmplitude > 0.02
-          ? rawMouth * Math.max(0.85, rt.talkingIntensity)
-          : rt.talkingIntensity > 0.01
-            ? rawMouth * rt.talkingIntensity
-            : 0;
+      // Lip-sync driven by real audio/blip amplitude scoped to the active speaker
+      const matchesVoiceSpeaker =
+        Boolean(activeSpeakerId) &&
+        (rt.id === activeSpeakerId ||
+          rt.config.name.toLowerCase() === activeSpeakerId!.toLowerCase());
+      const isSpeaking = rt.talkingIntensity > 0.01 || matchesVoiceSpeaker;
+      const allowAudioLipSync = audioAmplitude > 0.02 && (isSpeaking || !hasTargetedSpeaker);
+      const mouthOpen = allowAudioLipSync
+        ? Math.min(1, audioAmplitude * 1.15) *
+          (isSpeaking ? Math.max(0.85, rt.talkingIntensity) : 0.85)
+        : rt.talkingIntensity > 0.01
+          ? (0.35 + 0.65 * Math.abs(Math.sin(timeSec * 18))) * rt.talkingIntensity
+          : 0;
 
       if (rt.vrm) {
         if (rt.activeVrmaKey && rt.mixer) {

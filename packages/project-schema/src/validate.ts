@@ -100,6 +100,17 @@ export function validateProject(project: unknown): ValidationIssue[] {
 
   for (const scene of p.scenes ?? []) {
     const scenePropIds = new Set((scene.props ?? []).map((pr) => pr.id));
+    if (
+      (p.dialogues?.length ?? 0) > 0 &&
+      scene.activeDialogueId &&
+      !dialogueIds.has(scene.activeDialogueId)
+    ) {
+      issues.push({
+        path: `$.scenes.${scene.id}.activeDialogueId`,
+        severity: "warning",
+        message: `El diálogo inicial '${scene.activeDialogueId}' no existe en dialogues.`
+      });
+    }
     if (scene.environmentAssetId && !assetIds.has(scene.environmentAssetId)) {
       issues.push({
         path: `$.scenes.${scene.id}.environmentAssetId`,
@@ -141,6 +152,15 @@ export function validateProject(project: unknown): ValidationIssue[] {
           severity: "warning",
           message: `El trigger '${tr.name}' apunta a un prop 3D inexistente en la escena: '${tr.linkedPropId}'.`
         });
+      }
+      for (const cond of tr.conditions ?? []) {
+        if (cond.variable.startsWith("item:") && !itemIds.has(cond.variable.slice(5))) {
+          issues.push({
+            path: `$.scenes.${scene.id}.triggers.${tr.id}.conditions`,
+            severity: "warning",
+            message: `La condición del trigger '${tr.name}' referencia un ítem inexistente: '${cond.variable.slice(5)}'.`
+          });
+        }
       }
       validateActions(tr.actions, `$.scenes.${scene.id}.triggers.${tr.id}.actions`);
     }
@@ -261,6 +281,20 @@ export function validateProject(project: unknown): ValidationIssue[] {
           path: `$.dialogues.${dlg.id}.${node.id}`,
           severity: "error",
           message: `La cinemática '${node.cinematicId}' no existe.`
+        });
+      }
+      if (node.type === "say" && node.voiceAssetId && !assetIds.has(node.voiceAssetId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.voiceAssetId`,
+          severity: "warning",
+          message: `El audio de voz '${node.voiceAssetId}' no existe en assets.`
+        });
+      }
+      if (node.type === "prop_state" && !allPropIds.has(node.propId)) {
+        issues.push({
+          path: `$.dialogues.${dlg.id}.${node.id}.propId`,
+          severity: "warning",
+          message: `El nodo prop_state referencia un objeto 3D inexistente: '${node.propId}'.`
         });
       }
       if (node.type === "audio" && node.audioAssetId && !assetIds.has(node.audioAssetId)) {

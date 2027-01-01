@@ -20,6 +20,9 @@ export interface DialogueActionHandler {
   onItemAction?: (node: Extract<DialogueNode, { type: "item" }>) => void;
   onAudio?: (node: Extract<DialogueNode, { type: "audio" }>) => void;
   onChangeScene?: (node: Extract<DialogueNode, { type: "scene" }>) => void;
+  onFormatText?: (text: string) => string;
+  onPropState?: (node: Extract<DialogueNode, { type: "prop_state" }>) => void;
+  onPlayVoice?: (assetId: string | undefined, speakerId?: string) => boolean;
   onEnd?: (dialogueId?: string) => void;
 }
 
@@ -42,6 +45,10 @@ export class DialogueRunner {
 
   constructor(handler: DialogueActionHandler) {
     this.handler = handler;
+  }
+
+  private format(text: string): string {
+    return this.handler.onFormatText ? this.handler.onFormatText(text) : text;
   }
 
   getBacklog(): BacklogEntry[] {
@@ -90,6 +97,7 @@ export class DialogueRunner {
     this.active = false;
     this.waitingForChoice = false;
     this.waitingForCinematic = false;
+    this.handler.onPlayVoice?.(undefined);
     this.handler.onDisplay({
       active: false,
       speakerName: "",
@@ -109,6 +117,7 @@ export class DialogueRunner {
       if (this.index >= this.graph.nodes.length) {
         const finishedId = this.graph.id;
         this.active = false;
+        this.handler.onPlayVoice?.(undefined);
         this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
         this.handler.onEnd?.(finishedId);
         return;
@@ -116,8 +125,10 @@ export class DialogueRunner {
 
       const node = this.graph.nodes[this.index];
       switch (node.type) {
-        case "say":
-          this.backlog.push({ speakerName: node.speakerName, text: node.text });
+        case "say": {
+          const speakerName = this.format(node.speakerName);
+          const text = this.format(node.text);
+          this.backlog.push({ speakerName, text });
           if (node.speakerId && (node.animation || node.expression)) {
             this.handler.onAnim({
               id: `${node.id}_auto_anim`,
@@ -127,14 +138,26 @@ export class DialogueRunner {
               expression: node.expression
             });
           }
+          if (node.cameraPreset) {
+            this.handler.onCamera({
+              id: `${node.id}_auto_cam`,
+              type: "camera",
+              shot: { preset: node.cameraPreset, targetCharacterId: node.speakerId },
+              durationSec: 0.75,
+              easing: "easeInOut"
+            });
+          }
+          const hasVoiceClip = Boolean(this.handler.onPlayVoice?.(node.voiceAssetId, node.speakerId));
           this.handler.onDisplay({
             active: true,
-            speakerName: node.speakerName,
+            speakerName,
             speakerId: node.speakerId,
-            text: node.text,
-            choices: []
+            text,
+            choices: [],
+            hasVoiceClip
           });
           return;
+        }
 
         case "choice": {
           const visibleChoices = node.choices.filter((ch) => {
@@ -145,11 +168,12 @@ export class DialogueRunner {
             break;
           }
           this.waitingForChoice = true;
+          this.handler.onPlayVoice?.(undefined);
           this.handler.onDisplay({
             active: true,
             speakerName: "",
-            text: node.prompt ?? "Elige una opción:",
-            choices: visibleChoices
+            text: this.format(node.prompt ?? "Elige una opción:"),
+            choices: visibleChoices.map((ch) => ({ ...ch, label: this.format(ch.label) }))
           });
           return;
         }
@@ -200,10 +224,15 @@ export class DialogueRunner {
           this.handler.onAudio?.(node);
           break;
 
+        case "prop_state":
+          this.handler.onPropState?.(node);
+          break;
+
         case "scene":
           this.active = false;
           this.waitingForChoice = false;
           this.waitingForCinematic = false;
+          this.handler.onPlayVoice?.(undefined);
           this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
           this.handler.onChangeScene?.(node);
           return;
@@ -212,6 +241,7 @@ export class DialogueRunner {
           this.handler.onSwitchMode(node);
           if (node.mode === "third_person") {
             this.active = false;
+            this.handler.onPlayVoice?.(undefined);
             this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
             return;
           }
@@ -219,6 +249,7 @@ export class DialogueRunner {
 
         case "play_cinematic":
           this.waitingForCinematic = true;
+          this.handler.onPlayVoice?.(undefined);
           this.handler.onDisplay({ active: false, speakerName: "", text: "", choices: [] });
           this.handler.onPlayCinematic(node.cinematicId, () => {
             this.waitingForCinematic = false;

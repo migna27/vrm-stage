@@ -14,6 +14,7 @@ import {
 import { FREE_ASSET_CATALOG, freePresetToAssetEntry } from "./freePresets.js";
 import { createNewProject, createProjectFromTemplate, PROJECT_TEMPLATES } from "./templates.js";
 import { POSE_EDITABLE_BONES, POSE_PRESET_LIST } from "./poses.js";
+import { interpolateGameText } from "./interpolation.js";
 
 describe("@vrmstage/project-schema", () => {
   it("validates the built-in Phase 2 sample project with zero errors", () => {
@@ -343,7 +344,7 @@ Hana [happy]: "¡Escucha la música!"
     expect(validateProject(vn).filter((i) => i.severity === "error")).toHaveLength(0);
     expect(vn.meta.genre).toBe("vn_3d");
     expect(vn.scenes[0].characters).toHaveLength(1);
-    expect(vn.dialogues[0].nodes).toHaveLength(1);
+    expect(vn.dialogues[0].nodes).toHaveLength(3);
 
     const rpg = createNewProject({ title: "Mi RPG", genre: "rpg_3d" });
     expect(validateProject(rpg).filter((i) => i.severity === "error")).toHaveLength(0);
@@ -354,8 +355,8 @@ Hana [happy]: "¡Escucha la música!"
     expect(rpg.stateMachines?.length).toBe(1);
     expect(rpg.items?.length).toBe(2);
     expect(rpg.startingInventory?.pocion_vida).toBe(2);
-    expect(rpg.quests?.[0].objectives).toHaveLength(2);
-    expect(rpg.scenes[0].triggers?.length).toBe(3);
+    expect(rpg.quests?.[0].objectives).toHaveLength(3);
+    expect(rpg.scenes[0].triggers?.length).toBe(4);
     expect(rpg.scenes[0].triggers?.[0].kind).toBe("interact");
     expect(rpg.scenes[0].triggers?.[1]).toMatchObject({
       id: "trig_cofre",
@@ -365,6 +366,13 @@ Hana [happy]: "¡Escucha la música!"
       id: "trig_cristal",
       linkedPropId: "prop_cristal"
     });
+    expect(rpg.scenes[0].triggers?.[3]).toMatchObject({
+      id: "trig_portal",
+      linkedPropId: "prop_portal",
+      conditions: [{ variable: "item:llave_antigua", op: ">=", value: 1 }]
+    });
+    expect(rpg.dialogues).toHaveLength(2);
+    expect(rpg.dialogues.map((d) => d.id)).toEqual(["main_story", "dlg_portal"]);
   });
 
   it("round-trips RPG item DSL directives and @if item:<id> conditions", () => {
@@ -506,7 +514,7 @@ Guía [sad]: "Necesitas la llave."
     const blank = createNewProject({ title: "Blank Props", genre: "blank" });
 
     expect(vn.scenes[0].props?.length).toBe(2);
-    expect(rpg.scenes[0].props?.length).toBe(2);
+    expect(rpg.scenes[0].props?.length).toBe(3);
     expect(rpg.scenes[0].props?.every((p) => p.solid === true)).toBe(true);
     expect(blank.scenes[0].props ?? []).toHaveLength(0);
 
@@ -594,6 +602,111 @@ Guía [sad]: "Necesitas la llave."
         (i) =>
           i.severity === "warning" &&
           i.message.includes("missing_prop_action")
+      )
+    ).toBe(true);
+  });
+
+  it("interpolates {var} and {item:id} placeholders while preserving unknown tokens", () => {
+    const out = interpolateGameText(
+      "Oro: {oro}, Llaves: {item:llave_antigua}, Pociones: {item:pocion_x}, Activo: {flag}, Nombre: {heroe}, Desconocido: {nope}",
+      { oro: 75, flag: true, heroe: "Hana" },
+      { llave_antigua: 2 }
+    );
+    expect(out).toBe("Oro: 75, Llaves: 2, Pociones: 0, Activo: true, Nombre: Hana, Desconocido: {nope}");
+    expect(interpolateGameText("Sin llaves aquí")).toBe("Sin llaves aquí");
+  });
+
+  it("round-trips say cam=/voice= attributes and @prop directive through VRMStory DSL and reports invalid syntax", () => {
+    const dsl = `
+Hana [happy] (wave): "Tienes {oro} de oro." cam=closeup voice=voice_hana_1
+@prop prop_portal activated
+`;
+    const parsed = parseStoryDSL(dsl, "dlg_etapa8", "Etapa 8");
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.graph.nodes[0]).toMatchObject({
+      type: "say",
+      cameraPreset: "closeup",
+      voiceAssetId: "voice_hana_1",
+      text: "Tienes {oro} de oro."
+    });
+    expect(parsed.graph.nodes[1]).toMatchObject({
+      type: "prop_state",
+      propId: "prop_portal",
+      state: "activated"
+    });
+
+    const serialized = serializeStoryDSL(parsed.graph);
+    expect(serialized).toContain('cam=closeup voice=voice_hana_1');
+    expect(serialized).toContain("@prop prop_portal activated");
+
+    const reparsed = parseStoryDSL(serialized, "dlg_etapa8", "Etapa 8");
+    expect(reparsed.errors).toHaveLength(0);
+    expect(reparsed.graph.nodes).toHaveLength(2);
+
+    const bad = parseStoryDSL(`
+Hana [happy]: "Hola" cam=invalida
+@prop prop_portal volar
+`);
+    expect(bad.errors).toHaveLength(2);
+    expect(bad.errors[0].line).toBe(2);
+    expect(bad.errors[1].line).toBe(3);
+  });
+
+  it("warns on missing voiceAssetId, prop_state.propId, trigger condition item, and scene activeDialogueId", () => {
+    const proj = createNewProject({ title: "Warn Check", genre: "rpg_3d" });
+    proj.scenes[0].activeDialogueId = "missing_active_dlg";
+    proj.scenes[0].triggers?.push({
+      id: "trig_bad_cond",
+      name: "Condición Rota",
+      enabled: true,
+      kind: "interact",
+      position: [0, 0, 0],
+      radius: 1.5,
+      conditions: [{ variable: "item:missing_cond_item", op: ">=", value: 1 }],
+      actions: []
+    });
+    proj.dialogues[0].nodes.push(
+      {
+        id: "say_bad_voice",
+        type: "say",
+        speakerName: "Guía",
+        voiceAssetId: "missing_voice_asset",
+        text: "Prueba voz"
+      },
+      {
+        id: "prop_bad_node",
+        type: "prop_state",
+        propId: "missing_dlg_prop",
+        state: "open"
+      }
+    );
+
+    const issues = validateProject(proj);
+    expect(
+      issues.some(
+        (i) => i.severity === "warning" && i.path === "$.scenes.scene_main.activeDialogueId"
+      )
+    ).toBe(true);
+    expect(
+      issues.some(
+        (i) =>
+          i.severity === "warning" &&
+          i.path === "$.scenes.scene_main.triggers.trig_bad_cond.conditions" &&
+          i.message.includes("missing_cond_item")
+      )
+    ).toBe(true);
+    expect(
+      issues.some(
+        (i) =>
+          i.severity === "warning" &&
+          i.path === "$.dialogues.main_story.say_bad_voice.voiceAssetId"
+      )
+    ).toBe(true);
+    expect(
+      issues.some(
+        (i) =>
+          i.severity === "warning" &&
+          i.path === "$.dialogues.main_story.prop_bad_node.propId"
       )
     ).toBe(true);
   });

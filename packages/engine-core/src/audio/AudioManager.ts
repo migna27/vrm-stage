@@ -389,7 +389,7 @@ export class AudioManager {
     }
   }
 
-  private stopVoiceClip(): void {
+  stopVoiceClip(): void {
     if (this.voiceSourceNode) {
       try {
         this.voiceSourceNode.disconnect();
@@ -412,6 +412,10 @@ export class AudioManager {
       this.voiceEl.src = "";
       this.voiceEl = null;
     }
+  }
+
+  isVoiceClipPlaying(): boolean {
+    return Boolean(this.voiceEl && !this.voiceEl.paused && !this.voiceEl.ended);
   }
 
   getVoiceAmplitude(): number {

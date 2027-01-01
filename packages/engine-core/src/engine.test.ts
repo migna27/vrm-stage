@@ -1323,4 +1323,244 @@ describe("@vrmstage/engine-core", () => {
     expect(notifications.some((n) => n.kind === "item" && n.msg.includes("+1 Llave Antigua"))).toBe(true);
     expect(notifications.some((n) => n.kind === "item" && n.msg.includes("-1 Llave Antigua"))).toBe(true);
   });
+
+  it("supports DialogueRunner text interpolation, auto-camera, voice clip lifecycle, and prop_state nodes", () => {
+    const camPresets: string[] = [];
+    const propCalls: string[] = [];
+    const voiceCalls: (string | undefined)[] = [];
+    const displayed: { text: string; hasVoiceClip?: boolean; choices?: string[] }[] = [];
+
+    const vars: Record<string, string | number | boolean> = { oro: 42 };
+    const inv: Record<string, number> = { llave_antigua: 1 };
+
+    const runner = new DialogueRunner({
+      onDisplay: (state) => {
+        if (state.active) {
+          displayed.push({
+            text: state.text,
+            hasVoiceClip: state.hasVoiceClip,
+            choices: state.choices.map((c) => c.label)
+          });
+        }
+      },
+      onCamera: (node) => camPresets.push(`${node.shot.preset}:${node.shot.targetCharacterId ?? ""}`),
+      onAnim: vi.fn(),
+      onEffect: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSwitchMode: vi.fn(),
+      onFormatText: (t) =>
+        t
+          .replace("{oro}", String(vars.oro))
+          .replace("{item:llave_antigua}", String(inv.llave_antigua ?? 0)),
+      onPropState: (node) => propCalls.push(`${node.propId}:${node.state}`),
+      onPlayVoice: (assetId, speakerId) => {
+        voiceCalls.push(assetId ? `${assetId}:${speakerId ?? ""}` : undefined);
+        return Boolean(assetId);
+      }
+    });
+
+    const authoredChoices = [
+      { id: "c1", label: "Usar llave ({item:llave_antigua})" }
+    ];
+
+    runner.start({
+      id: "etapa8_dlg",
+      name: "Etapa 8",
+      nodes: [
+        {
+          id: "n1",
+          type: "say",
+          speakerId: "guia",
+          speakerName: "Guía",
+          cameraPreset: "closeup",
+          voiceAssetId: "voice_1",
+          text: "Tienes {oro} monedas."
+        },
+        {
+          id: "n2",
+          type: "prop_state",
+          propId: "prop_portal",
+          state: "activated"
+        },
+        {
+          id: "n3",
+          type: "choice",
+          prompt: "¿Entras con {oro}?",
+          choices: authoredChoices
+        }
+      ]
+    });
+
+    expect(displayed[0]).toEqual({
+      text: "Tienes 42 monedas.",
+      hasVoiceClip: true,
+      choices: []
+    });
+    expect(camPresets).toEqual(["closeup:guia"]);
+    expect(voiceCalls).toEqual(["voice_1:guia"]);
+
+    runner.next();
+    expect(propCalls).toEqual(["prop_portal:activated"]);
+    expect(displayed[1]).toEqual({
+      text: "¿Entras con 42?",
+      hasVoiceClip: undefined,
+      choices: ["Usar llave (1)"]
+    });
+    // Authored choice label must remain untouched
+    expect(authoredChoices[0].label).toBe("Usar llave ({item:llave_antigua})");
+    // Voice clip should stop upon entering choice / stopping
+    expect(voiceCalls[voiceCalls.length - 1]).toBeUndefined();
+
+    runner.stop();
+    expect(voiceCalls[voiceCalls.length - 1]).toBeUndefined();
+  });
+
+  it("enforces conditional locked interact/enter triggers without consuming once until unlocked", () => {
+    const notifications: { msg: string; kind: string }[] = [];
+    const sfxCalls: string[] = [];
+    const propCalls: string[] = [];
+    const nearbyEvents: { locked?: boolean; lockedMessage?: string; promptLabel: string }[] = [];
+
+    const sys = new QuestEventSystem({
+      onVariablesChanged: vi.fn(),
+      onQuestsChanged: vi.fn(),
+      onNearbyTriggerChanged: (near) => {
+        if (near) {
+          nearbyEvents.push({
+            locked: near.locked,
+            lockedMessage: near.lockedMessage,
+            promptLabel: near.promptLabel
+          });
+        }
+      },
+      onNotify: (msg, kind) => notifications.push({ msg, kind }),
+      onStartDialogue: vi.fn(),
+      onPlayCinematic: vi.fn(),
+      onSetLight: vi.fn(),
+      onSetParticles: vi.fn(),
+      onSetAnim: vi.fn(),
+      onSetFsmState: vi.fn(),
+      onPlaySfx: (sfx) => sfxCalls.push(sfx),
+      onSetPropState: (propId, state) => propCalls.push(`${propId}:${state}`)
+    });
+
+    const proj = createSampleProject();
+    proj.items = [
+      { id: "llave_antigua", name: "Llave Antigua", description: "Llave", kind: "key" }
+    ];
+    sys.resetRuntime(proj);
+
+    const triggers = [
+      {
+        id: "t_portal",
+        name: "Portal Sellado",
+        enabled: true,
+        once: true,
+        kind: "interact" as const,
+        position: [0, 0, 0] as [number, number, number],
+        radius: 2.0,
+        promptLabel: "Portal ({item:llave_antigua}/1)",
+        conditions: [{ variable: "item:llave_antigua", op: ">=" as const, value: 1 }],
+        lockedMessage: "Falta llave ({item:llave_antigua}/1)",
+        actions: [
+          { type: "set_prop_state" as const, propId: "prop_portal", state: "activated" as const },
+          { type: "notify" as const, message: "¡Abierto con {item:llave_antigua} llave!" }
+        ]
+      },
+      {
+        id: "t_enter_locked",
+        name: "Zona Sellada",
+        enabled: true,
+        once: true,
+        kind: "enter" as const,
+        position: [5, 0, 0] as [number, number, number],
+        radius: 1.5,
+        conditions: [{ variable: "item:llave_antigua", op: ">=" as const, value: 1 }],
+        lockedMessage: "Acceso denegado ({item:llave_antigua}/1)",
+        actions: [
+          { type: "notify" as const, message: "Zona desbloqueada" }
+        ]
+      }
+    ];
+
+    const playerObj = new THREE.Group();
+    playerObj.position.set(0, 0, 0);
+    const playerRt = { id: "jugador", container: playerObj } as unknown as LoadedCharacterRuntime;
+
+    // 1. Locked interact trigger
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(nearbyEvents[nearbyEvents.length - 1]).toEqual({
+      locked: true,
+      lockedMessage: "Falta llave (0/1)",
+      promptLabel: "Portal (0/1)"
+    });
+    expect(sys.interactWithNearbyTrigger(triggers)).toBe(true);
+    expect(sfxCalls).toContain("select");
+    expect(notifications.some((n) => n.msg === "Falta llave (0/1)")).toBe(true);
+    expect(propCalls).toHaveLength(0);
+
+    // 2. Locked enter trigger should notify and not consume once
+    playerObj.position.set(5, 0, 0);
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(notifications.some((n) => n.msg === "Acceso denegado (0/1)")).toBe(true);
+    expect(notifications.some((n) => n.msg === "Zona desbloqueada")).toBe(false);
+
+    // Leave enter zone and give key
+    playerObj.position.set(10, 0, 0);
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    sys.giveItem("llave_antigua", 1, false);
+
+    // 3. Re-enter unlocked enter trigger -> fires once
+    playerObj.position.set(5, 0, 0);
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(notifications.some((n) => n.msg === "Zona desbloqueada")).toBe(true);
+
+    // 4. Unlocked interact trigger -> fires actions and consumes once
+    playerObj.position.set(0, 0, 0);
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(nearbyEvents[nearbyEvents.length - 1]).toEqual({
+      locked: false,
+      lockedMessage: undefined,
+      promptLabel: "Portal (1/1)"
+    });
+    expect(sys.interactWithNearbyTrigger(triggers)).toBe(true);
+    expect(propCalls).toEqual(["prop_portal:activated"]);
+    expect(notifications.some((n) => n.msg === "¡Abierto con 1 llave!")).toBe(true);
+    // Already consumed once
+    sys.updateSceneTriggers(triggers, playerRt, false);
+    expect(sys.getActiveNearbyTrigger()).toBeNull();
+  });
+
+  it("isolates lip-sync amplitude to the active speaker in multi-character scenes", () => {
+    const scene = new THREE.Scene();
+    const shaderRegistry = new ShaderRegistry();
+    const mgr = new VrmCharacterManager(scene, shaderRegistry);
+    const sample = createSampleProject();
+    const baseChar = sample.scenes[0].characters[0];
+
+    mgr.syncCharacters(
+      [
+        { ...baseChar, id: "char_a", name: "Alice", assetId: "builtin:demo-humanoid" },
+        { ...baseChar, id: "char_b", name: "Bob", assetId: "builtin:demo-humanoid" }
+      ],
+      []
+    );
+
+    const charA = mgr.getCharacter("char_a")!;
+    const charB = mgr.getCharacter("char_b")!;
+    const spyA = vi.spyOn(charA.demoRig!, "setMouthOpen");
+    const spyB = vi.spyOn(charB.demoRig!, "setMouthOpen");
+
+    const cam = new THREE.PerspectiveCamera();
+    const wind = new THREE.Vector3();
+    mgr.update(1 / 60, 0.1, wind, cam, 0.8, "char_a");
+
+    expect(spyA).toHaveBeenCalled();
+    expect(spyB).toHaveBeenCalled();
+    expect(spyA.mock.calls[0][0]).toBeGreaterThan(0.5);
+    expect(spyB.mock.calls[0][0]).toBe(0);
+
+    mgr.dispose();
+    shaderRegistry.dispose();
+  });
 });
